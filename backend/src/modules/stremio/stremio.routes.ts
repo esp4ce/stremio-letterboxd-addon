@@ -27,12 +27,12 @@ import {
 import { generateRatedPoster, isAllowedPosterUrl } from './poster.service.js';
 import { createChildLogger } from '../../lib/logger.js';
 import {
-  imdbToLetterboxdCache,
   listNameCache,
   contributorNameCache,
   contributorCacheKey,
   invalidateUserCatalogs,
 } from '../../lib/cache.js';
+import { knownLetterboxdId } from '../../lib/film-id-map.js';
 import { trackEvent, type EventType } from '../../lib/metrics.js';
 import { generateAnonId } from '../../lib/anonymous-id.js';
 import { callWithAppToken } from '../../lib/app-client.js';
@@ -395,7 +395,7 @@ export async function stremioRoutes(app: FastifyInstance) {
         defaultVideoId: imdbId,
       };
 
-      const letterboxdId = imdbToLetterboxdCache.get(imdbId);
+      const letterboxdId = knownLetterboxdId(imdbId);
       if (letterboxdId) {
         const existingLinks = (meta['links'] as Array<Record<string, string>>) || [];
         existingLinks.push({

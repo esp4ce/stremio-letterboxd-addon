@@ -78,13 +78,14 @@ export interface FilmLookupCacheEntry {
 }
 export const filmLookupCache = createCache<FilmLookupCacheEntry>({
   maxSize: 5000,
-  ttl: 60 * 60 * 1000, // 1 hour
+  ttl: 24 * 60 * 60 * 1000, // 24 hours — a film's name, year and links rarely change
 });
 
 // IMDb ID → Letterboxd ID mapping cache (populated from catalog fetches)
+// Never changes once known; also kept in the database (see lib/film-id-map.ts).
 export const imdbToLetterboxdCache = createCache<string>({
   maxSize: 20000,
-  ttl: 60 * 60 * 1000, // 1 hour TTL
+  ttl: 30 * 24 * 60 * 60 * 1000, // 30 days
 });
 
 // User lists cache (short TTL since lists can change). An expired entry stays until
