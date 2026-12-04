@@ -46,6 +46,8 @@ vi.mock('../../../src/modules/billing/billing.service.js', async (importOriginal
   };
 });
 import { getEntitlement, getEntitlementStatus } from '../../../src/modules/billing/billing.service.js';
+import { authenticateWithPassword, LetterboxdApiError } from '../../../src/modules/letterboxd/letterboxd.client.js';
+import { resetUpstreamCooldown } from '../../../src/lib/retry.js';
 import * as catalogFetcherService from '../../../src/modules/stremio/catalog/catalog-fetcher.service.js';
 const mockedEntitlement = vi.mocked(getEntitlement);
 const mockedEntitlementStatus = vi.mocked(getEntitlementStatus);
@@ -128,6 +130,26 @@ describe('auth routes', () => {
       expect(res.json().entitled).toBe(true);
       expect(res.json().userToken).toBeTypeOf('string');
       expect(res.cookies.find((c) => c.name === 'sb_session')).toBeUndefined();
+    });
+
+    it('tells the member how long to wait when upstream rate-limits the login', async () => {
+      resetUpstreamCooldown();
+      vi.mocked(authenticateWithPassword).mockRejectedValueOnce(
+        new LetterboxdApiError(429, 'Too Many Requests', { retry_after: 30 }),
+      );
+
+      const res = await app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { username: 'testuser', password: 'testpass' },
+        // Own IP: the route allows 3 logins a minute and earlier tests used them.
+        remoteAddress: '10.9.9.9',
+      });
+      resetUpstreamCooldown();
+
+      expect(res.statusCode).toBe(503);
+      expect(res.headers['retry-after']).toBe('30');
+      expect(res.json()).toMatchObject({ code: 'RATE_LIMITED', retryAfterSeconds: 30 });
     });
   });
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { initDb, closeDb } from '../../../../src/db/index.js';
 import { findUserByLetterboxdId } from '../../../../src/db/repositories/user.repository.js';
+import { resetUpstreamCooldown, throttled } from '../../../../src/lib/retry.js';
 
 // Mock the client module before importing the service
 vi.mock('../../../../src/modules/letterboxd/letterboxd.client.js', () => {
@@ -69,10 +70,12 @@ describe('auth.service — loginUser', () => {
   beforeEach(() => {
     initDb();
     vi.clearAllMocks();
+    resetUpstreamCooldown();
   });
 
   afterEach(() => {
     closeDb();
+    resetUpstreamCooldown();
   });
 
   it('returns AuthResult on successful login', async () => {
@@ -166,5 +169,66 @@ describe('auth.service — loginUser', () => {
     await loginUser('alice', 'password123', '123456');
 
     expect(mockAuth).toHaveBeenCalledWith('alice', 'password123', '123456');
+  });
+
+  describe('when upstream is unreliable', () => {
+    const rateLimited = (retryAfterSeconds?: number) => {
+      const err = new LetterboxdApiError('Too Many Requests', 429) as LetterboxdApiError & { body?: unknown };
+      if (retryAfterSeconds !== undefined) err.body = { retry_after: retryAfterSeconds };
+      return err;
+    };
+
+    it('retries once after a network failure and logs the user in', async () => {
+      stubSuccessfulAuth();
+      mockAuth.mockRejectedValueOnce(new TypeError('fetch failed'));
+
+      const result = await loginUser('alice', 'password123');
+
+      expect(result.user.username).toBe('alice');
+      expect(mockAuth).toHaveBeenCalledTimes(2);
+    });
+
+    it('reports UPSTREAM_UNAVAILABLE when upstream keeps failing', async () => {
+      mockAuth.mockRejectedValue(new LetterboxdApiError('Service Unavailable', 503));
+
+      await expect(loginUser('alice', 'password123')).rejects.toMatchObject({
+        code: 'UPSTREAM_UNAVAILABLE',
+      });
+      expect(mockAuth).toHaveBeenCalledTimes(2);
+    });
+
+    it('reports RATE_LIMITED with the wait upstream asked for, without retrying into the limit', async () => {
+      mockAuth.mockRejectedValue(rateLimited(30));
+
+      const error = await loginUser('alice', 'password123').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(AuthenticationError);
+      expect(error).toMatchObject({ code: 'RATE_LIMITED', retryAfterSeconds: 30 });
+      expect(mockAuth).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not even try while the catalog traffic is being rate-limited', async () => {
+      await expect(throttled(() => Promise.reject(rateLimited(30)))).rejects.toThrow();
+
+      await expect(loginUser('alice', 'password123')).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+      expect(mockAuth).not.toHaveBeenCalled();
+    });
+
+    it('waits out a short pause instead of failing the login', async () => {
+      stubSuccessfulAuth();
+      await expect(throttled(() => Promise.reject(rateLimited(1)))).rejects.toThrow();
+
+      const result = await loginUser('alice', 'password123');
+
+      expect(result.user.username).toBe('alice');
+      expect(mockAuth).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports RATE_LIMITED when the profile fetch is rate-limited', async () => {
+      stubSuccessfulAuth();
+      mockGetUser.mockRejectedValue(rateLimited(30));
+
+      await expect(loginUser('alice', 'password123')).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    });
   });
 });
