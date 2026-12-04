@@ -1,6 +1,6 @@
 import { authenticateAsApp, LetterboxdApiError } from '../modules/letterboxd/letterboxd.client.js';
 import { createChildLogger } from './logger.js';
-import { guardUpstream, throttled } from './retry.js';
+import { throttled, withRateLimitRetry } from './retry.js';
 
 const logger = createChildLogger('app-client');
 
@@ -11,7 +11,7 @@ export async function getAppToken(): Promise<string> {
   if (appToken && Date.now() < tokenExpiry) return appToken;
 
   logger.info('Requesting new app token');
-  const response = await guardUpstream(() => authenticateAsApp());
+  const response = await withRateLimitRetry(() => authenticateAsApp());
   appToken = response.access_token;
   // Refresh 60s before actual expiry
   tokenExpiry = Date.now() + (response.expires_in - 60) * 1000;

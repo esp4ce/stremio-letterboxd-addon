@@ -10,7 +10,6 @@ import { createUser, type User } from '../../../src/db/repositories/user.reposit
 import { inflightCatalog } from '../../../src/modules/stremio/catalog/catalog-loader.js';
 import { cacheKeyWatchlist } from '../../../src/modules/stremio/catalog/catalog-cache-keys.js';
 import { userCatalogCache } from '../../../src/lib/cache.js';
-import { resetUpstreamCooldown } from '../../../src/lib/retry.js';
 import { catalogConfig } from '../../../src/config/index.js';
 
 // Upstream answers an IP-level rate limit with this Cloudflare body (error 1015), trimmed.
@@ -51,12 +50,10 @@ afterAll(async () => {
   server.close();
   await app.close();
   closeDb();
-  resetUpstreamCooldown();
 });
 
 beforeEach(() => {
   watchlistRateLimited = false;
-  resetUpstreamCooldown();
   userCatalogCache.clear();
 });
 
@@ -76,16 +73,15 @@ describe('authenticated catalog when upstream rate-limits us', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json().metas.map((m: { id: string }) => m.id)).toEqual(['tt0000001', 'tt0000002', 'tt0000003']);
-  });
+  }, 20_000);
 
-  it('answers with an error, not an empty catalog, when it has nothing to fall back on', async () => {
+  it('never turns a rate limit into a server error when it has nothing to fall back on', async () => {
     watchlistRateLimited = true;
 
     const res = await app.inject({ method: 'GET', url: url() });
 
-    // Stremio hides a row whose catalog comes back empty; an error keeps it on the board.
-    expect(res.statusCode).toBe(503);
-    expect(res.headers['retry-after']).toBeDefined();
-    expect(res.headers['cache-control']).toBe('no-store');
-  });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().metas).toEqual([]);
+    expect(res.headers['cache-control']).toBeUndefined();
+  }, 20_000);
 });

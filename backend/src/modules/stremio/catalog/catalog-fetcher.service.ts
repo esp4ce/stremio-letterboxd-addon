@@ -577,6 +577,8 @@ export async function fetchUserLists(user: User): Promise<UserList[]> {
   }
 
   userListsCache.set(cacheKey, { lists: allLists });
+  // Lets the manifest name these lists even once this cache entry is gone.
+  for (const list of allLists) listNameCache.set(list.id, list.name);
   logger.info({ count: allLists.length, username: user.letterboxd_username }, 'User lists fetched');
   return allLists;
 }
@@ -772,12 +774,6 @@ export async function handleCatalogRequest(
           },
         ],
       };
-    }
-    // Answered with an error rather than an empty catalog: Stremio hides an empty row,
-    // so the catalog would vanish from the board until the next refresh.
-    if (isTransientUpstreamError(error)) {
-      logger.warn({ userId, catalogId, reason: error instanceof Error ? error.message : 'unknown' }, 'Catalog unavailable upstream');
-      throw error;
     }
     logger.error({ error, userId, catalogId }, 'Failed to fetch catalog');
     return { metas: [] };

@@ -26,7 +26,6 @@ import {
 } from './meta.service.js';
 import { generateRatedPoster, isAllowedPosterUrl } from './poster.service.js';
 import { createChildLogger } from '../../lib/logger.js';
-import { isTransientUpstreamError, upstreamCooldownRemainingMs } from '../../lib/retry.js';
 import {
   imdbToLetterboxdCache,
   listNameCache,
@@ -82,23 +81,6 @@ function trackTier1(
 const GLOBAL_CATALOG_MAX_AGE = 3600;
 const CONFIG_CATALOG_MAX_AGE = 300;
 const USER_MANIFEST_MAX_AGE = 300;
-
-// Suggested wait when upstream failed without starting a rate-limit pause.
-const UPSTREAM_RETRY_AFTER_SECONDS = 30;
-
-/**
- * Upstream is rate-limiting us or down and nothing cached can stand in. An error
- * (never cached) rather than a degraded answer: Stremio hides an empty catalog from
- * the board, and keeps a manifest missing catalogs, dropping their board positions.
- */
-function sendUpstreamUnavailable(reply: FastifyReply) {
-  const pause = Math.ceil(upstreamCooldownRemainingMs() / 1000);
-  return reply
-    .status(503)
-    .header('Cache-Control', 'no-store')
-    .header('Retry-After', String(pause > 0 ? pause : UPSTREAM_RETRY_AFTER_SECONDS))
-    .send({ error: 'Letterboxd is temporarily unavailable' });
-}
 
 function withCatalogCache<T extends { metas: unknown[] }>(reply: FastifyReply, result: T, maxAge: number): T {
   // Empty metas may hide a swallowed upstream failure: don't let clients cache it.
@@ -161,6 +143,15 @@ async function resolveOrphanListNames(
         !lists.some((l) => l.id === id),
     );
   return orphanListIds.length > 0 ? resolveListNames(orphanListIds) : undefined;
+}
+
+/** The member's own lists as the manifest needs them, without asking upstream. */
+function listsFromPreferences(preferences: UserPreferences): UserList[] {
+  return preferences.ownLists.map((id) => ({
+    id,
+    name: listNameCache.get(id) ?? preferences.catalogNames?.[`letterboxd-list-${id}`] ?? 'Letterboxd list',
+    filmCount: 0,
+  }));
 }
 
 function resolveContributorNames(
@@ -484,9 +475,15 @@ export async function stremioRoutes(app: FastifyInstance) {
             orphanListNames,
           );
         }
-        if (isTransientUpstreamError(error)) {
-          logger.warn({ userId }, 'Upstream unavailable and no lists cached — manifest not served');
-          return sendUpstreamUnavailable(reply);
+        // Keep every catalog id, in the member's order: Stremio drops the board position
+        // of a catalog missing from the manifest and re-adds it at the very bottom.
+        if (preferences) {
+          logger.warn({ userId, err: error instanceof Error ? error.message : 'unknown' }, 'Lists unavailable — manifest built from preferences');
+          return generateDynamicManifest(
+            { username: user.letterboxd_username, displayName: user.letterboxd_display_name },
+            listsFromPreferences(preferences),
+            preferences,
+          );
         }
         logger.error({ error, userId }, 'Failed to fetch user lists, using static manifest');
         return generateManifest({
@@ -512,8 +509,7 @@ export async function stremioRoutes(app: FastifyInstance) {
       reply.header('Content-Type', 'application/json');
       try {
         return await handleCatalogRequest(userId, type, id);
-      } catch (error) {
-        if (isTransientUpstreamError(error)) return sendUpstreamUnavailable(reply);
+      } catch {
         return reply.status(404).send({ error: 'User not found' });
       }
     },
@@ -530,8 +526,7 @@ export async function stremioRoutes(app: FastifyInstance) {
       reply.header('Content-Type', 'application/json');
       try {
         return await handleCatalogRequest(userId, type, id, extra);
-      } catch (error) {
-        if (isTransientUpstreamError(error)) return sendUpstreamUnavailable(reply);
+      } catch {
         return reply.status(404).send({ error: 'User not found' });
       }
     },
