@@ -15,6 +15,12 @@ import { config } from '../../config/index.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { ENTITLED_SESSION_TTL_SECONDS } from '../../lib/entitlement.js';
 import { getEntitlement } from '../billing/billing.service.js';
+import {
+  guardUpstream,
+  isTransientUpstreamError,
+  upstreamCooldownRemainingMs,
+  UpstreamRateLimitedError,
+} from '../../lib/retry.js';
 
 const logger = createChildLogger('auth-service');
 
@@ -41,11 +47,63 @@ export interface AuthResult {
 export class AuthenticationError extends Error {
   constructor(
     message: string,
-    public code: string
+    public code: string,
+    /** Set with RATE_LIMITED: how long the member should wait before trying again. */
+    public retryAfterSeconds?: number
   ) {
     super(message);
     this.name = 'AuthenticationError';
   }
+}
+
+// A login waits out a rate-limit pause this short instead of failing.
+const LOGIN_MAX_WAIT_MS = 5_000;
+const LOGIN_RETRY_DELAY_MS = 1_000;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isRateLimit(error: unknown): boolean {
+  return (
+    error instanceof UpstreamRateLimitedError ||
+    (error instanceof LetterboxdApiError && error.status === 429)
+  );
+}
+
+/**
+ * One upstream call made for a login. Upstream rate-limits by IP, so the call shares
+ * the catalog traffic's rate-limit pause: a short pause is waited out, a long one is
+ * reported. Any other transient failure gets one more try.
+ */
+async function callForLogin<T>(fn: () => Promise<T>): Promise<T> {
+  const pause = upstreamCooldownRemainingMs();
+  if (pause > 0 && pause <= LOGIN_MAX_WAIT_MS) await sleep(pause);
+
+  try {
+    return await guardUpstream(fn);
+  } catch (error) {
+    if (!isTransientUpstreamError(error) || isRateLimit(error)) throw error;
+    await sleep(LOGIN_RETRY_DELAY_MS);
+    return guardUpstream(fn);
+  }
+}
+
+/** The member-facing error for a transient upstream failure, or null when it is not one. */
+function upstreamFailure(error: unknown): AuthenticationError | null {
+  if (isRateLimit(error)) {
+    const retryAfterSeconds = Math.max(1, Math.ceil(upstreamCooldownRemainingMs() / 1000));
+    return new AuthenticationError(
+      `Letterboxd is limiting requests right now. Please try again in ${retryAfterSeconds} seconds.`,
+      'RATE_LIMITED',
+      retryAfterSeconds
+    );
+  }
+  if (isTransientUpstreamError(error)) {
+    return new AuthenticationError(
+      'Letterboxd is not responding right now. Please try again in a minute.',
+      'UPSTREAM_UNAVAILABLE'
+    );
+  }
+  return null;
 }
 
 export async function loginUser(
@@ -58,7 +116,7 @@ export async function loginUser(
 
   let tokens;
   try {
-    tokens = await authenticateWithPassword(username, password, totp);
+    tokens = await callForLogin(() => authenticateWithPassword(username, password, totp));
   } catch (error) {
     if (error instanceof TwoFactorRequiredError) {
       throw new AuthenticationError(
@@ -75,6 +133,11 @@ export async function loginUser(
         );
       }
     }
+    const failure = upstreamFailure(error);
+    if (failure) {
+      logger.warn({ code: failure.code, retryAfterSeconds: failure.retryAfterSeconds }, 'Authentication unavailable upstream');
+      throw failure;
+    }
     logger.error({ err: error, username }, 'Authentication failed');
     throw new AuthenticationError(
       'Authentication service unavailable',
@@ -84,9 +147,11 @@ export async function loginUser(
 
   let letterboxdUser;
   try {
-    letterboxdUser = await getCurrentUser(tokens.access_token);
+    letterboxdUser = await callForLogin(() => getCurrentUser(tokens.access_token));
     logger.info({ letterboxdId: letterboxdUser.member.id }, 'Letterboxd user profile received');
   } catch (error) {
+    const failure = upstreamFailure(error);
+    if (failure) throw failure;
     logger.error({ err: error, username }, 'Failed to fetch user profile');
     throw new AuthenticationError(
       'Failed to fetch user profile',

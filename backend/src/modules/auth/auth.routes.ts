@@ -112,9 +112,13 @@ export async function authRoutes(app: FastifyInstance) {
             error.code === '2FA_REQUIRED' ? 400
             : error.code === 'INVALID_CREDENTIALS' ? 401
             : 503;
+          if (error.retryAfterSeconds !== undefined) {
+            reply.header('Retry-After', String(error.retryAfterSeconds));
+          }
           return reply.status(statusCode).send({
             error: error.message,
             code: error.code,
+            ...(error.retryAfterSeconds !== undefined && { retryAfterSeconds: error.retryAfterSeconds }),
           });
         }
         throw error;
