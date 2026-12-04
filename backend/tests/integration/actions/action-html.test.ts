@@ -123,7 +123,7 @@ describe('action routes (rate/watched/liked/watchlist buttons)', () => {
   });
 
   describe('Auto-log to Diary upsell', () => {
-    const UPSELL = 'Auto-log to Diary adds every film you finish to your Letterboxd diary, automatically.';
+    const UPSELL = 'Supporters add films to their Letterboxd diary, dated: automatically when they finish, or in one tap with + Diary.';
 
     beforeEach(() => getEntitlementMock.mockReset());
 
