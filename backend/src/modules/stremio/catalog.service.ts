@@ -1,6 +1,7 @@
 import { WatchlistFilm, LogEntry, ListEntry, ActivityItem, LetterboxdFilm } from '../letterboxd/letterboxd.client.js';
 import { createChildLogger } from '../../lib/logger.js';
-import { imdbToLetterboxdCache, imdbToTmdbCache, cinemetaCache, tmdbAdultCache } from '../../lib/cache.js';
+import { imdbToTmdbCache, cinemetaCache, tmdbAdultCache } from '../../lib/cache.js';
+import { rememberLetterboxdId } from '../../lib/film-id-map.js';
 import { serverConfig, tmdbConfig } from '../../config/index.js';
 import { getFullFilmInfoFromCinemeta } from './meta.service.js';
 import { mapConcurrent } from '../../lib/concurrency.js';
@@ -254,7 +255,7 @@ export async function transformLogEntryToMeta(entry: LogEntry, showRatings = tru
   }
 
   // Cache IMDb → Letterboxd mapping
-  imdbToLetterboxdCache.set(imdbId, entry.film.id);
+  rememberLetterboxdId(imdbId, entry.film.id);
 
   // Build description: "Liked · My rating ★★★★ · 15 Jan 2024"
   const descParts: string[] = [];
@@ -313,7 +314,7 @@ export async function transformListEntryToMeta(entry: ListEntry, showRatings = t
   }
 
   // Cache IMDb → Letterboxd mapping
-  imdbToLetterboxdCache.set(imdbId, film.id);
+  rememberLetterboxdId(imdbId, film.id);
 
   return {
     id: imdbId,
@@ -362,7 +363,7 @@ async function transformActivityItemToMeta(item: ActivityItem, showRatings = tru
   }
 
   // Cache IMDb → Letterboxd mapping
-  imdbToLetterboxdCache.set(imdbId, film.id);
+  rememberLetterboxdId(imdbId, film.id);
 
   // Build description based on activity type
   const memberName = item.member.displayName || item.member.username;
@@ -443,7 +444,7 @@ export async function transformActivityToMetas(items: ActivityItem[], excludeMem
 export function cacheFilmMapping(film: WatchlistFilm): void {
   const imdbId = getImdbId(film);
   if (imdbId) {
-    imdbToLetterboxdCache.set(imdbId, film.id);
+    rememberLetterboxdId(imdbId, film.id);
   }
 }
 
@@ -457,7 +458,7 @@ export function transformSearchResultsToMetas(films: LetterboxdFilm[]): StremioM
     const imdbId = getImdbId(film);
     if (!imdbId) continue;
 
-    imdbToLetterboxdCache.set(imdbId, film.id);
+    rememberLetterboxdId(imdbId, film.id);
 
     const directors = film.contributions
       ?.find(c => c.type === 'Director')

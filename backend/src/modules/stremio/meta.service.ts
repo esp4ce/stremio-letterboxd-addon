@@ -1,6 +1,7 @@
 import { AuthenticatedClient, LetterboxdFilm } from '../letterboxd/letterboxd.client.js';
 import { createChildLogger } from '../../lib/logger.js';
-import { Coalescer, imdbToLetterboxdCache, cinemetaCache, cinemetaRawCache, cinemetaMissCache, filmReviewsCache, filmLookupCache, userRatingCache } from '../../lib/cache.js';
+import { Coalescer, cinemetaCache, cinemetaRawCache, cinemetaMissCache, filmReviewsCache, filmLookupCache, userRatingCache } from '../../lib/cache.js';
+import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
 import type { CachedRating, CinemetaFilmData } from '../../lib/cache.js';
 import { serverConfig } from '../../config/index.js';
 import { signAction } from '../../lib/action-sign.js';
@@ -252,7 +253,7 @@ export async function findFilmByImdb(
     }
 
     // Check ID-only cache (populated from catalog transforms)
-    const cachedId = imdbToLetterboxdCache.get(imdbId);
+    const cachedId = knownLetterboxdId(imdbId);
     if (cachedId) {
       logger.debug({ imdbId, letterboxdFilmId: cachedId }, 'IMDb→Letterboxd cache hit');
       try {
@@ -274,7 +275,7 @@ export async function findFilmByImdb(
 
         if (film) {
           externalIdLookupBreaker.recordSuccess();
-          imdbToLetterboxdCache.set(imdbId, film.id);
+          rememberLetterboxdId(imdbId, film.id);
           filmLookupCache.set(imdbId, { letterboxdFilmId: film.id, film: slimFilm(film) });
           logger.debug({ imdbId, letterboxdFilmId: film.id }, 'Resolved film via external ID');
           return { letterboxdFilmId: film.id, film };
@@ -308,7 +309,7 @@ export async function findFilmByImdb(
     }
 
     // Cache the mapping for future lookups
-    imdbToLetterboxdCache.set(imdbId, film.id);
+    rememberLetterboxdId(imdbId, film.id);
     filmLookupCache.set(imdbId, { letterboxdFilmId: film.id, film: slimFilm(film) });
     logger.info({ imdbId, letterboxdFilmId: film.id, filmName: film.name }, 'Found Letterboxd film via search fallback');
 

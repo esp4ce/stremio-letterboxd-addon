@@ -1,6 +1,7 @@
 import type { AuthenticatedClient, LetterboxdFilm } from '../letterboxd/letterboxd.client.js';
 import { LetterboxdApiError } from '../letterboxd/letterboxd.client.js';
-import { filmLookupCache, imdbToLetterboxdCache } from '../../lib/cache.js';
+import { filmLookupCache } from '../../lib/cache.js';
+import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { externalIdLookupBreaker, getFullFilmInfoFromCinemeta } from '../stremio/meta.service.js';
 import { getImdbId } from '../stremio/catalog.service.js';
@@ -48,7 +49,7 @@ export async function resolveFilmForWrite(
     }
   }
 
-  const mapped = imdbToLetterboxdCache.get(imdbId);
+  const mapped = knownLetterboxdId(imdbId);
   if (mapped) {
     const hit = await verifyById(mapped);
     if (hit) return hit;
@@ -60,7 +61,7 @@ export async function resolveFilmForWrite(
   logger.debug('No cached mapping verified');
 
   const accept = (film: LetterboxdFilm) => {
-    imdbToLetterboxdCache.set(imdbId, film.id);
+    rememberLetterboxdId(imdbId, film.id);
     return { letterboxdFilmId: film.id };
   };
 
