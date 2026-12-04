@@ -6,7 +6,7 @@ import {
 } from '../letterboxd/letterboxd.client.js';
 import { getDecryptedRefreshToken, updateUser, User } from '../../db/repositories/user.repository.js';
 import { userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
-import { throttled } from '../../lib/retry.js';
+import { guardUpstream, throttled } from '../../lib/retry.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { getImdbId } from './catalog.service.js';
 
@@ -39,7 +39,7 @@ export async function createClientForUser(user: User): Promise<AuthenticatedClie
   const refreshToken = getDecryptedRefreshToken(user);
   let tokens;
   try {
-    tokens = await refreshAccessToken(refreshToken);
+    tokens = await guardUpstream(() => refreshAccessToken(refreshToken));
   } catch (err) {
     if (
       err instanceof LetterboxdApiError &&
