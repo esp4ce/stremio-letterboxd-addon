@@ -87,12 +87,14 @@ export const imdbToLetterboxdCache = createCache<string>({
   ttl: 60 * 60 * 1000, // 1 hour TTL
 });
 
-// User lists cache (short TTL since lists can change)
+// User lists cache (short TTL since lists can change). An expired entry stays until
+// evicted: the manifest falls back on it when upstream is down (see fetchUserLists).
 export const userListsCache = createCache<{
   lists: Array<{ id: string; name: string; filmCount: number }>;
 }>({
-  maxSize: 200,
+  maxSize: 1000,
   ttl: 5 * 60 * 1000, // 5 minutes
+  keepStale: true,
 });
 
 // Cinemeta film data (from Stremio's Cinemeta addon)
