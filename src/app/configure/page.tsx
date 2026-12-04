@@ -17,7 +17,7 @@ import { readSession as readNuvioSession, syncAddon as syncNuvioAddon } from "..
 import { track } from "../../lib/analytics";
 import { authHeaders, getInMemorySessionToken, setInMemorySessionToken } from "../../lib/session-token";
 import { sendSupporterReason, type CheckoutOffer, type SupporterReason } from "../../lib/billing";
-import { browserTimeZone, withNativeSync } from "../../lib/native-sync";
+import { browserTimeZone, withBrowserTimeZone, withNativeSync } from "../../lib/native-sync";
 import { clearPurchasedOffer, peekCheckoutIntent, readPurchasedOffer } from "../../lib/supporter-storage";
 
 const TOAST_DURATION = 3000;
@@ -504,6 +504,14 @@ function ConfigureInner() {
       : defaults;
     setPreferences(prefs);
     setShowConfig(true);
+    // A Supporter may log diary entries without ever saving preferences again: refresh their timezone quietly.
+    if (loginResult.entitled && loginResult.preferences) {
+      const withZone = withBrowserTimeZone(prefs, browserTimeZone());
+      if (withZone !== prefs) {
+        setPreferences(withZone);
+        postPreferences(withZone).catch(() => {});
+      }
+    }
   };
 
   const fetchMemberLists = async (username: string): Promise<UsernameValidation["lists"]> => {
@@ -823,7 +831,7 @@ function ConfigureInner() {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json", ...authHeaders() },
-      body: JSON.stringify({ preferences: prefs }),
+      body: JSON.stringify({ preferences: withBrowserTimeZone(prefs, browserTimeZone()) }),
     });
     if (!response.ok) throw new Error("Failed to save preferences");
   };
