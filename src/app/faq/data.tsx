@@ -87,7 +87,11 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
       },
       {
         q: "How do actions work?",
-        a: "When logged in, an Actions section appears on each film's page in Stremio. It shows your current relationship with the film (rating, liked status, watchlist status) and lets you rate it, like it, or add/remove it from your watchlist. Best used on Stremio desktop.",
+        a: "When logged in, an Actions section appears on each film's page in Stremio. It shows your current relationship with the film (rating, watched, liked, watchlist) and lets you rate it, mark it watched, like it, or add/remove it from your watchlist. Supporters also get + Diary, which adds the film to your Letterboxd diary, dated today. Best used on Stremio desktop.",
+      },
+      {
+        q: "What's the difference between Watch and + Diary?",
+        a: "Watch marks the film as seen on Letterboxd, with no date. + Diary adds a dated entry to your diary, with an optional rating and like; if you had already marked the film watched, it counts as a rewatch. + Diary is a supporter feature.",
       },
       {
         q: "What sort options are available inside a catalog?",
@@ -110,8 +114,8 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
         q: "What does the Stremboxd Supporter subscription do?",
         a: (
           <>
-            It unlocks auto-log to diary (every film you finish in Stremio lands in your Letterboxd diary, dated —
-            Stremio Desktop and Web for now), auto-sync (your Stremio/Nuvio addon updates itself whenever you save
+            It unlocks auto-log to diary (every film you finish lands in your Letterboxd diary, dated,
+            automatically on Stremio Desktop and Web, or in one tap with + Diary on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save
             preferences, no reinstall needed), a persistent session (no need to log back in every visit) and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish).
             Everything else stays free.{" "}
             <TransitionLink
@@ -124,7 +128,7 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
           </>
         ),
         aText:
-          "It unlocks auto-log to diary (every film you finish in Stremio lands in your Letterboxd diary, dated — Stremio Desktop and Web for now), auto-sync (your Stremio/Nuvio addon updates itself whenever you save preferences, no reinstall needed), a persistent session (no need to log back in every visit) and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish). Everything else stays free. See the Supporter offer at stremboxd.com/pricing.",
+          "It unlocks auto-log to diary (every film you finish lands in your Letterboxd diary, dated, automatically on Stremio Desktop and Web, or in one tap with + Diary on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save preferences, no reinstall needed), a persistent session (no need to log back in every visit) and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish). Everything else stays free. See the Supporter offer at stremboxd.com/pricing.",
       },
       {
         q: "What is a Founder?",
@@ -165,7 +169,7 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
       },
       {
         q: "When do the features activate?",
-        a: "Right after you pay. The checkout opens on top of the page, and once the payment goes through you land on the configure page with auto-sync and the persistent session unlocked. If it takes more than a few seconds, reload the configure page.",
+        a: "Right after you pay. The checkout opens on top of the page, and once the payment goes through you land on the configure page with auto-sync and the persistent session unlocked. + Diary works in Stremio right away, with no reinstall. If it takes more than a few seconds, reload the configure page.",
       },
       {
         q: "How do I cancel, change plan or get an invoice?",
