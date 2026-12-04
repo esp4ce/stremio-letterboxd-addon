@@ -6,6 +6,8 @@ export interface CacheOptions {
   ttl?: number;
   /** Reset the TTL on every cache read instead of only on write (lru-cache's updateAgeOnGet). */
   updateAgeOnGet?: boolean;
+  /** Keep an expired entry until evicted, so it can still be read with allowStale. */
+  keepStale?: boolean;
 }
 
 export class Coalescer<T> {
@@ -28,6 +30,7 @@ export function createCache<T extends NonNullable<unknown>>(options: CacheOption
     max: options.maxSize ?? cacheConfig.maxSize,
     ttl: options.ttl ?? cacheConfig.filmTtl,
     updateAgeOnGet: options.updateAgeOnGet ?? false,
+    noDeleteOnStaleGet: options.keepStale ?? false,
   });
 }
 
@@ -232,6 +235,9 @@ export const userCatalogCache = createCache<{ metas: StremioMeta[] }>({
   // (#60). Resetting the TTL on every read keeps one snapshot alive for as long as the
   // client keeps actively paginating, and only expires after real inactivity.
   updateAgeOnGet: true,
+  // An expired catalog stays until evicted: served when upstream is down (see
+  // getUserCatalogStale), since Stremio hides a catalog that comes back empty.
+  keepStale: true,
 });
 
 // Watched IMDb IDs per user (for "Not Watched" filter)
@@ -329,6 +335,19 @@ export function getUserCatalogCached(
 }
 
 /**
+ * The last copy of a user catalog, however old, for when upstream cannot be reached.
+ */
+export function getUserCatalogStale(
+  cacheKey: string,
+  skip: number,
+  pageSize: number,
+): { metas: StremioMeta[] } | undefined {
+  const cached = userCatalogCache.get(cacheKey, { allowStale: true });
+  if (!cached) return undefined;
+  return { metas: cached.metas.slice(skip, skip + pageSize) };
+}
+
+/**
  * Store full catalog in user cache and return the paginated slice.
  */
 export function setUserCatalog(
@@ -362,7 +381,8 @@ export function invalidateUserCatalogs(userId: string) {
 setInterval(() => {
   for (const [userId, keys] of userCatalogKeys) {
     for (const key of keys) {
-      if (!userCatalogCache.has(key)) keys.delete(key);
+      // Expired entries are kept as fallbacks, so only an evicted one is forgotten.
+      if (userCatalogCache.peek(key, { allowStale: true }) === undefined) keys.delete(key);
     }
     if (keys.size === 0) userCatalogKeys.delete(userId);
   }

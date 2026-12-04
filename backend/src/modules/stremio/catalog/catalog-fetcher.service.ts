@@ -5,6 +5,7 @@ import {
   ActivityItem,
   UserList,
   searchFilms as rawSearchFilms,
+  type AuthenticatedClient,
 } from '../../letterboxd/letterboxd.client.js';
 import {
   transformWatchlistToMetas,
@@ -30,12 +31,14 @@ import { tmdbConfig, config } from '../../../config/index.js';
 import {
   userListsCache,
   getUserCatalogCached,
+  getUserCatalogStale,
   setUserCatalog,
   tmdbToImdbCache,
   listNameCache,
   recommendationCache,
 } from '../../../lib/cache.js';
 import { createChildLogger } from '../../../lib/logger.js';
+import { isTransientUpstreamError } from '../../../lib/retry.js';
 import { findFilmByImdb } from '../meta.service.js';
 import {
   cacheKeyWatchlist,
@@ -77,8 +80,7 @@ export async function fetchWatchlistCatalog(
   const cached = getUserCatalogCached(cacheKey, skip, CATALOG_PAGE_SIZE);
   if (cached) return cached;
 
-  const client = await createClientForUser(user);
-  return serveUserCatalog({
+  return serveUserCatalog(user, cacheKey, skip, (client) => ({
     key: cacheKey,
     maxPages: 10,
     fetchPage: async (cursor) => {
@@ -96,12 +98,32 @@ export async function fetchWatchlistCatalog(
       setUserCatalog(user.id, cacheKey, metas, 0, 0);
       logger.info({ total: metas.length, username: user.letterboxd_username }, 'Watchlist fetched');
     },
-  }, skip);
+  }));
 }
 
-/** One page of an authenticated catalog, served without waiting for the pages after it. */
-async function serveUserCatalog<T>(source: CatalogSource<T>, skip: number): Promise<{ metas: StremioMeta[] }> {
-  return { metas: await loadCatalogPage(source, skip, CATALOG_PAGE_SIZE) };
+/**
+ * One page of an authenticated catalog, served without waiting for the pages after it.
+ *
+ * When upstream fails for a reason that will pass (rate limit, outage), the last copy
+ * loaded is served instead: Stremio hides a row whose catalog comes back empty, so a
+ * blip would otherwise make the catalog vanish from the member's board.
+ */
+async function serveUserCatalog<T>(
+  user: User,
+  cacheKey: string,
+  skip: number,
+  makeSource: (client: AuthenticatedClient) => CatalogSource<T>,
+): Promise<{ metas: StremioMeta[] }> {
+  try {
+    const client = await createClientForUser(user);
+    return { metas: await loadCatalogPage(makeSource(client), skip, CATALOG_PAGE_SIZE) };
+  } catch (error) {
+    if (!isTransientUpstreamError(error)) throw error;
+    const stale = getUserCatalogStale(cacheKey, skip, CATALOG_PAGE_SIZE);
+    if (!stale) throw error;
+    logger.warn({ userId: user.id, cacheKey }, 'Upstream unavailable — serving the last loaded catalog');
+    return stale;
+  }
 }
 
 // ─── Diary ────────────────────────────────────────────────────────────────────
@@ -116,8 +138,7 @@ export async function fetchDiaryCatalog(
   const cached = getUserCatalogCached(cacheKey, skip, CATALOG_PAGE_SIZE);
   if (cached) return cached;
 
-  const client = await createClientForUser(user);
-  return serveUserCatalog<LogEntry>({
+  return serveUserCatalog<LogEntry>(user, cacheKey, skip, (client) => ({
     key: cacheKey,
     maxPages: 5,
     fetchPage: async (cursor) => {
@@ -132,7 +153,7 @@ export async function fetchDiaryCatalog(
       setUserCatalog(user.id, cacheKey, metas, 0, 0);
       logger.info({ total: metas.length, username: user.letterboxd_username }, 'Diary fetched');
     },
-  }, skip);
+  }));
 }
 
 // ─── Friends activity ─────────────────────────────────────────────────────────
@@ -146,8 +167,7 @@ export async function fetchFriendsCatalog(
   const cached = getUserCatalogCached(cacheKey, skip, CATALOG_PAGE_SIZE);
   if (cached) return cached;
 
-  const client = await createClientForUser(user);
-  return serveUserCatalog<ActivityItem>({
+  return serveUserCatalog<ActivityItem>(user, cacheKey, skip, (client) => ({
     key: cacheKey,
     maxPages: 3,
     fetchPage: async (nextStart) => {
@@ -162,7 +182,7 @@ export async function fetchFriendsCatalog(
       setUserCatalog(user.id, cacheKey, metas, 0, 0);
       logger.info({ total: metas.length, username: user.letterboxd_username }, 'Friends activity fetched');
     },
-  }, skip);
+  }));
 }
 
 // ─── List ─────────────────────────────────────────────────────────────────────
@@ -180,8 +200,7 @@ export async function fetchListCatalog(
   const cached = getUserCatalogCached(cacheKey, skip, CATALOG_PAGE_SIZE);
   if (cached) return cached;
 
-  const client = await createClientForUser(user);
-  return serveUserCatalog<ListEntry>({
+  return serveUserCatalog<ListEntry>(user, cacheKey, skip, (client) => ({
     key: cacheKey,
     maxPages: 10,
     fetchPage: async (cursor) => {
@@ -198,7 +217,7 @@ export async function fetchListCatalog(
       setUserCatalog(user.id, cacheKey, metas, 0, 0);
       logger.info({ total: metas.length, listId, username: user.letterboxd_username }, 'List fetched');
     },
-  }, skip);
+  }));
 }
 
 // ─── Liked films ──────────────────────────────────────────────────────────────
@@ -217,8 +236,7 @@ export async function fetchLikedFilmsCatalog(
 
   const isShuffle = sort === 'Shuffle';
   const apiSort = isShuffle ? 'DateLatestFirst' : (sort || 'DateLatestFirst');
-  const client = await createClientForUser(user);
-  return serveUserCatalog<WatchlistFilm>({
+  return serveUserCatalog<WatchlistFilm>(user, cacheKey, skip, (client) => ({
     key: cacheKey,
     maxPages: 10,
     fetchPage: async (cursor) => {
@@ -246,7 +264,7 @@ export async function fetchLikedFilmsCatalog(
       setUserCatalog(user.id, cacheKey, metas, 0, 0);
       logger.info({ total: metas.length, username: user.letterboxd_username }, 'Liked films fetched');
     },
-  }, skip);
+  }));
 }
 
 // ─── Recommendations ──────────────────────────────────────────────────────────
@@ -743,6 +761,12 @@ export async function handleCatalogRequest(
           },
         ],
       };
+    }
+    // Answered with an error rather than an empty catalog: Stremio hides an empty row,
+    // so the catalog would vanish from the board until the next refresh.
+    if (isTransientUpstreamError(error)) {
+      logger.warn({ userId, catalogId, reason: error instanceof Error ? error.message : 'unknown' }, 'Catalog unavailable upstream');
+      throw error;
     }
     logger.error({ error, userId, catalogId }, 'Failed to fetch catalog');
     return { metas: [] };
