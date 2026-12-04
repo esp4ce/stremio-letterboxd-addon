@@ -484,6 +484,10 @@ export async function stremioRoutes(app: FastifyInstance) {
             orphanListNames,
           );
         }
+        if (isTransientUpstreamError(error)) {
+          logger.warn({ userId }, 'Upstream unavailable and no lists cached — manifest not served');
+          return sendUpstreamUnavailable(reply);
+        }
         logger.error({ error, userId }, 'Failed to fetch user lists, using static manifest');
         return generateManifest({
           username: user.letterboxd_username,

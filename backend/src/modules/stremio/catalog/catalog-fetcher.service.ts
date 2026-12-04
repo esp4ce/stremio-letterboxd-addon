@@ -552,18 +552,29 @@ export async function fetchUserLists(user: User): Promise<UserList[]> {
     return cached.lists;
   }
 
-  const client = await createClientForUser(user);
   const allLists: UserList[] = [];
-  let cursor: string | undefined;
-  let page = 0;
+  try {
+    const client = await createClientForUser(user);
+    let cursor: string | undefined;
+    let page = 0;
 
-  do {
-    page++;
-    const response = await client.getUserLists({ perPage: 50, cursor });
-    logger.info({ page, itemsCount: response.items.length, hasCursor: !!response.cursor }, 'Lists page fetched');
-    allLists.push(...response.items);
-    cursor = response.cursor;
-  } while (cursor && page < 3);
+    do {
+      page++;
+      const response = await client.getUserLists({ perPage: 50, cursor });
+      logger.info({ page, itemsCount: response.items.length, hasCursor: !!response.cursor }, 'Lists page fetched');
+      allLists.push(...response.items);
+      cursor = response.cursor;
+    } while (cursor && page < 3);
+  } catch (error) {
+    // The manifest is built from these lists: answering without them would make
+    // Stremio drop the lists' board positions and re-add them at the very bottom.
+    const stale = isTransientUpstreamError(error)
+      ? userListsCache.get(cacheKey, { allowStale: true })
+      : undefined;
+    if (!stale) throw error;
+    logger.warn({ userId: user.id }, 'Upstream unavailable — using the last loaded lists');
+    return stale.lists;
+  }
 
   userListsCache.set(cacheKey, { lists: allLists });
   logger.info({ count: allLists.length, username: user.letterboxd_username }, 'User lists fetched');
