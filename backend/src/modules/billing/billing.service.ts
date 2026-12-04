@@ -11,6 +11,7 @@ import {
 } from '../../lib/polar.js';
 import { isSupporter } from '../../lib/entitlement.js';
 import { createCache } from '../../lib/cache.js';
+import { guardUpstream } from '../../lib/retry.js';
 
 const logger = createChildLogger('billing-service');
 
@@ -22,14 +23,14 @@ const logger = createChildLogger('billing-service');
 async function fetchEmailBestEffort(user: User): Promise<string | undefined> {
   try {
     const refreshToken = getDecryptedRefreshToken(user);
-    const tokens = await refreshAccessToken(refreshToken);
+    const tokens = await guardUpstream(() => refreshAccessToken(refreshToken));
     if (tokens.refresh_token !== refreshToken) {
       updateUser(user.id, {
         refreshToken: tokens.refresh_token,
         tokenExpiresAt: new Date(Date.now() + tokens.expires_in * 1000),
       });
     }
-    const profile = await getCurrentUser(tokens.access_token);
+    const profile = await guardUpstream(() => getCurrentUser(tokens.access_token));
     return profile.emailAddress;
   } catch (err) {
     logger.warn(
