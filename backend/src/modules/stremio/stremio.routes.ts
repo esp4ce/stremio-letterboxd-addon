@@ -49,6 +49,7 @@ import { parseCombinedFilter, filterUnreleasedFilms, sliceReleased } from './cat
 import { getFullPublicCatalogFromCache } from './catalog/catalog-cache-keys.js';
 import { sendHtml, buildErrorPage, buildActionSuccessPage, buildRatingPage } from './action/action-html.js';
 import { createClientForUser, SessionExpiredError } from './user-client.service.js';
+import { registerDiaryActionRoutes } from './action/diary-action.routes.js';
 import { isNativeSyncActive } from '../native-sync/native-sync.gate.js';
 import { localizeFilmPage, resolveMetadataLanguage } from './metadata-language.js';
 
@@ -158,6 +159,8 @@ function resolveContributorNames(
 // ─── Route registration ───────────────────────────────────────────────────────
 
 export async function stremioRoutes(app: FastifyInstance) {
+  registerDiaryActionRoutes(app);
+
 
   // ═══════════════════════════════════════════════════════════════════════════
   // Poster Proxy: Rating badge overlay on poster images
