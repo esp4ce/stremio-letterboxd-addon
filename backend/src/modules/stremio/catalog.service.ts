@@ -260,7 +260,8 @@ export async function transformLogEntryToMeta(entry: LogEntry, showRatings = tru
   const descParts: string[] = [];
   if (entry.like) descParts.push('♥ Liked');
   if (entry.rating) descParts.push(`My rating ${formatStarsOnly(entry.rating)}`);
-  if (entry.diaryDate) descParts.push(formatDiaryDate(entry.diaryDate));
+  const diaryDate = entry.diaryDetails?.diaryDate;
+  if (diaryDate) descParts.push(formatDiaryDate(diaryDate));
   let description = descParts.length > 0 ? descParts.join(' · ') : undefined;
 
   // Append review excerpt if available

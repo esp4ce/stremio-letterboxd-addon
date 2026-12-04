@@ -17,7 +17,7 @@ describe('catalog-fetcher service transforms', () => {
       genres: [{ name: 'Comedy' }],
       directors: [{ name: 'Dir A' }],
     },
-    diaryDate: '2024-03-15',
+    diaryDetails: { diaryDate: '2024-03-15' },
     rating: 4.0,
     like: true,
     ...overrides,
