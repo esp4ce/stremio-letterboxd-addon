@@ -26,6 +26,7 @@ import {
 } from './meta.service.js';
 import { generateRatedPoster, isAllowedPosterUrl } from './poster.service.js';
 import { createChildLogger } from '../../lib/logger.js';
+import { isTransientUpstreamError, upstreamCooldownRemainingMs } from '../../lib/retry.js';
 import {
   imdbToLetterboxdCache,
   listNameCache,
@@ -81,6 +82,23 @@ function trackTier1(
 const GLOBAL_CATALOG_MAX_AGE = 3600;
 const CONFIG_CATALOG_MAX_AGE = 300;
 const USER_MANIFEST_MAX_AGE = 300;
+
+// Suggested wait when upstream failed without starting a rate-limit pause.
+const UPSTREAM_RETRY_AFTER_SECONDS = 30;
+
+/**
+ * Upstream is rate-limiting us or down and nothing cached can stand in. An error
+ * (never cached) rather than a degraded answer: Stremio hides an empty catalog from
+ * the board, and keeps a manifest missing catalogs, dropping their board positions.
+ */
+function sendUpstreamUnavailable(reply: FastifyReply) {
+  const pause = Math.ceil(upstreamCooldownRemainingMs() / 1000);
+  return reply
+    .status(503)
+    .header('Cache-Control', 'no-store')
+    .header('Retry-After', String(pause > 0 ? pause : UPSTREAM_RETRY_AFTER_SECONDS))
+    .send({ error: 'Letterboxd is temporarily unavailable' });
+}
 
 function withCatalogCache<T extends { metas: unknown[] }>(reply: FastifyReply, result: T, maxAge: number): T {
   // Empty metas may hide a swallowed upstream failure: don't let clients cache it.
@@ -490,7 +508,8 @@ export async function stremioRoutes(app: FastifyInstance) {
       reply.header('Content-Type', 'application/json');
       try {
         return await handleCatalogRequest(userId, type, id);
-      } catch {
+      } catch (error) {
+        if (isTransientUpstreamError(error)) return sendUpstreamUnavailable(reply);
         return reply.status(404).send({ error: 'User not found' });
       }
     },
@@ -507,7 +526,8 @@ export async function stremioRoutes(app: FastifyInstance) {
       reply.header('Content-Type', 'application/json');
       try {
         return await handleCatalogRequest(userId, type, id, extra);
-      } catch {
+      } catch (error) {
+        if (isTransientUpstreamError(error)) return sendUpstreamUnavailable(reply);
         return reply.status(404).send({ error: 'User not found' });
       }
     },
