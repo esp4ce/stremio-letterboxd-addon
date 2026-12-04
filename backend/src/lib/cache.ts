@@ -1,5 +1,14 @@
 import { LRUCache } from 'lru-cache';
 import { cacheConfig } from '../config/index.js';
+import { createChildLogger } from './logger.js';
+import {
+  findUserCatalog,
+  saveUserCatalog,
+  deleteUserCatalogs,
+  deleteUserCatalogsOlderThan,
+} from '../db/repositories/user-catalog.repository.js';
+
+const logger = createChildLogger('cache');
 
 export interface CacheOptions {
   maxSize?: number;
@@ -331,10 +340,27 @@ export function getUserCatalogCached(
   skip: number,
   pageSize: number,
 ): { metas: StremioMeta[] } | undefined {
-  const cached = userCatalogCache.get(cacheKey);
-  if (!cached) return undefined;
+  const metas = userCatalogCache.get(cacheKey)?.metas ?? recentStoredUserCatalog(cacheKey);
+  if (!metas) return undefined;
   cacheMetrics.catalogHits++;
-  return { metas: cached.metas.slice(skip, skip + pageSize) };
+  return { metas: metas.slice(skip, skip + pageSize) };
+}
+
+// After a restart, a stored copy this recent is served as is: reloading every member's
+// catalogs at once is what gets us rate-limited right after a deploy.
+const STORED_CATALOG_FRESH_MS = 60 * 60 * 1000;
+
+function recentStoredUserCatalog(cacheKey: string): StremioMeta[] | undefined {
+  try {
+    const stored = findUserCatalog<StremioMeta>(cacheKey);
+    if (!stored || Date.now() - stored.updatedAt > STORED_CATALOG_FRESH_MS) return undefined;
+    userCatalogCache.set(cacheKey, { metas: stored.metas });
+    trackUserCatalogKey(stored.userId, cacheKey);
+    return stored.metas;
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : 'unknown' }, 'Stored catalog read failed');
+    return undefined;
+  }
 }
 
 /**
@@ -345,9 +371,19 @@ export function getUserCatalogStale(
   skip: number,
   pageSize: number,
 ): { metas: StremioMeta[] } | undefined {
-  const cached = userCatalogCache.get(cacheKey, { allowStale: true });
-  if (!cached) return undefined;
-  return { metas: cached.metas.slice(skip, skip + pageSize) };
+  const metas = userCatalogCache.get(cacheKey, { allowStale: true })?.metas ?? storedUserCatalog(cacheKey);
+  if (!metas) return undefined;
+  return { metas: metas.slice(skip, skip + pageSize) };
+}
+
+/** The copy kept in the database, which outlives a restart. */
+function storedUserCatalog(cacheKey: string): StremioMeta[] | undefined {
+  try {
+    return findUserCatalog<StremioMeta>(cacheKey)?.metas;
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : 'unknown' }, 'Stored catalog read failed');
+    return undefined;
+  }
 }
 
 /**
@@ -362,16 +398,31 @@ export function setUserCatalog(
 ): { metas: StremioMeta[] } {
   cacheMetrics.catalogMisses++;
   userCatalogCache.set(cacheKey, { metas: allMetas });
+  try {
+    saveUserCatalog(userId, cacheKey, allMetas);
+  } catch (err) {
+    // Memory still has it: only a restart loses this copy.
+    logger.warn({ err: err instanceof Error ? err.message : 'unknown' }, 'Stored catalog write failed');
+  }
+  trackUserCatalogKey(userId, cacheKey);
+  return { metas: allMetas.slice(skip, skip + pageSize) };
+}
+
+function trackUserCatalogKey(userId: string, cacheKey: string): void {
   let keys = userCatalogKeys.get(userId);
   if (!keys) {
     keys = new Set();
     userCatalogKeys.set(userId, keys);
   }
   keys.add(cacheKey);
-  return { metas: allMetas.slice(skip, skip + pageSize) };
 }
 
 export function invalidateUserCatalogs(userId: string) {
+  try {
+    deleteUserCatalogs(userId);
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : 'unknown' }, 'Stored catalog delete failed');
+  }
   const keys = userCatalogKeys.get(userId);
   if (!keys) return;
   for (const key of keys) {
@@ -389,7 +440,15 @@ setInterval(() => {
     }
     if (keys.size === 0) userCatalogKeys.delete(userId);
   }
-}, 5 * 60 * 1000); // Every 5 minutes
+  try {
+    deleteUserCatalogsOlderThan(Date.now() - STORED_CATALOG_MAX_AGE_MS);
+  } catch {
+    // Database not ready yet: the next run purges.
+  }
+}, 5 * 60 * 1000).unref(); // Every 5 minutes
+
+// A stored copy nobody read again for this long is of no use as a fallback.
+const STORED_CATALOG_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 // ── Cache metrics (hit/miss counters) ────────────────────────────────────────
 
