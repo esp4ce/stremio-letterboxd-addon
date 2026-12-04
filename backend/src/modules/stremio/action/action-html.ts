@@ -326,6 +326,7 @@ export function buildDiaryLogPage({ filmName, submitBase, stremioDeepLink }: Dia
             likeButton.style.borderColor = liked ? '#71717a' : '#3f3f46';
           });
           document.getElementById('log').addEventListener('click', function() {
+            this.disabled = true;
             window.location.href = base + 'rating=' + (current > 0 ? current : 'none') + '&like=' + (liked ? 1 : 0);
           });`,
       onPick: "current = rating; render(current, '#f59e0b');",

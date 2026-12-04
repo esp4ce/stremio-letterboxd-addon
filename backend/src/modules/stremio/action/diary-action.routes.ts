@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { findUserById, getUserPreferences } from '../../../db/repositories/user.repository.js';
-import { invalidateUserCatalogs, userRatingCache } from '../../../lib/cache.js';
+import { createCache, invalidateUserCatalogs, userRatingCache } from '../../../lib/cache.js';
 import { verifyAction } from '../../../lib/action-sign.js';
 import { createChildLogger } from '../../../lib/logger.js';
 import { trackEvent } from '../../../lib/metrics.js';
@@ -25,6 +25,16 @@ const IMDB_REGEX = /^tt\d{1,10}$/;
 /** 0.5 to 5 in half steps, or none */
 const RATING_REGEX = /^(none|0\.5|[1-4](\.5)?|5)$/;
 const FLAG_REGEX = /^[01]$/;
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Each link carries a token that never expires: cap what one member's links can write in a day. */
+export const MAX_DIARY_ACTIONS_PER_DAY = 10;
+
+// In-process guards, keyed by member, film and local day. They cover what the diary check cannot:
+// two submits racing each other, and a diary list that does not show a fresh entry yet.
+const writesInFlight = new Set<string>();
+const recentWrites = createCache<true>({ maxSize: 10_000, ttl: 10 * 60 * 1000 });
+const writesToday = createCache<number>({ maxSize: 10_000, ttl: 26 * 60 * 60 * 1000 });
 
 const paramsSchema = {
   type: 'object' as const,
@@ -96,16 +106,27 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
       if (await sendLockedUnlessSupporter(reply, userId, filmId, stremioDeepLink)) return;
 
       const diaryDate = localDateIn(new Date(), getUserPreferences(user)?.timezone);
+      const writeKey = `${userId}:${filmId}:${diaryDate}`;
+      const dayKey = `${userId}:${diaryDate}`;
+
+      const sendDuplicate = () => {
+        trackEvent('diary_duplicate_shown', userId, { filmId });
+        const filmName = request.query.name || 'This film';
+        const logAgainUrl = `/action/${userId}/diary/${filmId}/submit?rating=${ratingParam}&like=${likeParam}&again=1&imdb=${imdbId ?? ''}&name=${encodeURIComponent(filmName)}&tok=${tok}`;
+        return sendHtml(reply, buildDiaryDuplicatePage({ filmName, logAgainUrl, stremioDeepLink }));
+      };
+
+      // Checked and claimed before the first await, so a racing submit always sees the claim.
+      if (writesInFlight.has(writeKey) || (!again && recentWrites.has(writeKey))) return sendDuplicate();
+      if ((writesToday.get(dayKey) ?? 0) >= MAX_DIARY_ACTIONS_PER_DAY) {
+        return sendHtml(reply, buildErrorPage('Daily limit reached', `Stremio can add up to ${MAX_DIARY_ACTIONS_PER_DAY} diary entries a day.`), 429);
+      }
+      writesInFlight.add(writeKey);
 
       try {
         const client = await createClientForUser(user);
 
-        if (!again && (await hasDiaryEntryOn(client, filmId, diaryDate))) {
-          trackEvent('diary_duplicate_shown', userId, { filmId });
-          const filmName = request.query.name || 'This film';
-          const logAgainUrl = `/action/${userId}/diary/${filmId}/submit?rating=${ratingParam}&like=${likeParam}&again=1&imdb=${imdbId ?? ''}&name=${encodeURIComponent(filmName)}&tok=${tok}`;
-          return sendHtml(reply, buildDiaryDuplicatePage({ filmName, logAgainUrl, stremioDeepLink }));
-        }
+        if (!again && (await hasDiaryEntryOn(client, filmId, diaryDate))) return sendDuplicate();
 
         const relationship = await client.getFilmRelationship(filmId);
         await client.createDiaryEntry({
@@ -116,16 +137,34 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
           ...(like !== undefined && { like }),
         });
 
+        recentWrites.set(writeKey, true);
+        writesToday.set(dayKey, (writesToday.get(dayKey) ?? 0) + 1);
         userRatingCache.delete(`rating:${userId}:${filmId}`);
         invalidateUserCatalogs(userId);
         trackEvent('action_diary', userId, { filmId, rated: rating !== undefined, liked: like === true, ...(imdbId && { imdbId }) });
         if (again) trackEvent('diary_log_again', userId, { filmId });
 
-        return sendHtml(reply, buildActionSuccessPage({ message: 'Logged to your diary', statusLine: formatDiaryDate(diaryDate), stremioDeepLink }));
+        // Post/redirect/get: reloading or restoring the page the member lands on never writes again.
+        return reply.redirect(`/action/${userId}/diary/${filmId}/done?date=${diaryDate}&imdb=${imdbId ?? ''}&tok=${tok}`, 303);
       } catch (error) {
         logger.error({ error, userId, filmId }, 'Failed to log diary entry');
         return sendHtml(reply, buildErrorPage('Action failed', 'Could not update Letterboxd. Please try again.'), 500);
+      } finally {
+        writesInFlight.delete(writeKey);
       }
+    },
+  );
+
+  app.get<{ Params: DiaryParams; Querystring: { date?: string; imdb?: string; tok?: string } }>(
+    '/action/:userId/diary/:filmId/done',
+    routeConfig,
+    async (request, reply) => {
+      const { userId, filmId } = request.params;
+      const { tok, date } = request.query;
+      if (!tok || !verifyAction(userId, filmId, 'diary', tok)) return sendHtml(reply, buildErrorPage('Forbidden'), 403);
+      if (!date || !DATE_REGEX.test(date)) return sendHtml(reply, buildErrorPage('Invalid request'), 400);
+      const { stremioDeepLink } = deepLinkFor(request.query.imdb);
+      return sendHtml(reply, buildActionSuccessPage({ message: 'Logged to your diary', statusLine: formatDiaryDate(date), stremioDeepLink }));
     },
   );
 }

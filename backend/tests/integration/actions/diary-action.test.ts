@@ -49,8 +49,6 @@ describe('diary action routes', () => {
     initDb();
     app = await buildApp();
     await app.ready();
-    userId = createUser({ letterboxdId: 'diary-user', letterboxdUsername: 'diaryuser', refreshToken: 'fake' }).id;
-    tok = signAction(userId, FILM, 'diary');
   });
 
   afterAll(async () => {
@@ -58,7 +56,11 @@ describe('diary action routes', () => {
     closeDb();
   });
 
+  let n = 0;
   beforeEach(() => {
+    n += 1;
+    userId = createUser({ letterboxdId: `diary-user-${n}`, letterboxdUsername: `diaryuser${n}`, refreshToken: 'fake' }).id;
+    tok = signAction(userId, FILM, 'diary');
     vi.clearAllMocks();
     getEntitlementMock.mockResolvedValue(true);
     client.getMemberLogEntries.mockResolvedValue({ items: [] });
@@ -111,10 +113,16 @@ describe('diary action routes', () => {
     const res = await submit('rating=3.5&like=1');
     expect(client.createDiaryEntry).toHaveBeenCalledTimes(1);
     expect(client.createDiaryEntry).toHaveBeenCalledWith({ filmId: FILM, diaryDate: '2026-12-04', rewatch: false, rating: 3.5, like: true });
-    expect(res.statusCode).toBe(200);
-    expect(res.body).toContain('Logged to your diary');
-    expect(res.body).toContain('4 Dec 2026');
     expect(events()).toEqual(['action_diary']);
+
+    // Post/redirect/get: reloading the page the member lands on never writes again.
+    expect(res.statusCode).toBe(303);
+    const done = await app.inject({ method: 'GET', url: res.headers.location as string });
+    expect(done.statusCode).toBe(200);
+    expect(done.body).toContain('Logged to your diary');
+    expect(done.body).toContain('4 Dec 2026');
+    await app.inject({ method: 'GET', url: res.headers.location as string });
+    expect(client.createDiaryEntry).toHaveBeenCalledTimes(1);
   });
 
   it('sends neither rating nor like when logging without rating', async () => {
@@ -163,6 +171,38 @@ describe('diary action routes', () => {
     const second = await submit('rating=4&like=0');
     expect(client.createDiaryEntry).toHaveBeenCalledTimes(1);
     expect(second.body).toContain('Already in your diary today');
+  });
+
+  it('writes once when two submits arrive together', async () => {
+    let finish!: () => void;
+    client.createDiaryEntry.mockImplementation(() => new Promise((resolve) => { finish = () => resolve({ id: 'e1' }); }));
+    const first = submit('rating=4&like=0');
+    await vi.waitFor(() => expect(client.createDiaryEntry).toHaveBeenCalledTimes(1));
+    const second = await submit('rating=4&like=0&again=1');
+    finish();
+    await first;
+    expect(client.createDiaryEntry).toHaveBeenCalledTimes(1);
+    expect(second.body).toContain('Already in your diary today');
+  });
+
+  it('treats a film just logged as already in the diary even if the diary lags behind', async () => {
+    await submit('rating=4&like=0');
+    const second = await submit('rating=4&like=0'); // upstream list still empty
+    expect(client.createDiaryEntry).toHaveBeenCalledTimes(1);
+    expect(second.body).toContain('Already in your diary today');
+  });
+
+  it('caps diary entries from Stremio at ten a day', async () => {
+    for (let i = 0; i < 10; i++) await submit('rating=none&like=0&again=1');
+    expect(client.createDiaryEntry).toHaveBeenCalledTimes(10);
+    const res = await submit('rating=none&like=0&again=1');
+    expect(res.statusCode).toBe(429);
+    expect(client.createDiaryEntry).toHaveBeenCalledTimes(10);
+  });
+
+  it('rejects a done page with a wrong token', async () => {
+    const res = await app.inject({ method: 'GET', url: `/action/${userId}/diary/${FILM}/done?date=2026-12-04&tok=0000000000000000` });
+    expect(res.statusCode).toBe(403);
   });
 
   it.each(['rating=7&like=0', 'rating=abc&like=0', 'rating=4&like=yes', 'rating=0&like=0', 'like=0', 'rating=4&like=1&again=2'])(
