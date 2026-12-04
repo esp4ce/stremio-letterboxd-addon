@@ -15,12 +15,7 @@ import { config } from '../../config/index.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { ENTITLED_SESSION_TTL_SECONDS } from '../../lib/entitlement.js';
 import { getEntitlement } from '../billing/billing.service.js';
-import {
-  guardUpstream,
-  isTransientUpstreamError,
-  upstreamCooldownRemainingMs,
-  UpstreamRateLimitedError,
-} from '../../lib/retry.js';
+import { isTransientUpstreamError, withRateLimitRetry } from '../../lib/retry.js';
 
 const logger = createChildLogger('auth-service');
 
@@ -56,41 +51,43 @@ export class AuthenticationError extends Error {
   }
 }
 
-// A login waits out a rate-limit pause this short instead of failing.
-const LOGIN_MAX_WAIT_MS = 5_000;
 const LOGIN_RETRY_DELAY_MS = 1_000;
+// Suggested wait when upstream rate-limits us without saying for how long.
+const DEFAULT_RETRY_AFTER_SECONDS = 30;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function isRateLimit(error: unknown): boolean {
-  return (
-    error instanceof UpstreamRateLimitedError ||
-    (error instanceof LetterboxdApiError && error.status === 429)
-  );
-}
-
 /**
- * One upstream call made for a login. Upstream rate-limits by IP, so the call shares
- * the catalog traffic's rate-limit pause: a short pause is waited out, a long one is
- * reported. Any other transient failure gets one more try.
+ * One upstream call made for a login. A 429 is retried with backoff, like the catalog
+ * traffic; any other transient failure (5xx, network) gets one more try.
  */
 async function callForLogin<T>(fn: () => Promise<T>): Promise<T> {
-  const pause = upstreamCooldownRemainingMs();
-  if (pause > 0 && pause <= LOGIN_MAX_WAIT_MS) await sleep(pause);
-
   try {
-    return await guardUpstream(fn);
+    return await withRateLimitRetry(fn);
   } catch (error) {
     if (!isTransientUpstreamError(error) || isRateLimit(error)) throw error;
     await sleep(LOGIN_RETRY_DELAY_MS);
-    return guardUpstream(fn);
+    return withRateLimitRetry(fn);
   }
+}
+
+function isRateLimit(error: unknown): error is InstanceType<typeof LetterboxdApiError> {
+  return error instanceof LetterboxdApiError && error.status === 429;
+}
+
+function retryAfterSecondsOf(error: InstanceType<typeof LetterboxdApiError>): number {
+  const body = (error as { body?: unknown }).body;
+  if (typeof body === 'object' && body !== null) {
+    const seconds = (body as Record<string, unknown>)['retry_after'];
+    if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds);
+  }
+  return DEFAULT_RETRY_AFTER_SECONDS;
 }
 
 /** The member-facing error for a transient upstream failure, or null when it is not one. */
 function upstreamFailure(error: unknown): AuthenticationError | null {
   if (isRateLimit(error)) {
-    const retryAfterSeconds = Math.max(1, Math.ceil(upstreamCooldownRemainingMs() / 1000));
+    const retryAfterSeconds = retryAfterSecondsOf(error);
     return new AuthenticationError(
       `Letterboxd is limiting requests right now. Please try again in ${retryAfterSeconds} seconds.`,
       'RATE_LIMITED',

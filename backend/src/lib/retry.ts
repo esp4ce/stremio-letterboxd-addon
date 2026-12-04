@@ -3,76 +3,38 @@ import { createChildLogger } from './logger.js';
 
 const logger = createChildLogger('throttle');
 
+const MAX_RETRIES = 3;
+const RETRY_BASE_DELAY = 1000;
 const MAX_CONCURRENT = 6;
 const MIN_INTERVAL_MS = 200; // minimum gap between request starts
-// Used when a 429 does not say how long to wait.
-const DEFAULT_RATE_LIMIT_PAUSE_MS = 10_000;
-// Never trust a retry_after that would freeze the addon for more than this.
-const MAX_RATE_LIMIT_PAUSE_MS = 5 * 60_000;
 
-// ── Upstream rate-limit pause ────────────────────────────────────────
+// ── Rate-limit retry ─────────────────────────────────────────────────
 
 /**
- * Thrown instead of calling upstream while it is rate-limiting us. Upstream limits by
- * IP, so every request sent during the pause only extends the block for everyone.
+ * Retries a call that got a 429, with exponential backoff (1s, 2s, 4s).
+ *
+ * Upstream's rate limit is partial: only the requests over the limit get a 429, so a
+ * retry a moment later usually goes through. Pausing every call on a 429 instead
+ * turned that partial limit into an outage.
  */
-export class UpstreamRateLimitedError extends Error {
-  constructor(public readonly retryAfterMs: number) {
-    super(`Upstream is rate-limiting requests, retry in ${Math.ceil(retryAfterMs / 1000)}s`);
-    this.name = 'UpstreamRateLimitedError';
-  }
-}
-
-let pausedUntil = 0;
-
-export function upstreamCooldownRemainingMs(): number {
-  return Math.max(0, pausedUntil - Date.now());
-}
-
-/** Test helper: forget any running pause and pacing slot. */
-export function resetUpstreamCooldown(): void {
-  pausedUntil = 0;
-  nextAvailableSlot = 0;
-}
-
-function retryAfterMsOf(err: LetterboxdApiError): number {
-  const body = err.body;
-  if (typeof body === 'object' && body !== null) {
-    const seconds = (body as Record<string, unknown>)['retry_after'];
-    if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0) {
-      return Math.min(seconds * 1000, MAX_RATE_LIMIT_PAUSE_MS);
+export async function withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof LetterboxdApiError && err.status === 429 && attempt < MAX_RETRIES) {
+        const delay = RETRY_BASE_DELAY * Math.pow(2, attempt);
+        logger.warn({ attempt, delay }, 'Rate limited (429), retrying');
+        await new Promise((r) => setTimeout(r, delay));
+        continue;
+      }
+      throw err;
     }
-  }
-  return DEFAULT_RATE_LIMIT_PAUSE_MS;
-}
-
-function noteRateLimit(err: LetterboxdApiError): void {
-  const until = Date.now() + retryAfterMsOf(err);
-  if (until > pausedUntil) {
-    pausedUntil = until;
-    logger.warn({ pauseMs: until - Date.now() }, 'Rate limited (429), pausing upstream calls');
-  }
-}
-
-/**
- * Runs one upstream call unless a rate-limit pause is running, and starts a pause
- * when the call gets a 429. No queueing: for calls that must not wait behind the
- * catalog traffic (login, token refresh).
- */
-export async function guardUpstream<T>(fn: () => Promise<T>): Promise<T> {
-  const remaining = upstreamCooldownRemainingMs();
-  if (remaining > 0) throw new UpstreamRateLimitedError(remaining);
-  try {
-    return await fn();
-  } catch (err) {
-    if (err instanceof LetterboxdApiError && err.status === 429) noteRateLimit(err);
-    throw err;
   }
 }
 
 /** A failure that says nothing about the request itself and may pass on retry. */
 export function isTransientUpstreamError(err: unknown): boolean {
-  if (err instanceof UpstreamRateLimitedError) return true;
   if (err instanceof LetterboxdApiError) return err.status === 429 || err.status >= 500;
   // fetch() rejects with a TypeError when the network or DNS fails.
   return err instanceof TypeError;
@@ -126,17 +88,16 @@ const semaphore = new Semaphore(MAX_CONCURRENT);
 // ── Public API ──────────────────────────────────────────────────────
 
 /**
- * Throttle for all external API calls.
+ * Throttle + retry for all external API calls.
  * 1. Limits concurrency via semaphore
  * 2. Paces requests with a minimum interval
- * 3. On a 429, pauses every upstream call for as long as upstream asked
- *    (instead of retrying, which kept the shared IP blocked)
+ * 3. Retries on 429 with exponential backoff
  */
 export async function throttled<T>(fn: () => Promise<T>): Promise<T> {
   await semaphore.acquire();
   try {
     await paceRequest();
-    return await guardUpstream(fn);
+    return await withRateLimitRetry(fn);
   } finally {
     semaphore.release();
   }

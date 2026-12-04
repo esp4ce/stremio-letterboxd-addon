@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { initDb, closeDb } from '../../../../src/db/index.js';
 import { findUserByLetterboxdId } from '../../../../src/db/repositories/user.repository.js';
-import { resetUpstreamCooldown, throttled } from '../../../../src/lib/retry.js';
 
 // Mock the client module before importing the service
 vi.mock('../../../../src/modules/letterboxd/letterboxd.client.js', () => {
@@ -70,12 +69,10 @@ describe('auth.service — loginUser', () => {
   beforeEach(() => {
     initDb();
     vi.clearAllMocks();
-    resetUpstreamCooldown();
   });
 
   afterEach(() => {
     closeDb();
-    resetUpstreamCooldown();
   });
 
   it('returns AuthResult on successful login', async () => {
@@ -197,38 +194,31 @@ describe('auth.service — loginUser', () => {
       expect(mockAuth).toHaveBeenCalledTimes(2);
     });
 
-    it('reports RATE_LIMITED with the wait upstream asked for, without retrying into the limit', async () => {
+    it('retries a rate-limited login and logs the user in', async () => {
+      stubSuccessfulAuth();
+      mockAuth.mockRejectedValueOnce(rateLimited(30));
+
+      const result = await loginUser('alice', 'password123');
+
+      expect(result.user.username).toBe('alice');
+      expect(mockAuth).toHaveBeenCalledTimes(2);
+    }, 10_000);
+
+    it('reports RATE_LIMITED with the wait upstream asked for once the retries run out', async () => {
       mockAuth.mockRejectedValue(rateLimited(30));
 
       const error = await loginUser('alice', 'password123').catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(AuthenticationError);
       expect(error).toMatchObject({ code: 'RATE_LIMITED', retryAfterSeconds: 30 });
-      expect(mockAuth).toHaveBeenCalledTimes(1);
-    });
-
-    it('does not even try while the catalog traffic is being rate-limited', async () => {
-      await expect(throttled(() => Promise.reject(rateLimited(30)))).rejects.toThrow();
-
-      await expect(loginUser('alice', 'password123')).rejects.toMatchObject({ code: 'RATE_LIMITED' });
-      expect(mockAuth).not.toHaveBeenCalled();
-    });
-
-    it('waits out a short pause instead of failing the login', async () => {
-      stubSuccessfulAuth();
-      await expect(throttled(() => Promise.reject(rateLimited(1)))).rejects.toThrow();
-
-      const result = await loginUser('alice', 'password123');
-
-      expect(result.user.username).toBe('alice');
-      expect(mockAuth).toHaveBeenCalledTimes(1);
-    });
+      expect(mockAuth).toHaveBeenCalledTimes(4);
+    }, 15_000);
 
     it('reports RATE_LIMITED when the profile fetch is rate-limited', async () => {
       stubSuccessfulAuth();
       mockGetUser.mockRejectedValue(rateLimited(30));
 
       await expect(loginUser('alice', 'password123')).rejects.toMatchObject({ code: 'RATE_LIMITED' });
-    });
+    }, 15_000);
   });
 });

@@ -7,7 +7,6 @@ import { buildApp } from '../../../src/app.js';
 import { initDb, closeDb } from '../../../src/db/index.js';
 import { createUser, updateUserPreferences, type User } from '../../../src/db/repositories/user.repository.js';
 import { userListsCache } from '../../../src/lib/cache.js';
-import { resetUpstreamCooldown } from '../../../src/lib/retry.js';
 import { catalogConfig } from '../../../src/config/index.js';
 
 // Upstream answers an IP-level rate limit with this Cloudflare body (error 1015), trimmed.
@@ -59,12 +58,10 @@ afterAll(async () => {
   server.close();
   await app.close();
   closeDb();
-  resetUpstreamCooldown();
 });
 
 beforeEach(() => {
   listsRateLimited = false;
-  resetUpstreamCooldown();
   userListsCache.clear();
 });
 
@@ -92,16 +89,20 @@ describe('member manifest when upstream rate-limits us', () => {
     expect(res.statusCode).toBe(200);
     expect(catalogIds(res.json())).toEqual(catalogIds(healthy.json()));
     expect(res.json().catalogs.map((c: { name: string }) => c.name)).toContain('New list');
-  });
+  }, 20_000);
 
-  it('refuses to answer rather than hand Stremio a manifest without the member lists', async () => {
+  it('keeps every catalog, in the member order, with no lists loaded yet', async () => {
     const user = memberWithLists();
     listsRateLimited = true;
 
     const res = await app.inject({ method: 'GET', url: `/stremio/${user.id}/manifest.json` });
 
-    expect(res.statusCode).toBe(503);
-    expect(res.headers['cache-control']).toBe('no-store');
-    expect(res.headers['retry-after']).toBeDefined();
-  });
+    expect(res.statusCode).toBe(200);
+    expect(catalogIds(res.json())).toEqual([
+      'letterboxd-list-list-old',
+      'letterboxd-watchlist',
+      'letterboxd-list-list-new',
+      'letterboxd-search',
+    ]);
+  }, 20_000);
 });
