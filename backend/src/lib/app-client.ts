@@ -6,10 +6,11 @@ const logger = createChildLogger('app-client');
 
 let appToken: string | null = null;
 let tokenExpiry = 0;
+// The token request in flight: every caller that needs a token meanwhile waits on it
+// instead of asking upstream for one of its own.
+let tokenRequest: Promise<string> | null = null;
 
-export async function getAppToken(): Promise<string> {
-  if (appToken && Date.now() < tokenExpiry) return appToken;
-
+async function requestAppToken(): Promise<string> {
   logger.info('Requesting new app token');
   const response = await withRateLimitRetry(() => authenticateAsApp());
   appToken = response.access_token;
@@ -17,6 +18,14 @@ export async function getAppToken(): Promise<string> {
   tokenExpiry = Date.now() + (response.expires_in - 60) * 1000;
   logger.info({ expiresIn: response.expires_in }, 'App token acquired');
   return appToken;
+}
+
+export async function getAppToken(): Promise<string> {
+  if (appToken && Date.now() < tokenExpiry) return appToken;
+  tokenRequest ??= requestAppToken().finally(() => {
+    tokenRequest = null;
+  });
+  return tokenRequest;
 }
 
 export async function callWithAppToken<T>(
@@ -28,7 +37,8 @@ export async function callWithAppToken<T>(
   } catch (err) {
     if (err instanceof LetterboxdApiError && err.status === 401) {
       logger.info('App token expired (401), refreshing');
-      appToken = null;
+      // Another request may already have replaced the rejected token.
+      if (appToken === token) appToken = null;
       const newToken = await getAppToken();
       return throttled(() => fn(newToken));
     }
