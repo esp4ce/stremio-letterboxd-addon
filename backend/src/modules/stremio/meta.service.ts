@@ -540,7 +540,15 @@ export async function buildLetterboxdStreams(
       behaviorHints: { notWebReady: true, bingeGroup },
     });
 
-    // ── Stream 4: Liked toggle ──
+    // ── Stream 4: Diary Entry (Supporters; access is checked on click) ──
+    streams.push({
+      name: '+ Diary',
+      description: 'Add to your Letterboxd diary, dated today',
+      externalUrl: `${baseUrl}/action/${userId}/diary/${letterboxdFilmId}?imdb=${imdbId}&name=${encodedFilmName}&tok=${signAction(userId, letterboxdFilmId, 'diary')}`,
+      behaviorHints: { notWebReady: true, bingeGroup },
+    });
+
+    // ── Stream 5: Liked toggle ──
     streams.push({
       name: rating.liked ? '♥ Liked' : '♡ Like',
       description: rating.liked ? 'Click to unlike' : 'Click to like on Letterboxd',
@@ -548,7 +556,7 @@ export async function buildLetterboxdStreams(
       behaviorHints: { notWebReady: true, bingeGroup },
     });
 
-    // ── Stream 5: Watchlist toggle ──
+    // ── Stream 6: Watchlist toggle ──
     streams.push({
       name: rating.inWatchlist ? 'In Watchlist' : '+ Watchlist',
       description: rating.inWatchlist ? 'Click to remove from watchlist' : 'Click to add to watchlist',

@@ -85,7 +85,7 @@ export function DisplayOptionsSection(props: DisplayOptionsProps) {
   const { preferences, onPreferencesChange, children } = props;
   const items = [
     { key: "showRatings" as const, label: "Show Letterboxd ratings", description: "On posters and in stream info", defaultOn: true },
-    { key: "showActions" as const, label: "Letterboxd actions", description: "Show rate, watched, liked and watchlist buttons in Stremio", defaultOn: true },
+    { key: "showActions" as const, label: "Letterboxd actions", description: "Show rate, watched, diary, liked and watchlist buttons in Stremio", defaultOn: true },
     { key: "showReviews" as const, label: "Popular reviews", description: "Show popular Letterboxd reviews on film pages", defaultOn: true },
     { key: "hideUnreleased" as const, label: "Hide unreleased films", description: "Hide films that haven't been released yet", defaultOn: false },
     { key: "hideNoHomeRelease" as const, label: "Hide films without a home release", description: "Hide films not yet available digitally, physically or on TV", defaultOn: false },

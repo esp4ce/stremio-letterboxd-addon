@@ -7,6 +7,7 @@ import {
   searchFilms as rawSearchFilms,
   searchMemberByUsername as rawSearchMemberByUsername,
   getContributorContributions as rawGetContributorContributions,
+  LetterboxdApiError,
 } from '../../letterboxd/letterboxd.client.js';
 import {
   transformWatchlistToMetas,
@@ -31,6 +32,7 @@ import {
   likedFilmsCache,
   memberIdCache,
   listNameCache,
+  listNotPublicCache,
   isStale,
   POPULAR_FRESH_MS,
   TOP250_FRESH_MS,
@@ -240,13 +242,22 @@ export async function fetchListCatalogPublic(
   freshMs: number = PUBLIC_LIST_FRESH_MS,
 ): Promise<{ metas: StremioMeta[] }> {
   const cacheKey = cacheKeyPublicList(listId, showRatings, sort, includeGenre, decade);
+  const notPublic = listNotPublicCache.get(listId);
+  if (notPublic) throw notPublic;
 
   return servePublicCatalog(publicListCache, freshMs, {
     key: cacheKey,
     maxPages: 10,
-    fetchPage: (cursor) => callWithAppToken((token) =>
-      rawGetListEntries(token, listId, { perPage: 100, cursor, sort, includeGenre, decade }),
-    ),
+    fetchPage: async (cursor) => {
+      try {
+        return await callWithAppToken((token) =>
+          rawGetListEntries(token, listId, { perPage: 100, cursor, sort, includeGenre, decade }),
+        );
+      } catch (err) {
+        if (err instanceof LetterboxdApiError && err.status === 404) listNotPublicCache.set(listId, err);
+        throw err;
+      }
+    },
     toMetas: (entries) => listEntriesToMetas(entries, showRatings, false),
     store: (metas) => {
       publicListCache.set(cacheKey, { metas });

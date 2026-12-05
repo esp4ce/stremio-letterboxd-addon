@@ -199,6 +199,13 @@ export const publicListCache = createCache<{ metas: StremioMeta[] }>({
   ttl: PUBLIC_CATALOG_STALE_TTL,
 });
 
+// A list that is not public (404 without a session), remembered so a member's private
+// list is not asked for publicly on every request. Holds the 404 to throw again.
+export const listNotPublicCache = createCache<Error>({
+  maxSize: 2000,
+  ttl: 60 * 60 * 1000,
+});
+
 // List ID → name cache (24 hours - list names rarely change)
 export const listNameCache = createCache<string>({
   maxSize: 300,
@@ -281,9 +288,11 @@ export const filmReviewsCache = createCache<string>({
 });
 
 // Recommendations cache (expensive to compute, stable results)
+// A generation costs ~14 to 54 upstream calls: keep it 48 h (stated in the FAQ), for
+// every member active in that time (~783 a day; an entry is ~15 KB).
 export const recommendationCache = createCache<{ metas: StremioMeta[] }>({
-  maxSize: 10,
-  ttl: 6 * 60 * 60 * 1000, // 6h
+  maxSize: 1500,
+  ttl: 48 * 60 * 60 * 1000,
 });
 
 // TMDB ID → IMDb ID mapping (never changes)
@@ -519,6 +528,7 @@ export const allCaches = [
   { name: 'userLists', cache: userListsCache },
   { name: 'memberId', cache: memberIdCache },
   { name: 'listName', cache: listNameCache },
+  { name: 'listNotPublic', cache: listNotPublicCache },
   { name: 'contributorName', cache: contributorNameCache },
   { name: 'filmReviews', cache: filmReviewsCache },
   { name: 'tmdbToImdb', cache: tmdbToImdbCache },

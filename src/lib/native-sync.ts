@@ -39,3 +39,9 @@ export function browserTimeZone(): string | undefined {
     return undefined;
   }
 }
+
+/** The date of a Diary Entry follows the member's timezone: keep the stored one current. */
+export function withBrowserTimeZone(prefs: UserPreferences, timeZone: string | undefined): UserPreferences {
+  if (!timeZone || prefs.timezone === timeZone) return prefs;
+  return { ...prefs, timezone: timeZone };
+}

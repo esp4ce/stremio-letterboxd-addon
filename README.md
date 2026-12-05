@@ -51,7 +51,7 @@ Everything above is free and stays free. A supporter subscription adds four thin
 | | Free | Supporter |
 |---|---|---|
 | **Auto-sync** | Reinstall the addon after changes | Already in Stremio and Nuvio |
-| **Auto-log to Diary** | Mark films watched with quick actions | Films you finish in Stremio land in your diary |
+| **Auto-log to Diary** | Mark films watched, no date | Films you finish land in your diary, or log them in one tap with + Diary |
 | **Session** | Log in again, every time | Persistent, stays signed in |
 | **Titles in your language** | English titles and synopses | Titles and synopses in French, Spanish, Portuguese, Italian, German, Dutch or Turkish |
 

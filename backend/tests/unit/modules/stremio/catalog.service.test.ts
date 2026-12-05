@@ -76,7 +76,7 @@ function makeLogEntry(overrides: Partial<LogEntry> = {}): LogEntry {
   const film = makeFilm();
   return {
     id: 'entry1',
-    diaryDate: '2024-01-15',
+    diaryDetails: { diaryDate: '2024-01-15' },
     rating: 4.0,
     like: true,
     review: undefined,
@@ -279,6 +279,11 @@ describe('transformLogEntryToMeta', () => {
     expect(meta!.description).toContain('15 Jan 2024');
   });
 
+  it('shows the diary date from diaryDetails', async () => {
+    const meta = await transformLogEntryToMeta(makeLogEntry({ diaryDetails: { diaryDate: '2026-12-04' } }));
+    expect(meta!.description).toContain('4 Dec 2026');
+  });
+
   it('returns null when film has no IMDb ID', async () => {
     const entry = makeLogEntry({ film: { type: 'film', id: 'x', name: 'X', links: [] } });
     expect(await transformLogEntryToMeta(entry)).toBeNull();
@@ -302,7 +307,7 @@ describe('transformLogEntryToMeta', () => {
   });
 
   it('omits description parts when fields are missing', async () => {
-    const entry = makeLogEntry({ like: false, rating: undefined, diaryDate: undefined, review: undefined });
+    const entry = makeLogEntry({ like: false, rating: undefined, diaryDetails: undefined, review: undefined });
     const meta = await transformLogEntryToMeta(entry);
     expect(meta!.description).toBeUndefined();
   });

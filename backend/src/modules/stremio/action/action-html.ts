@@ -114,45 +114,9 @@ export function buildActionSuccessPage({
   `;
 }
 
-// ─── Rating selection UI page ─────────────────────────────────────────────────
+// ─── Star picker shared by the rating and diary pages ─────────────────────────
 
-export interface RatingPageOptions {
-  safeFilmName: string;
-  submitBase: string;
-  currentRating: number | null;
-  stremioDeepLink: string | null;
-}
-
-export function buildRatingPage({ safeFilmName, submitBase, currentRating, stremioDeepLink }: RatingPageOptions): string {
-  const removeButton = currentRating
-    ? `<div style="margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid #3f3f46;">
-         <a href="${submitBase}remove" class="remove"
-            style="display: inline-block; padding: 0.5rem 1rem;
-                   background: transparent; color: #a1a1aa;
-                   border-radius: 0.375rem; text-decoration: none; font-size: 0.875rem;
-                   border: 1px solid #3f3f46; transition: all 0.15s;">
-           Remove rating
-         </a>
-       </div>`
-    : '';
-
-  const backLink = stremioDeepLink
-    ? `<p style="margin-top: 2rem;">
-         <a href="${stremioDeepLink}" class="back"
-            style="color: #71717a; font-size: 0.875rem; text-decoration: none; transition: color 0.15s;">
-           Back to Stremio
-         </a>
-       </p>`
-    : '';
-
-  return `
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <meta charset="UTF-8">
-        <title>Rate ${safeFilmName}</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>
+const STAR_STYLE = `
           .stars { display: inline-flex; gap: 0.25rem; cursor: pointer; padding: 0.5rem 0; }
           .star {
             font-size: 2.75rem;
@@ -165,30 +129,32 @@ export function buildRatingPage({ safeFilmName, submitBase, currentRating, strem
             background-clip: text;
             background: #3f3f46;
             transition: transform 0.15s;
-          }
-          .remove:hover { color: #fafafa !important; border-color: #71717a !important; }
-          a.back:hover { color: #fafafa !important; }
-        </style>
-      </head>
-      <body style="font-family: system-ui, -apple-system, sans-serif; background: #18181b; color: #fafafa; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 1rem;">
-        <div style="text-align: center; max-width: 420px; width: 100%;">
-          <h1 style="margin: 0 0 0.75rem 0; font-size: 1.25rem; font-weight: 500; color: #fafafa;">Rate <em>${safeFilmName}</em></h1>
+          }`;
+
+const STARS = `
           <div class="stars" id="stars">
             <span class="star" data-r="1">&#9733;</span>
             <span class="star" data-r="2">&#9733;</span>
             <span class="star" data-r="3">&#9733;</span>
             <span class="star" data-r="4">&#9733;</span>
             <span class="star" data-r="5">&#9733;</span>
-          </div>
-          ${removeButton}
-          ${backLink}
-        </div>
-      </body>
+          </div>`;
+
+/** A JS string literal that is safe inside an inline <script>. */
+function jsString(value: string): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
+/**
+ * Half-star picker. `setup` runs once with `current` and `render` in scope;
+ * `onPick` runs on click with the picked `rating` in scope.
+ */
+function starPickerScript({ current, setup = '', onPick }: { current: number; setup?: string; onPick: string }): string {
+  return `
       <script>
         (function() {
           var stars = document.querySelectorAll('.star');
-          var current = ${currentRating ?? 0};
-          var base = '${submitBase}';
+          var current = ${current};
 
           function fillStar(star, pct, color) {
             var c = color || '#f59e0b';
@@ -223,16 +189,17 @@ export function buildRatingPage({ safeFilmName, submitBase, currentRating, strem
             return isLeft ? r - 0.5 : r;
           }
 
+          ${setup}
+
           render(current, '#f59e0b');
 
           stars.forEach(function(s) {
             s.addEventListener('mousemove', function(e) {
-              var rating = getRating(s, e);
-              render(rating, '#fbbf24');
+              render(getRating(s, e), '#fbbf24');
             });
             s.addEventListener('click', function(e) {
               var rating = getRating(s, e);
-              window.location.href = base + rating;
+              ${onPick}
             });
           });
 
@@ -240,7 +207,160 @@ export function buildRatingPage({ safeFilmName, submitBase, currentRating, strem
             render(current, '#f59e0b');
           });
         })();
-      </script>
+      </script>`;
+}
+
+function backToStremio(stremioDeepLink: string | null): string {
+  return stremioDeepLink
+    ? `<p style="margin-top: 2rem;">
+         <a href="${escapeHtml(stremioDeepLink)}" class="back"
+            style="color: #71717a; font-size: 0.875rem; text-decoration: none; transition: color 0.15s;">
+           Back to Stremio
+         </a>
+       </p>`
+    : '';
+}
+
+function page(title: string, body: string, extraStyle = '', script = ''): string {
+  return `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="UTF-8">
+        <title>${title}</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+          ${extraStyle}
+          a.back:hover { color: #fafafa !important; }
+        </style>
+      </head>
+      <body style="font-family: system-ui, -apple-system, sans-serif; background: #18181b; color: #fafafa; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 1rem;">
+        <div style="text-align: center; max-width: 420px; width: 100%;">
+          ${body}
+        </div>
+      </body>
+      ${script}
     </html>
   `;
+}
+
+// ─── Rating selection UI page ─────────────────────────────────────────────────
+
+export interface RatingPageOptions {
+  safeFilmName: string;
+  submitBase: string;
+  currentRating: number | null;
+  stremioDeepLink: string | null;
+}
+
+export function buildRatingPage({ safeFilmName, submitBase, currentRating, stremioDeepLink }: RatingPageOptions): string {
+  const removeButton = currentRating
+    ? `<div style="margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid #3f3f46;">
+         <a href="${submitBase}remove" class="remove"
+            style="display: inline-block; padding: 0.5rem 1rem;
+                   background: transparent; color: #a1a1aa;
+                   border-radius: 0.375rem; text-decoration: none; font-size: 0.875rem;
+                   border: 1px solid #3f3f46; transition: all 0.15s;">
+           Remove rating
+         </a>
+       </div>`
+    : '';
+
+  return page(
+    `Rate ${safeFilmName}`,
+    `<h1 style="margin: 0 0 0.75rem 0; font-size: 1.25rem; font-weight: 500; color: #fafafa;">Rate <em>${safeFilmName}</em></h1>
+          ${STARS}
+          ${removeButton}
+          ${backToStremio(stremioDeepLink)}`,
+    `${STAR_STYLE}
+          .remove:hover { color: #fafafa !important; border-color: #71717a !important; }`,
+    starPickerScript({
+      current: currentRating ?? 0,
+      setup: `var base = ${jsString(submitBase)};`,
+      onPick: 'window.location.href = base + rating;',
+    }),
+  );
+}
+
+// ─── Diary pages ──────────────────────────────────────────────────────────────
+
+const BUTTON_STYLE =
+  'display: inline-block; padding: 0.5rem 1.25rem; border-radius: 0.375rem; font-size: 0.875rem; cursor: pointer; text-decoration: none; transition: all 0.15s;';
+const PRIMARY_BUTTON_STYLE = `${BUTTON_STYLE} background: #fafafa; color: #18181b; border: 1px solid #fafafa;`;
+const SECONDARY_BUTTON_STYLE = `${BUTTON_STYLE} background: transparent; color: #a1a1aa; border: 1px solid #3f3f46;`;
+
+export interface DiaryLogPageOptions {
+  filmName: string;
+  /** Submit URL ending with `?` or `&`; the page appends `rating=…&like=…`. */
+  submitBase: string;
+  stremioDeepLink: string | null;
+}
+
+export function buildDiaryLogPage({ filmName, submitBase, stremioDeepLink }: DiaryLogPageOptions): string {
+  const safeFilmName = escapeHtml(filmName);
+  return page(
+    `Log ${safeFilmName}`,
+    `<h1 style="margin: 0 0 0.25rem 0; font-size: 1.25rem; font-weight: 500; color: #fafafa;">Log <em>${safeFilmName}</em></h1>
+          <p style="color: #71717a; margin: 0 0 0.75rem 0; font-size: 0.875rem;">Added to your diary, dated today</p>
+          ${STARS}
+          <div style="margin-top: 1rem; display: flex; gap: 0.75rem; justify-content: center;">
+            <button id="like" type="button" style="${SECONDARY_BUTTON_STYLE}">&#9825; Like</button>
+            <button id="log" type="button" style="${PRIMARY_BUTTON_STYLE}">Log</button>
+          </div>
+          <p style="margin-top: 1.25rem;">
+            <a href="${escapeHtml(`${submitBase}rating=none&like=0`)}" class="back"
+               style="color: #a1a1aa; font-size: 0.875rem; text-decoration: underline;">Log without rating</a>
+          </p>
+          ${backToStremio(stremioDeepLink)}`,
+    STAR_STYLE,
+    starPickerScript({
+      current: 0,
+      setup: `
+          var base = ${jsString(submitBase)};
+          var liked = false;
+          var likeButton = document.getElementById('like');
+          likeButton.addEventListener('click', function() {
+            liked = !liked;
+            likeButton.innerHTML = liked ? '&#9829; Liked' : '&#9825; Like';
+            likeButton.style.color = liked ? '#fafafa' : '#a1a1aa';
+            likeButton.style.borderColor = liked ? '#71717a' : '#3f3f46';
+          });
+          document.getElementById('log').addEventListener('click', function() {
+            this.disabled = true;
+            window.location.href = base + 'rating=' + (current > 0 ? current : 'none') + '&like=' + (liked ? 1 : 0);
+          });`,
+      onPick: "current = rating; render(current, '#f59e0b');",
+    }),
+  );
+}
+
+export interface DiaryLockedPageOptions {
+  pricingUrl: string;
+  stremioDeepLink: string | null;
+}
+
+export function buildDiaryLockedPage({ pricingUrl, stremioDeepLink }: DiaryLockedPageOptions): string {
+  return page(
+    'Supporter feature',
+    `<h1 style="margin: 0 0 0.5rem 0; font-size: 1.25rem; font-weight: 500; color: #fafafa;">Supporter feature</h1>
+          <p style="color: #a1a1aa; margin: 0 0 1.25rem 0; font-size: 0.875rem;">Log to Diary needs a supporter subscription.</p>
+          <a href="${escapeHtml(pricingUrl)}" target="_blank" rel="noopener noreferrer" style="${PRIMARY_BUTTON_STYLE}">Learn more</a>
+          ${backToStremio(stremioDeepLink)}`,
+  );
+}
+
+export interface DiaryDuplicatePageOptions {
+  filmName: string;
+  logAgainUrl: string;
+  stremioDeepLink: string | null;
+}
+
+export function buildDiaryDuplicatePage({ filmName, logAgainUrl, stremioDeepLink }: DiaryDuplicatePageOptions): string {
+  return page(
+    'Already in your diary today',
+    `<h1 style="margin: 0 0 0.5rem 0; font-size: 1.25rem; font-weight: 500; color: #fafafa;">Already in your diary today</h1>
+          <p style="color: #a1a1aa; margin: 0 0 1.25rem 0; font-size: 0.875rem;"><em>${escapeHtml(filmName)}</em> is already logged for today.</p>
+          <a href="${escapeHtml(logAgainUrl)}" style="${SECONDARY_BUTTON_STYLE}">Log again</a>
+          ${backToStremio(stremioDeepLink)}`,
+  );
 }

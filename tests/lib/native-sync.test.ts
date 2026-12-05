@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nativeSyncBlockedMessage, nativeSyncControl, withNativeSync } from '../../src/lib/native-sync';
+import { nativeSyncBlockedMessage, nativeSyncControl, withBrowserTimeZone, withNativeSync } from '../../src/lib/native-sync';
 import type { UserPreferences } from '../../src/types/preferences';
 
 const prefs: UserPreferences = {
@@ -51,5 +51,22 @@ describe('nativeSyncBlockedMessage', () => {
   it('explains what is missing', () => {
     expect(nativeSyncBlockedMessage('supporter')).toBe('Auto-log to Diary needs a supporter subscription.');
     expect(nativeSyncBlockedMessage('signin')).toBe('Auto-log to Diary needs you to sign in with your Letterboxd password and a supporter subscription.');
+  });
+});
+
+describe('withBrowserTimeZone', () => {
+  it('stores the browser timezone', () => {
+    expect(withBrowserTimeZone(prefs, 'Europe/Paris').timezone).toBe('Europe/Paris');
+  });
+
+  it('keeps the stored timezone when the browser gives none', () => {
+    const stored = { ...prefs, timezone: 'Europe/Paris' };
+    expect(withBrowserTimeZone(stored, undefined).timezone).toBe('Europe/Paris');
+  });
+
+  it('returns the same preferences when nothing changes', () => {
+    const stored = { ...prefs, timezone: 'Europe/Paris' };
+    expect(withBrowserTimeZone(stored, 'Europe/Paris')).toBe(stored);
+    expect(withBrowserTimeZone(stored, undefined)).toBe(stored);
   });
 });
