@@ -39,7 +39,7 @@ import {
 } from '../../../lib/cache.js';
 import { createChildLogger } from '../../../lib/logger.js';
 import { isTransientUpstreamError } from '../../../lib/retry.js';
-import { findFilmByImdb } from '../meta.service.js';
+import { findFilmByImdb, getCommunityRating } from '../meta.service.js';
 import {
   cacheKeyWatchlist,
   cacheKeyDiary,
@@ -486,8 +486,8 @@ export async function fetchRecommendationsCatalog(
         const result = await findFilmByImdb(client, imdbId);
         if (!result) return;
         const poster = getPosterUrl(result.film);
-        const stats = await client.getFilmStatistics(result.letterboxdFilmId);
-        lbDataMap.set(imdbId, { poster, rating: stats.rating ?? undefined });
+        const { communityRating } = await getCommunityRating(client, result.letterboxdFilmId);
+        lbDataMap.set(imdbId, { poster, rating: communityRating ?? undefined });
       }),
     );
   }

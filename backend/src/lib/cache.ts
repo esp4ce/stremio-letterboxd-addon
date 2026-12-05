@@ -81,6 +81,16 @@ export const userRatingCache = createCache<CachedRating>({
   ttl: 5 * 60 * 1000, // 5 minutes for user-specific data
 });
 
+// A film's community rating: the same for every member and slow to move.
+export interface CommunityRating {
+  communityRating: number | null;
+  communityRatings: number;
+}
+export const communityRatingCache = createCache<CommunityRating>({
+  maxSize: 20000,
+  ttl: 24 * 60 * 60 * 1000, // 24 hours
+});
+
 // Full film lookup result cache (avoids re-fetching on cache hit)
 export interface FilmLookupCacheEntry {
   letterboxdFilmId: string;
@@ -498,6 +508,7 @@ export const allCaches = [
   ...heavyCaches,
   { name: 'film', cache: filmCache },
   { name: 'userRating', cache: userRatingCache },
+  { name: 'communityRating', cache: communityRatingCache },
   { name: 'imdbToLetterboxd', cache: imdbToLetterboxdCache },
   { name: 'cinemetaMiss', cache: cinemetaMissCache },
   { name: 'userLists', cache: userListsCache },
@@ -527,6 +538,7 @@ export function getCacheStats(): CacheStats {
     film: { size: filmCache.size, max: filmCache.max },
     filmLookup: { size: filmLookupCache.size, max: filmLookupCache.max },
     userRating: { size: userRatingCache.size, max: userRatingCache.max },
+    communityRating: { size: communityRatingCache.size, max: communityRatingCache.max },
     imdbToLetterboxd: { size: imdbToLetterboxdCache.size, max: imdbToLetterboxdCache.max },
     userLists: { size: userListsCache.size, max: userListsCache.max },
     cinemeta: { size: cinemetaCache.size, max: cinemetaCache.max },

@@ -21,7 +21,7 @@ import {
   buildLetterboxdStreams,
   findFilmByImdb,
   getRawCinemetaMeta,
-  getFilmRatingData,
+  getCommunityRating,
   getPopularReviewsText,
 } from './meta.service.js';
 import { generateRatedPoster, isAllowedPosterUrl } from './poster.service.js';
@@ -606,9 +606,9 @@ export async function stremioRoutes(app: FastifyInstance) {
             const showRatings = metaPreferences?.showRatings !== false;
             try {
               if (showRatings) {
-                const ratingData = await getFilmRatingData(client, letterboxdFilmId);
-                if (ratingData.communityRating !== null && rawMeta['poster']) {
-                  meta['poster'] = `${serverConfig.publicUrl}/poster?url=${encodeURIComponent(rawMeta['poster'] as string)}&rating=${ratingData.communityRating.toFixed(1)}`;
+                const { communityRating } = await getCommunityRating(client, letterboxdFilmId);
+                if (communityRating !== null && rawMeta['poster']) {
+                  meta['poster'] = `${serverConfig.publicUrl}/poster?url=${encodeURIComponent(rawMeta['poster'] as string)}&rating=${communityRating.toFixed(1)}`;
                 }
               }
             } catch {

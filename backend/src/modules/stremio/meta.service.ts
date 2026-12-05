@@ -1,8 +1,8 @@
 import { AuthenticatedClient, LetterboxdFilm } from '../letterboxd/letterboxd.client.js';
 import { createChildLogger } from '../../lib/logger.js';
-import { Coalescer, cinemetaCache, cinemetaRawCache, cinemetaMissCache, filmReviewsCache, filmLookupCache, userRatingCache } from '../../lib/cache.js';
+import { Coalescer, communityRatingCache, cinemetaCache, cinemetaRawCache, cinemetaMissCache, filmReviewsCache, filmLookupCache, userRatingCache } from '../../lib/cache.js';
 import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
-import type { CachedRating, CinemetaFilmData } from '../../lib/cache.js';
+import type { CachedRating, CinemetaFilmData, CommunityRating } from '../../lib/cache.js';
 import { serverConfig } from '../../config/index.js';
 import { signAction } from '../../lib/action-sign.js';
 import { assertAllowedUrl, CINEMETA_ALLOWED_HOSTS } from '../../lib/url-allowlist.js';
@@ -17,6 +17,7 @@ const logger = createChildLogger('meta-service');
 const cinemetaCoalescer = new Coalescer<Record<string, unknown> | null>();
 const filmLookupCoalescer = new Coalescer<FilmLookupResult | null>();
 const ratingCoalescer = new Coalescer<CachedRating>();
+const communityRatingCoalescer = new Coalescer<CommunityRating>();
 
 // ============================================================================
 // External ID lookup breaker
@@ -322,6 +323,27 @@ export async function findFilmByImdb(
 // ============================================================================
 
 /**
+ * A film's community rating, fetched at most once a day per film (shared by all members).
+ */
+export async function getCommunityRating(
+  client: AuthenticatedClient,
+  letterboxdFilmId: string,
+): Promise<CommunityRating> {
+  const cached = communityRatingCache.get(letterboxdFilmId);
+  if (cached) return cached;
+
+  return communityRatingCoalescer.run(letterboxdFilmId, async () => {
+    const statistics = await client.getFilmStatistics(letterboxdFilmId);
+    const rating: CommunityRating = {
+      communityRating: statistics.rating ?? null,
+      communityRatings: statistics.counts.ratings,
+    };
+    communityRatingCache.set(letterboxdFilmId, rating);
+    return rating;
+  });
+}
+
+/**
  * Get film rating data with optional per-user caching.
  * When userId is provided, results are cached in userRatingCache for 5 min.
  */
@@ -368,6 +390,10 @@ export async function getFilmRatingData(
       communityRating: statistics.rating ?? null,
       communityRatings: statistics.counts.ratings,
     };
+    communityRatingCache.set(letterboxdFilmId, {
+      communityRating: rating.communityRating,
+      communityRatings: rating.communityRatings,
+    });
 
     // Cache if userId provided
     if (userId) {
