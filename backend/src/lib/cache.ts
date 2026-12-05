@@ -243,9 +243,11 @@ export const posterCache = createCache<Buffer>({
 
 import type { AuthenticatedClient } from '../modules/letterboxd/letterboxd.client.js';
 
+// Every miss costs a token refresh, on the endpoint sign-ins also use. Sized for the
+// few hundred members active in an hour; a token lives an hour (expiresAt checked manually).
 export const userClientCache = createCache<{ client: AuthenticatedClient; expiresAt: number }>({
-  maxSize: 50,
-  ttl: 30 * 60 * 1000, // 30min max, expiresAt checked manually
+  maxSize: 2000,
+  ttl: 60 * 60 * 1000,
 });
 
 // ── Per-user catalog cache (Tier 2) ────────────────────────────────────────
