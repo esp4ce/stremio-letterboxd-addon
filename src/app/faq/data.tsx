@@ -75,7 +75,7 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
       },
       {
         q: "How does the Recommendations catalog work?",
-        a: "It analyses up to 80 of your highest-rated and liked films, queries TMDB for films similar to each one, then aggregates the results weighted by how much you liked each seed film (5★ seeds count twice as much as 3★ seeds). Films already on your watchlist or in your watched history are excluded. The result is a ranked list of films you're likely to enjoy but haven't seen yet. Requires a logged-in session.",
+        a: "It analyses up to 80 of your highest-rated and liked films, queries TMDB for films similar to each one, then aggregates the results weighted by how much you liked each seed film (5★ seeds count twice as much as 3★ seeds). Films already on your watchlist or in your watched history are excluded. The result is a ranked list of films you're likely to enjoy but haven't seen yet. Recalculated every 48 hours. Requires a logged-in session.",
       },
       {
         q: "What are poster ratings?",
@@ -215,7 +215,7 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
       },
       {
         q: "How often does data refresh?",
-        a: "Personal catalogs refresh every 5 minutes. Popular and Top 250 update every 24 hours.",
+        a: "Signed-in catalogs (watchlist, diary, friends, your lists) refresh every 5 minutes. Without a password, lists refresh every 6 hours. Recommendations are recalculated every 48 hours. Popular and Top 250 update every 24 hours.",
       },
       {
         q: "Is it free?",
