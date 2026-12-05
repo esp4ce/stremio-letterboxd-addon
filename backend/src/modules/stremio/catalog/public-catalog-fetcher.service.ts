@@ -36,6 +36,7 @@ import {
   TOP250_FRESH_MS,
   PUBLIC_WATCHLIST_FRESH_MS,
   PUBLIC_LIST_FRESH_MS,
+  PUBLIC_LIST_TIER1_FRESH_MS,
   PUBLIC_CONTRIBUTOR_FRESH_MS,
   LIKED_FILMS_FRESH_MS,
 } from '../../../lib/cache.js';
@@ -236,10 +237,11 @@ export async function fetchListCatalogPublic(
   sort?: string,
   includeGenre?: string[],
   decade?: number,
+  freshMs: number = PUBLIC_LIST_FRESH_MS,
 ): Promise<{ metas: StremioMeta[] }> {
   const cacheKey = cacheKeyPublicList(listId, showRatings, sort, includeGenre, decade);
 
-  return servePublicCatalog(publicListCache, PUBLIC_LIST_FRESH_MS, {
+  return servePublicCatalog(publicListCache, freshMs, {
     key: cacheKey,
     maxPages: 10,
     fetchPage: (cursor) => callWithAppToken((token) =>
@@ -406,7 +408,7 @@ export async function handlePublicCatalogRequest(
       if (cfg.l.includes(listId) || inSortVariants(baseCatalogId)) {
         const listName = listNameCache.get(listId);
         trackEvent('catalog_list', undefined, { listId, ...(listName && { listName }) });
-        result = await fetchListCatalogPublic(listId, skip, showRatings, sort, includeGenre, decade);
+        result = await fetchListCatalogPublic(listId, skip, showRatings, sort, includeGenre, decade, PUBLIC_LIST_TIER1_FRESH_MS);
       }
     } else {
       const contribMatch = baseCatalogId.match(/^letterboxd-contributor-([das])-([A-Za-z0-9]+)$/);

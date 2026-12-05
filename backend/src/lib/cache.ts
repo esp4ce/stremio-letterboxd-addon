@@ -191,6 +191,9 @@ export const publicWatchlistCache = createCache<{ metas: StremioMeta[] }>({
 
 // Public list catalog
 export const PUBLIC_LIST_FRESH_MS = 5 * 60 * 1000;
+// Tier 1 installs (no password) refresh a list less often: they made ~90% of the
+// upstream list reloads. Signed-in members keep the 5-minute refresh.
+export const PUBLIC_LIST_TIER1_FRESH_MS = 6 * 60 * 60 * 1000;
 export const publicListCache = createCache<{ metas: StremioMeta[] }>({
   maxSize: 300,
   ttl: PUBLIC_CATALOG_STALE_TTL,
