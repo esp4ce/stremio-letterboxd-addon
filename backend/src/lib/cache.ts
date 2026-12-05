@@ -288,9 +288,11 @@ export const filmReviewsCache = createCache<string>({
 });
 
 // Recommendations cache (expensive to compute, stable results)
+// A generation costs ~14 to 54 upstream calls: keep it 48 h (stated in the FAQ), for
+// every member active in that time (~783 a day; an entry is ~15 KB).
 export const recommendationCache = createCache<{ metas: StremioMeta[] }>({
-  maxSize: 10,
-  ttl: 6 * 60 * 60 * 1000, // 6h
+  maxSize: 1500,
+  ttl: 48 * 60 * 60 * 1000,
 });
 
 // TMDB ID → IMDb ID mapping (never changes)
