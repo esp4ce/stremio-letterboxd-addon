@@ -11,7 +11,7 @@
     "lint": "eslint src/"
   },
   "dependencies": {
-    "@esp4ce/letterboxd-client": "^1.7.0",
+    "@esp4ce/letterboxd-client": "^1.7.1",
     "@fastify/compress": "^9.3.0",
     "@fastify/cookie": "^11.1.5",
     "@fastify/cors": "^11.4.3",
