@@ -59,6 +59,37 @@ describe('rate limit', () => {
     }
   });
 
+  it('lets a member with many lists load every catalog row in one burst', async () => {
+    // A Board with ~40 lists fires ~80 catalog requests within seconds, on top of
+    // posters and metas. Our own limiter must not empty those rows.
+    const hit = (url: string) =>
+      app.inject({ method: 'GET', url, headers: { 'x-real-ip': '203.0.113.50' } });
+
+    const results = await Promise.all(
+      Array.from({ length: 150 }, (_, i) =>
+        i % 2 === 0
+          ? hit(`/not-a-config/catalog/movie/letterboxd-list-${i}.json`)
+          : hit(`/stremio/unknown-member/catalog/movie/letterboxd-list-${i}.json`),
+      ),
+    );
+
+    expect(results.filter((r) => r.statusCode === 429)).toHaveLength(0);
+  });
+
+  it('still caps catalog requests from one client at 300 per minute', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 301 }, (_, i) =>
+        app.inject({
+          method: 'GET',
+          url: `/stremio/unknown-member/catalog/movie/letterboxd-list-${i}.json`,
+          headers: { 'x-real-ip': '203.0.113.51' },
+        }),
+      ),
+    );
+
+    expect(results.filter((r) => r.statusCode === 429)).toHaveLength(1);
+  });
+
   it('keys limits on x-real-ip so distinct clients get independent budgets', async () => {
     // /auth/login allows 3 requests/min per client; an empty body is rejected after the limiter runs.
     const hit = (ip: string) =>

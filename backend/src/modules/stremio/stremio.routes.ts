@@ -38,6 +38,7 @@ import { trackEvent, type EventType } from '../../lib/metrics.js';
 import { generateAnonId } from '../../lib/anonymous-id.js';
 import { callWithAppToken } from '../../lib/app-client.js';
 import { decodeConfig, type PublicConfig } from '../../lib/config-encoding.js';
+import { catalogRouteConfig } from '../../middleware/rate-limit.js';
 import { serverConfig, polarConfig } from '../../config/index.js';
 import { getEntitlement } from '../billing/billing.service.js';
 import { verifyAction } from '../../lib/action-sign.js';
@@ -334,6 +335,7 @@ export async function stremioRoutes(app: FastifyInstance) {
 
   app.get(
     '/:config/catalog/movie/:id.json',
+    catalogRouteConfig,
     async (request: FastifyRequest<{ Params: { config: string; id: string } }>, reply) => {
       const cfg = decodeConfig(request.params.config);
       if (!cfg) return reply.status(400).send({ error: 'Invalid config' });
@@ -353,6 +355,7 @@ export async function stremioRoutes(app: FastifyInstance) {
 
   app.get(
     '/:config/catalog/movie/:id/:extra.json',
+    catalogRouteConfig,
     async (request: FastifyRequest<{ Params: { config: string; id: string; extra: string } }>, reply) => {
       const cfg = decodeConfig(request.params.config);
       if (!cfg) return reply.status(400).send({ error: 'Invalid config' });
@@ -501,6 +504,7 @@ export async function stremioRoutes(app: FastifyInstance) {
 
   app.get(
     '/stremio/:userId/catalog/:type/:id.json',
+    catalogRouteConfig,
     async (request: FastifyRequest<{ Params: { userId: string; type: string; id: string } }>, reply) => {
       const { userId, type, id } = request.params;
       reply.header('Access-Control-Allow-Origin', '*');
@@ -515,6 +519,7 @@ export async function stremioRoutes(app: FastifyInstance) {
 
   app.get(
     '/stremio/:userId/catalog/:type/:id/:extra.json',
+    catalogRouteConfig,
     async (
       request: FastifyRequest<{ Params: { userId: string; type: string; id: string; extra: string } }>,
       reply,
