@@ -8,6 +8,8 @@ const MAX_RETRIES = 3;
 const RETRY_BASE_DELAY = 1000;
 const MAX_CONCURRENT = 6;
 const MIN_INTERVAL_MS = 200; // minimum gap between request starts
+// How long an optional call waits for a slot before it is dropped.
+const OPTIONAL_SLOT_WAIT_MS = 1_500;
 
 // ── Rate-limit retry ─────────────────────────────────────────────────
 
@@ -71,11 +73,28 @@ class Semaphore {
       this.active++;
       return Promise.resolve();
     }
-    return new Promise((resolve) => {
-      (optional ? this.optionalQueue : this.queue).push(() => {
+    if (!optional) {
+      return new Promise((resolve) => {
+        this.queue.push(() => {
+          this.active++;
+          resolve();
+        });
+      });
+    }
+    // An optional call that cannot get a slot soon is dropped: the response it belongs
+    // to answers without it rather than keep the member waiting.
+    return new Promise((resolve, reject) => {
+      const grant = () => {
+        clearTimeout(timer);
         this.active++;
         resolve();
-      });
+      };
+      const timer = setTimeout(() => {
+        const index = this.optionalQueue.indexOf(grant);
+        if (index !== -1) this.optionalQueue.splice(index, 1);
+        reject(new Error('Optional upstream call dropped: no free slot'));
+      }, OPTIONAL_SLOT_WAIT_MS);
+      this.optionalQueue.push(grant);
     });
   }
 
