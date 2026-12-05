@@ -32,7 +32,7 @@ export async function createClientForUser(user: User): Promise<AuthenticatedClie
   if (cached && cached.expiresAt > Date.now() + 60_000) {
     cacheMetrics.tokenHits++;
     logger.debug({ userId: user.id }, 'Token cache hit');
-    return cached.client;
+    return throttledClient(cached.client);
   }
   cacheMetrics.tokenMisses++;
 
@@ -84,6 +84,14 @@ export async function createClientForUser(user: User): Promise<AuthenticatedClie
   userClientCache.set(user.id, { client, expiresAt });
   logger.debug({ userId: user.id }, 'Token cache miss — refreshed');
 
+  return throttledClient(client);
+}
+
+/**
+ * The client with every call throttled. The cache holds the bare client, so a reused
+ * one must be wrapped too: unwrapped, its calls skipped the shared limits altogether.
+ */
+function throttledClient(client: AuthenticatedClient): AuthenticatedClient {
   return new Proxy(client, {
     get(target, prop) {
       const val = target[prop as keyof AuthenticatedClient];

@@ -1,4 +1,5 @@
 import { LetterboxdApiError } from '../modules/letterboxd/letterboxd.client.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createChildLogger } from './logger.js';
 
 const logger = createChildLogger('throttle');
@@ -40,21 +41,38 @@ export function isTransientUpstreamError(err: unknown): boolean {
   return err instanceof TypeError;
 }
 
+// ── Optional calls ───────────────────────────────────────────────────
+
+const optionalContext = new AsyncLocalStorage<true>();
+
+/**
+ * Runs fn with every upstream call it makes marked optional: extras a response can do
+ * without (a film page's rating badge, reviews, link). An optional call gives up on a
+ * 429 at once, so the rate limit is left to the catalogs a member's board needs.
+ */
+export function optionalUpstream<T>(fn: () => Promise<T>): Promise<T> {
+  return optionalContext.run(true, fn);
+}
+
+const isOptional = () => optionalContext.getStore() === true;
+
 // ── Semaphore ────────────────────────────────────────────────────────
 
+/** A free slot goes to a waiting needed call first, then to an optional one. */
 class Semaphore {
   private active = 0;
   private readonly queue: Array<() => void> = [];
+  private readonly optionalQueue: Array<() => void> = [];
 
   constructor(private readonly max: number) {}
 
-  acquire(): Promise<void> {
+  acquire(optional = false): Promise<void> {
     if (this.active < this.max) {
       this.active++;
       return Promise.resolve();
     }
     return new Promise((resolve) => {
-      this.queue.push(() => {
+      (optional ? this.optionalQueue : this.queue).push(() => {
         this.active++;
         resolve();
       });
@@ -63,7 +81,7 @@ class Semaphore {
 
   release(): void {
     this.active--;
-    const next = this.queue.shift();
+    const next = this.queue.shift() ?? this.optionalQueue.shift();
     if (next) next();
   }
 }
@@ -91,13 +109,15 @@ const semaphore = new Semaphore(MAX_CONCURRENT);
  * Throttle + retry for all external API calls.
  * 1. Limits concurrency via semaphore
  * 2. Paces requests with a minimum interval
- * 3. Retries on 429 with exponential backoff
+ * 3. Retries on 429 with exponential backoff — except optional calls (see optionalUpstream),
+ *    which also wait behind needed ones for a slot
  */
 export async function throttled<T>(fn: () => Promise<T>): Promise<T> {
-  await semaphore.acquire();
+  const optional = isOptional();
+  await semaphore.acquire(optional);
   try {
     await paceRequest();
-    return await withRateLimitRetry(fn);
+    return await (optional ? fn() : withRateLimitRetry(fn));
   } finally {
     semaphore.release();
   }
