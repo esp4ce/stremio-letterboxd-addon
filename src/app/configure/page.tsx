@@ -19,6 +19,7 @@ import { authHeaders, getInMemorySessionToken, setInMemorySessionToken } from ".
 import { sendSupporterReason, type CheckoutOffer, type SupporterReason } from "../../lib/billing";
 import { browserTimeZone, withNativeSync } from "../../lib/native-sync";
 import { clearPurchasedOffer, peekCheckoutIntent, readPurchasedOffer } from "../../lib/supporter-storage";
+import { retryWhileRateLimited } from "../../lib/login-retry";
 
 const TOAST_DURATION = 3000;
 // Subscriptions usually confirm within seconds; a Founder grant can land slower.
@@ -51,6 +52,9 @@ interface LoginResponse {
   entitled: boolean;
   userToken?: string;
 }
+
+// Our own /auth/login limit is 3 a minute: the first try plus two automatic retries.
+const LOGIN_RATE_LIMIT_RETRIES = 2;
 
 interface LoginError {
   error: string;
@@ -720,14 +724,20 @@ function ConfigureInner() {
     try {
       if (password) {
         // Full auth flow
-        const response = await fetch(`${BACKEND_URL}/auth/login`, {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json", ...authHeaders() },
-          body: JSON.stringify({ username, password, rememberMe }),
-        });
-
-        const data = await response.json();
+        // Letterboxd often rate-limits sign-ins for a few seconds: try again for the member.
+        const { response, data } = await retryWhileRateLimited(
+          () =>
+            fetch(`${BACKEND_URL}/auth/login`, {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json", ...authHeaders() },
+              body: JSON.stringify({ username, password, rememberMe }),
+            }),
+          {
+            maxRetries: LOGIN_RATE_LIMIT_RETRIES,
+            onWait: (seconds) => showErrorToast(`Letterboxd is busy right now. Trying again in ${seconds} seconds…`),
+          },
+        );
 
         if (!response.ok) {
           const errorData = data as LoginError;
