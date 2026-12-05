@@ -7,6 +7,7 @@ import {
   deleteUserCatalogs,
   deleteUserCatalogsOlderThan,
 } from '../db/repositories/user-catalog.repository.js';
+import { deletePublicCatalogsOlderThan } from '../db/repositories/public-catalog.repository.js';
 
 const logger = createChildLogger('cache');
 
@@ -442,6 +443,7 @@ setInterval(() => {
   }
   try {
     deleteUserCatalogsOlderThan(Date.now() - STORED_CATALOG_MAX_AGE_MS);
+    deletePublicCatalogsOlderThan(Date.now() - STORED_CATALOG_MAX_AGE_MS);
   } catch {
     // Database not ready yet: the next run purges.
   }
