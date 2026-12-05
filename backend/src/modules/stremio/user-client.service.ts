@@ -36,6 +36,19 @@ export async function createClientForUser(user: User): Promise<AuthenticatedClie
   }
   cacheMetrics.tokenMisses++;
 
+  // A Board asks for dozens of catalogs at once: they all share one refresh.
+  let refresh = refreshesInFlight.get(user.id);
+  if (!refresh) {
+    refresh = refreshClient(user).finally(() => refreshesInFlight.delete(user.id));
+    refreshesInFlight.set(user.id, refresh);
+  }
+  return throttledClient(await refresh);
+}
+
+const refreshesInFlight = new Map<string, Promise<AuthenticatedClient>>();
+
+/** Trades the member's refresh token for a new client and caches it. */
+async function refreshClient(user: User): Promise<AuthenticatedClient> {
   const refreshToken = getDecryptedRefreshToken(user);
   let tokens;
   try {
@@ -84,7 +97,7 @@ export async function createClientForUser(user: User): Promise<AuthenticatedClie
   userClientCache.set(user.id, { client, expiresAt });
   logger.debug({ userId: user.id }, 'Token cache miss — refreshed');
 
-  return throttledClient(client);
+  return client;
 }
 
 /**
