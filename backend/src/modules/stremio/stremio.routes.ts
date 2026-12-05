@@ -32,6 +32,7 @@ import {
   contributorCacheKey,
   invalidateUserCatalogs,
 } from '../../lib/cache.js';
+import { optionalUpstream } from '../../lib/retry.js';
 import { knownLetterboxdId } from '../../lib/film-id-map.js';
 import { trackEvent, type EventType } from '../../lib/metrics.js';
 import { generateAnonId } from '../../lib/anonymous-id.js';
@@ -595,53 +596,57 @@ export async function stremioRoutes(app: FastifyInstance) {
       const metadataLanguage = await resolveMetadataLanguage(userId, getUserPreferences(user));
       if (metadataLanguage) meta = await localizeFilmPage(meta, imdbId, metadataLanguage);
       try {
-        const client = await createClientForUser(user);
-        const letterboxdResult = await findFilmByImdb(client, imdbId);
-        if (letterboxdResult) {
-          const { letterboxdFilmId } = letterboxdResult;
+        // Optional extras: under a rate limit they give up at once and wait behind the
+        // calls member catalogs need, instead of holding slots for 7s of retries.
+        await optionalUpstream(async () => {
+          const client = await createClientForUser(user);
+          const letterboxdResult = await findFilmByImdb(client, imdbId);
+          if (letterboxdResult) {
+            const { letterboxdFilmId } = letterboxdResult;
 
-          // Poster badge (non-critical)
-          const metaPreferences = getUserPreferences(user);
-          const showRatings = metaPreferences?.showRatings !== false;
-          try {
-            if (showRatings) {
-              const ratingData = await getFilmRatingData(client, letterboxdFilmId);
-              if (ratingData.communityRating !== null && rawMeta['poster']) {
-                meta['poster'] = `${serverConfig.publicUrl}/poster?url=${encodeURIComponent(rawMeta['poster'] as string)}&rating=${ratingData.communityRating.toFixed(1)}`;
-              }
-            }
-          } catch {
-            // Rating lookup failed — skip badge
-          }
-
-          // Letterboxd film page link
-          const existingLinks = (meta['links'] as Array<{ name: string; category: string; url: string }>) || [];
-          existingLinks.push({
-            name: 'Letterboxd',
-            category: 'Letterboxd',
-            url: `https://letterboxd.com/film/${letterboxdFilmId}/`,
-          });
-          meta['links'] = existingLinks;
-
-          // Popular reviews
-          const showReviews = metaPreferences?.showReviews !== false;
-          if (showReviews) {
+            // Poster badge (non-critical)
+            const metaPreferences = getUserPreferences(user);
+            const showRatings = metaPreferences?.showRatings !== false;
             try {
-              const reviewsText = await getPopularReviewsText(client, letterboxdFilmId);
-              if (reviewsText) {
-                const letterboxdUrl = `https://letterboxd.com/film/${letterboxdFilmId}/reviews/`;
-                const reviewLinks = reviewsText.split('\n\n').map((line) => ({
-                  name: line,
-                  category: 'Letterboxd Popular Reviews',
-                  url: letterboxdUrl,
-                }));
-                meta['links'] = [...(meta['links'] as Array<Record<string, string>>), ...reviewLinks];
+              if (showRatings) {
+                const ratingData = await getFilmRatingData(client, letterboxdFilmId);
+                if (ratingData.communityRating !== null && rawMeta['poster']) {
+                  meta['poster'] = `${serverConfig.publicUrl}/poster?url=${encodeURIComponent(rawMeta['poster'] as string)}&rating=${ratingData.communityRating.toFixed(1)}`;
+                }
               }
             } catch {
-              // Reviews fetch failed — skip
+              // Rating lookup failed — skip badge
+            }
+
+            // Letterboxd film page link
+            const existingLinks = (meta['links'] as Array<{ name: string; category: string; url: string }>) || [];
+            existingLinks.push({
+              name: 'Letterboxd',
+              category: 'Letterboxd',
+              url: `https://letterboxd.com/film/${letterboxdFilmId}/`,
+            });
+            meta['links'] = existingLinks;
+
+            // Popular reviews
+            const showReviews = metaPreferences?.showReviews !== false;
+            if (showReviews) {
+              try {
+                const reviewsText = await getPopularReviewsText(client, letterboxdFilmId);
+                if (reviewsText) {
+                  const letterboxdUrl = `https://letterboxd.com/film/${letterboxdFilmId}/reviews/`;
+                  const reviewLinks = reviewsText.split('\n\n').map((line) => ({
+                    name: line,
+                    category: 'Letterboxd Popular Reviews',
+                    url: letterboxdUrl,
+                  }));
+                  meta['links'] = [...(meta['links'] as Array<Record<string, string>>), ...reviewLinks];
+                }
+              } catch {
+                // Reviews fetch failed — skip
+              }
             }
           }
-        }
+        });
       } catch {
         // Non-critical — fall through to raw Cinemeta response
       }
