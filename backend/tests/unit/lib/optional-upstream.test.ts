@@ -39,4 +39,26 @@ describe('optional upstream calls', () => {
     releases.forEach((release) => release());
     await Promise.all([...blockers, optional, needed]);
   }, 15_000);
+
+  it('stop waiting for a slot after a short while, so the film page still answers', async () => {
+    const releases: Array<() => void> = [];
+    let started = 0;
+    const blockers = Array.from({ length: 6 }, () =>
+      throttled(() => {
+        started++;
+        return new Promise<void>((resolve) => releases.push(resolve));
+      }),
+    );
+    await vi.waitFor(() => expect(started).toBe(6), { timeout: 5_000, interval: 20 });
+
+    const fn = vi.fn().mockResolvedValue('extras');
+    const begun = Date.now();
+    await expect(optionalUpstream(() => throttled(fn))).rejects.toThrow();
+
+    expect(Date.now() - begun).toBeLessThan(3_000);
+    expect(fn).not.toHaveBeenCalled();
+
+    releases.forEach((release) => release());
+    await Promise.all(blockers);
+  }, 15_000);
 });
