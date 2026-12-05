@@ -40,6 +40,11 @@ import {
   LIKED_FILMS_FRESH_MS,
 } from '../../../lib/cache.js';
 import { loadCatalogPage, refreshCatalog, type CatalogSource } from './catalog-loader.js';
+import {
+  findPublicCatalog,
+  savePublicCatalog,
+  type StoredPublicCatalog,
+} from '../../../db/repositories/public-catalog.repository.js';
 import { createChildLogger } from '../../../lib/logger.js';
 import {
   cacheKeyPopular,
@@ -87,12 +92,46 @@ async function servePublicCatalog<T>(
   source: CatalogSource<T>,
   skip: number,
 ): Promise<{ metas: StremioMeta[] }> {
+  const persisted = persistedSource(source);
   const cached = cache.get(source.key);
   if (cached) {
-    if (isStale(cache, source.key, freshMs)) refreshCatalog(source);
+    if (isStale(cache, source.key, freshMs)) refreshCatalog(persisted);
     return { metas: cached.metas.slice(skip, skip + CATALOG_PAGE_SIZE) };
   }
-  return { metas: await loadCatalogPage(source, skip, CATALOG_PAGE_SIZE) };
+  // After a restart: the stored copy, refreshed in the background once old enough,
+  // rather than every member's catalogs reloaded at once and rate-limited.
+  const stored = storedCatalog(source.key);
+  if (stored) {
+    cache.set(source.key, { metas: stored.metas });
+    if (Date.now() - stored.updatedAt > freshMs) refreshCatalog(persisted);
+    return { metas: stored.metas.slice(skip, skip + CATALOG_PAGE_SIZE) };
+  }
+  return { metas: await loadCatalogPage(persisted, skip, CATALOG_PAGE_SIZE) };
+}
+
+/** The source with every catalog it stores also kept in the database. */
+function persistedSource<T>(source: CatalogSource<T>): CatalogSource<T> {
+  return {
+    ...source,
+    store: (metas) => {
+      source.store(metas);
+      try {
+        savePublicCatalog(source.key, metas);
+      } catch (err) {
+        // Memory still has it: only a restart loses this copy.
+        logger.warn({ err: err instanceof Error ? err.message : 'unknown' }, 'Stored public catalog write failed');
+      }
+    },
+  };
+}
+
+function storedCatalog(key: string): StoredPublicCatalog<StremioMeta> | undefined {
+  try {
+    return findPublicCatalog<StremioMeta>(key) ?? undefined;
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : 'unknown' }, 'Stored public catalog read failed');
+    return undefined;
+  }
 }
 
 async function filmsToMetas(films: WatchlistFilm[], showRatings: boolean, fixAdultPosters: boolean): Promise<StremioMeta[]> {
