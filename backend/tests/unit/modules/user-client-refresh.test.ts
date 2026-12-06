@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
 import { initDb, closeDb } from '../../../src/db/index.js';
-import { createUser } from '../../../src/db/repositories/user.repository.js';
+import { createUser, upsertUser } from '../../../src/db/repositories/user.repository.js';
 
 vi.mock('../../../src/modules/letterboxd/letterboxd.client.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/modules/letterboxd/letterboxd.client.js')>();
@@ -44,7 +44,9 @@ describe('member token refresh', () => {
     expect(mockRefresh).toHaveBeenCalledTimes(300);
   });
 
-  it('reports an expired session to every waiting catalog, then tries again later', async () => {
+  // Prod, 5–6 Dec: 660 rejected refreshes in 26 h from 66 members, a failed one replayed
+  // by each of the member's next requests (median gap 6.4 s) on a rate-limited endpoint.
+  it('reports an expired session to every waiting catalog, and does not ask upstream again', async () => {
     const user = createUser({ letterboxdId: 'rf-expired', letterboxdUsername: 'rfexpired', refreshToken: 'r-expired' });
     mockRefresh.mockRejectedValue(new LetterboxdApiError(400, 'Bad Request', { error: 'invalid_grant' }));
 
@@ -52,7 +54,34 @@ describe('member token refresh', () => {
     expect(results.every((r) => r.status === 'rejected' && r.reason instanceof SessionExpiredError)).toBe(true);
     expect(mockRefresh).toHaveBeenCalledTimes(1);
 
+    await expect(createClientForUser(user)).rejects.toBeInstanceOf(SessionExpiredError);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries again at once after the member signed in again', async () => {
+    const user = createUser({ letterboxdId: 'rf-relog', letterboxdUsername: 'rfrelog', refreshToken: 'r-old' });
+    mockRefresh.mockRejectedValueOnce(new LetterboxdApiError(400, 'Bad Request', { error: 'invalid_grant' }));
     await createClientForUser(user).catch(() => {});
+
+    const signedIn = upsertUser({ letterboxdId: 'rf-relog', letterboxdUsername: 'rfrelog', letterboxdDisplayName: null, refreshToken: 'r-new' });
+    mockRefresh.mockResolvedValueOnce(tokens('new'));
+
+    await expect(createClientForUser(signedIn)).resolves.toBeDefined();
     expect(mockRefresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks upstream again an hour later', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const user = createUser({ letterboxdId: 'rf-later', letterboxdUsername: 'rflater', refreshToken: 'r-later' });
+      mockRefresh.mockRejectedValue(new LetterboxdApiError(400, 'Bad Request', { error: 'invalid_grant' }));
+      await createClientForUser(user).catch(() => {});
+
+      vi.advanceTimersByTime(60 * 60 * 1000);
+      await createClientForUser(user).catch(() => {});
+      expect(mockRefresh).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
