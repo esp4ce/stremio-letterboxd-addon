@@ -64,4 +64,24 @@ describe('token endpoint under an upstream block', () => {
     await expect(getAppToken()).rejects.toMatchObject({ status: 429 });
     expect(vi.mocked(authenticateAsApp)).not.toHaveBeenCalled();
   });
+
+  // Prod, 6 Dec 15:42: the app token came up for renewal 9 s into a block; every public
+  // catalogue answered 500 for 50 s, while the token it held was still good for a minute.
+  it('keeps serving the app token it holds when its renewal falls in a block', async () => {
+    const mockApp = vi.mocked(authenticateAsApp);
+    mockApp.mockResolvedValueOnce({ access_token: 'app-1', token_type: 'Bearer', expires_in: 3600 });
+    expect(await getAppToken()).toBe('app-1');
+
+    vi.advanceTimersByTime(3600_000 - 50_000);
+    const user = createUser({ letterboxdId: 'blk-4', letterboxdUsername: 'blk4', refreshToken: 'r-blk-4' });
+    mockRefresh.mockRejectedValueOnce(rateLimited());
+    await createClientForUser(user).catch(() => {});
+
+    expect(await getAppToken()).toBe('app-1');
+
+    vi.advanceTimersByTime(60_000);
+    mockApp.mockResolvedValueOnce({ access_token: 'app-2', token_type: 'Bearer', expires_in: 3600 });
+    expect(await getAppToken()).toBe('app-2');
+    expect(mockApp).toHaveBeenCalledTimes(2);
+  });
 });
