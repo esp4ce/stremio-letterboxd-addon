@@ -5,7 +5,7 @@ import {
   LetterboxdApiError,
 } from '../letterboxd/letterboxd.client.js';
 import { getDecryptedRefreshToken, updateUser, User } from '../../db/repositories/user.repository.js';
-import { userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
+import { createCache, userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
 import { throttled } from '../../lib/retry.js';
 import { callTokenEndpoint } from '../../lib/token-endpoint.js';
 import { currentRequestContext } from '../../lib/request-context.js';
@@ -49,8 +49,23 @@ export async function createClientForUser(user: User): Promise<AuthenticatedClie
 
 const refreshesInFlight = new Map<string, Promise<AuthenticatedClient>>();
 
+// A refresh token upstream rejected stays rejected until the member signs in again, which
+// stores a new one: until then each of their requests would ask again, on the endpoint
+// upstream limits most. Keyed by the stored (encrypted) token, so a new sign-in retries.
+const REJECTED_REFRESH_TTL_MS = 60 * 60 * 1000;
+const rejectedRefreshes = createCache<{ token: string | null; until: number }>({
+  maxSize: 2000,
+  ttl: REJECTED_REFRESH_TTL_MS,
+});
+
+function isKnownRejected(user: User): boolean {
+  const rejected = rejectedRefreshes.get(user.id);
+  return rejected?.token === user.encrypted_refresh_token && Date.now() < rejected.until;
+}
+
 /** Trades the member's refresh token for a new client and caches it. */
 async function refreshClient(user: User): Promise<AuthenticatedClient> {
+  if (isKnownRejected(user)) throw new SessionExpiredError(user.id);
   const refreshToken = getDecryptedRefreshToken(user);
   let tokens;
   try {
@@ -64,6 +79,10 @@ async function refreshClient(user: User): Promise<AuthenticatedClient> {
       (err.body as Record<string, unknown>)['error'] === 'invalid_grant'
     ) {
       logger.warn({ userId: user.id }, 'Refresh token invalid — session expired');
+      rejectedRefreshes.set(user.id, {
+        token: user.encrypted_refresh_token,
+        until: Date.now() + REJECTED_REFRESH_TTL_MS,
+      });
       throw new SessionExpiredError(user.id);
     }
     throw err;
