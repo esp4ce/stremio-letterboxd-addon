@@ -16,6 +16,7 @@ import { createChildLogger } from '../../lib/logger.js';
 import { ENTITLED_SESSION_TTL_SECONDS } from '../../lib/entitlement.js';
 import { getEntitlement } from '../billing/billing.service.js';
 import { isTransientUpstreamError, withRateLimitRetry } from '../../lib/retry.js';
+import { callTokenEndpoint } from '../../lib/token-endpoint.js';
 
 const logger = createChildLogger('auth-service');
 
@@ -71,6 +72,21 @@ async function callForLogin<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * The password grant. Not retried on a 429: upstream blocks its token endpoint for about
+ * a minute, so a retry seconds later fails too (see callTokenEndpoint).
+ */
+async function requestLoginTokens(username: string, password: string, totp?: string) {
+  const grant = () => callTokenEndpoint('password', () => authenticateWithPassword(username, password, totp));
+  try {
+    return await grant();
+  } catch (error) {
+    if (!isTransientUpstreamError(error) || isRateLimit(error)) throw error;
+    await sleep(LOGIN_RETRY_DELAY_MS);
+    return grant();
+  }
+}
+
 function isRateLimit(error: unknown): error is InstanceType<typeof LetterboxdApiError> {
   return error instanceof LetterboxdApiError && error.status === 429;
 }
@@ -113,7 +129,7 @@ export async function loginUser(
 
   let tokens;
   try {
-    tokens = await callForLogin(() => authenticateWithPassword(username, password, totp));
+    tokens = await requestLoginTokens(username, password, totp);
   } catch (error) {
     if (error instanceof TwoFactorRequiredError) {
       throw new AuthenticationError(

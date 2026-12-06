@@ -18,16 +18,6 @@ describe('createClientForUser when upstream rate-limits the token refresh', () =
   afterAll(() => closeDb());
   afterEach(() => mockRefresh.mockReset());
 
-  it('retries the refresh instead of failing the catalog', async () => {
-    const user = createUser({ letterboxdId: 'rl-1', letterboxdUsername: 'rl1', refreshToken: 'refresh-rl-1' });
-    mockRefresh
-      .mockRejectedValueOnce(new LetterboxdApiError(429, 'Too Many Requests', { retry_after: 30 }))
-      .mockResolvedValueOnce({ access_token: 'a', refresh_token: 'refresh-rl-1', expires_in: 3600, token_type: 'Bearer' });
-
-    await expect(createClientForUser(user)).resolves.toBeDefined();
-    expect(mockRefresh).toHaveBeenCalledTimes(2);
-  }, 10_000);
-
   it('throttles the calls of a client reused from the cache, like a fresh one', async () => {
     const user = createUser({ letterboxdId: 'rl-2', letterboxdUsername: 'rl2', refreshToken: 'refresh-rl-2' });
     mockRefresh.mockResolvedValueOnce({ access_token: 'a', refresh_token: 'refresh-rl-2', expires_in: 3600, token_type: 'Bearer' });

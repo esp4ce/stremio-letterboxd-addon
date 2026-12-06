@@ -1,3 +1,4 @@
+import { callTokenEndpoint } from '../../lib/token-endpoint.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { resolveFilmQuerySchema, filmRatingQuerySchema } from './letterboxd.schemas.js';
 import { resolveFilm, getFilmRating, parseLetterboxdListUrl, resolveExternalList } from './letterboxd.service.js';
@@ -36,7 +37,7 @@ async function getClientForUserId(userId: string) {
   }
 
   const refreshToken = getDecryptedRefreshToken(user);
-  const tokens = await refreshAccessToken(refreshToken);
+  const tokens = await callTokenEndpoint('refresh_token', () => refreshAccessToken(refreshToken));
 
   updateUser(user.id, {
     refreshToken: tokens.refresh_token,
