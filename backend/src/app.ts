@@ -7,6 +7,7 @@ import sharp from 'sharp';
 import { config, corsOrigins } from './config/index.js';
 import { logger } from './lib/logger.js';
 import { sanitizeUrlForLog } from './lib/log-sanitize.js';
+import { enterRequestContext, type RequestUpstreamContext } from './lib/request-context.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { setupRateLimit } from './middleware/rate-limit.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
@@ -150,6 +151,12 @@ export async function buildApp(httpsOptions?: ServerOptions) {
   await app.register(billingRoutes);
   await app.register(nativeSyncRoutes);
 
+  // Each request runs in its own upstream context, reported on its completion line.
+  const upstreamContexts = new WeakMap<object, RequestUpstreamContext>();
+  app.addHook('onRequest', (request, _reply, done) => {
+    upstreamContexts.set(request, enterRequestContext(request.url, done));
+  });
+
   app.addHook('onRequest', async (request) => {
     logger.debug(
       {
@@ -162,12 +169,14 @@ export async function buildApp(httpsOptions?: ServerOptions) {
   });
 
   app.addHook('onResponse', async (request, reply) => {
+    const upstream = upstreamContexts.get(request);
     logger.info(
       {
         method: request.method,
         url: sanitizeUrlForLog(request.url),
         statusCode: reply.statusCode,
         responseTime: reply.elapsedTime,
+        ...(upstream?.tokenRefresh && { tokenRefresh: true, memberCalls: upstream.memberCalls }),
       },
       'Request completed'
     );

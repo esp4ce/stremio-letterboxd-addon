@@ -1,3 +1,4 @@
+import { callTokenEndpoint } from '../../lib/token-endpoint.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { refreshAccessToken, getCurrentUser } from '../letterboxd/letterboxd.client.js';
 import { getDecryptedRefreshToken, updateUser, type User } from '../../db/repositories/user.repository.js';
@@ -22,7 +23,7 @@ const logger = createChildLogger('billing-service');
 async function fetchEmailBestEffort(user: User): Promise<string | undefined> {
   try {
     const refreshToken = getDecryptedRefreshToken(user);
-    const tokens = await refreshAccessToken(refreshToken);
+    const tokens = await callTokenEndpoint('refresh_token', () => refreshAccessToken(refreshToken));
     if (tokens.refresh_token !== refreshToken) {
       updateUser(user.id, {
         refreshToken: tokens.refresh_token,

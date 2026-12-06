@@ -131,27 +131,32 @@ describe('auth routes', () => {
       expect(res.cookies.find((c) => c.name === 'sb_session')).toBeUndefined();
     });
 
-    it('tells the member how long to wait when upstream rate-limits the login', async () => {
-      const rateLimited = new LetterboxdApiError(429, 'Too Many Requests', { retry_after: 30 });
-      // The first try and its three retries.
-      vi.mocked(authenticateWithPassword)
-        .mockRejectedValueOnce(rateLimited)
-        .mockRejectedValueOnce(rateLimited)
-        .mockRejectedValueOnce(rateLimited)
-        .mockRejectedValueOnce(rateLimited);
+    it('tells the member to wait for the whole upstream block when the login is rate-limited', async () => {
+      // Upstream blocks its token endpoint for ~60 s whatever retry_after says, so the
+      // login is not retried and the member is asked to wait the full block.
+      vi.mocked(authenticateWithPassword).mockRejectedValueOnce(
+        new LetterboxdApiError(429, 'Too Many Requests', { retry_after: 30 }),
+      );
+      // Run ten minutes in the past: the block this opens is over before the next test.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() - 600_000);
+      try {
+        const res = await app.inject({
+          method: 'POST',
+          url: '/auth/login',
+          payload: { username: 'testuser', password: 'testpass' },
+          // Own IP: the route allows 3 logins a minute and earlier tests used them.
+          remoteAddress: '10.9.9.9',
+        });
 
-      const res = await app.inject({
-        method: 'POST',
-        url: '/auth/login',
-        payload: { username: 'testuser', password: 'testpass' },
-        // Own IP: the route allows 3 logins a minute and earlier tests used them.
-        remoteAddress: '10.9.9.9',
-      });
-
-      expect(res.statusCode).toBe(503);
-      expect(res.headers['retry-after']).toBe('30');
-      expect(res.json()).toMatchObject({ code: 'RATE_LIMITED', retryAfterSeconds: 30 });
-    }, 15_000);
+        expect(res.statusCode).toBe(503);
+        expect(res.headers['retry-after']).toBe('60');
+        expect(res.json()).toMatchObject({ code: 'RATE_LIMITED', retryAfterSeconds: 60 });
+        expect(vi.mocked(authenticateWithPassword)).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe('POST /auth/preferences', () => {

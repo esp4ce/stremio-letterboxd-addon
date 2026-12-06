@@ -3,29 +3,14 @@ import { initDb, closeDb } from '../../../../src/db/index.js';
 import { findUserByLetterboxdId } from '../../../../src/db/repositories/user.repository.js';
 
 // Mock the client module before importing the service
-vi.mock('../../../../src/modules/letterboxd/letterboxd.client.js', () => {
-  class LetterboxdApiError extends Error {
-    status: number;
-    constructor(message: string, status: number) {
-      super(message);
-      this.name = 'LetterboxdApiError';
-      this.status = status;
-    }
-  }
-
-  class TwoFactorRequiredError extends Error {
-    constructor() {
-      super('2FA required');
-      this.name = 'TwoFactorRequiredError';
-    }
-  }
-
+vi.mock('../../../../src/modules/letterboxd/letterboxd.client.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../src/modules/letterboxd/letterboxd.client.js')>();
   return {
     authenticateWithPassword: vi.fn(),
     getCurrentUser: vi.fn(),
     createAuthenticatedClient: vi.fn(),
-    LetterboxdApiError,
-    TwoFactorRequiredError,
+    LetterboxdApiError: actual.LetterboxdApiError,
+    TwoFactorRequiredError: actual.TwoFactorRequiredError,
   };
 });
 
@@ -66,13 +51,19 @@ function stubSuccessfulAuth() {
 }
 
 describe('auth.service — loginUser', () => {
+  // The token endpoint block is process-wide: each test starts two minutes after the last.
+  let clock = Date.now();
   beforeEach(() => {
     initDb();
     vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    clock += 120_000;
+    vi.setSystemTime(clock);
   });
 
   afterEach(() => {
     closeDb();
+    vi.useRealTimers();
   });
 
   it('returns AuthResult on successful login', async () => {
@@ -109,7 +100,7 @@ describe('auth.service — loginUser', () => {
   });
 
   it('throws INVALID_CREDENTIALS on 401 response', async () => {
-    mockAuth.mockRejectedValue(new LetterboxdApiError('Unauthorized', 401));
+    mockAuth.mockRejectedValue(new LetterboxdApiError(401, 'Unauthorized'));
 
     await expect(loginUser('alice', 'wrong')).rejects.toThrow(AuthenticationError);
     await expect(loginUser('alice', 'wrong')).rejects.toMatchObject({
@@ -118,7 +109,7 @@ describe('auth.service — loginUser', () => {
   });
 
   it('throws INVALID_CREDENTIALS on 400 response', async () => {
-    mockAuth.mockRejectedValue(new LetterboxdApiError('Bad request', 400));
+    mockAuth.mockRejectedValue(new LetterboxdApiError(400, 'Bad request'));
 
     await expect(loginUser('alice', 'wrong')).rejects.toMatchObject({
       code: 'INVALID_CREDENTIALS',
@@ -170,9 +161,8 @@ describe('auth.service — loginUser', () => {
 
   describe('when upstream is unreliable', () => {
     const rateLimited = (retryAfterSeconds?: number) => {
-      const err = new LetterboxdApiError('Too Many Requests', 429) as LetterboxdApiError & { body?: unknown };
-      if (retryAfterSeconds !== undefined) err.body = { retry_after: retryAfterSeconds };
-      return err;
+      const body = retryAfterSeconds === undefined ? undefined : { retry_after: retryAfterSeconds };
+      return new LetterboxdApiError(429, 'Too Many Requests', body, '/auth/token');
     };
 
     it('retries once after a network failure and logs the user in', async () => {
@@ -186,7 +176,7 @@ describe('auth.service — loginUser', () => {
     });
 
     it('reports UPSTREAM_UNAVAILABLE when upstream keeps failing', async () => {
-      mockAuth.mockRejectedValue(new LetterboxdApiError('Service Unavailable', 503));
+      mockAuth.mockRejectedValue(new LetterboxdApiError(503, 'Service Unavailable'));
 
       await expect(loginUser('alice', 'password123')).rejects.toMatchObject({
         code: 'UPSTREAM_UNAVAILABLE',
@@ -194,25 +184,28 @@ describe('auth.service — loginUser', () => {
       expect(mockAuth).toHaveBeenCalledTimes(2);
     });
 
-    it('retries a rate-limited login and logs the user in', async () => {
-      stubSuccessfulAuth();
-      mockAuth.mockRejectedValueOnce(rateLimited(30));
-
-      const result = await loginUser('alice', 'password123');
-
-      expect(result.user.username).toBe('alice');
-      expect(mockAuth).toHaveBeenCalledTimes(2);
-    }, 10_000);
-
-    it('reports RATE_LIMITED with the wait upstream asked for once the retries run out', async () => {
+    // Upstream blocks its token endpoint for ~60 s (measured), whatever retry_after says:
+    // a sign-in retried a few seconds later failed in 26 of 31 cases (5–6 Dec).
+    it('does not retry a rate-limited sign-in, and asks to wait for the whole block', async () => {
       mockAuth.mockRejectedValue(rateLimited(30));
 
       const error = await loginUser('alice', 'password123').catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(AuthenticationError);
-      expect(error).toMatchObject({ code: 'RATE_LIMITED', retryAfterSeconds: 30 });
-      expect(mockAuth).toHaveBeenCalledTimes(4);
-    }, 15_000);
+      expect(error).toMatchObject({ code: 'RATE_LIMITED', retryAfterSeconds: 60 });
+      expect(mockAuth).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers a sign-in during the block at once, without asking upstream', async () => {
+      mockAuth.mockRejectedValueOnce(rateLimited(30));
+      await loginUser('alice', 'password123').catch(() => {});
+      vi.advanceTimersByTime(20_000);
+
+      const error = await loginUser('bob', 'password123').catch((e: unknown) => e);
+
+      expect(error).toMatchObject({ code: 'RATE_LIMITED', retryAfterSeconds: 40 });
+      expect(mockAuth).toHaveBeenCalledTimes(1);
+    });
 
     it('reports RATE_LIMITED when the profile fetch is rate-limited', async () => {
       stubSuccessfulAuth();

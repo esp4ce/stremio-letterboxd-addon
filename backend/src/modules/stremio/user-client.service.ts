@@ -6,7 +6,9 @@ import {
 } from '../letterboxd/letterboxd.client.js';
 import { getDecryptedRefreshToken, updateUser, User } from '../../db/repositories/user.repository.js';
 import { userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
-import { throttled, withRateLimitRetry } from '../../lib/retry.js';
+import { throttled } from '../../lib/retry.js';
+import { callTokenEndpoint } from '../../lib/token-endpoint.js';
+import { currentRequestContext } from '../../lib/request-context.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { getImdbId } from './catalog.service.js';
 
@@ -52,7 +54,7 @@ async function refreshClient(user: User): Promise<AuthenticatedClient> {
   const refreshToken = getDecryptedRefreshToken(user);
   let tokens;
   try {
-    tokens = await withRateLimitRetry(() => refreshAccessToken(refreshToken));
+    tokens = await callTokenEndpoint('refresh_token', () => refreshAccessToken(refreshToken));
   } catch (err) {
     if (
       err instanceof LetterboxdApiError &&
@@ -109,8 +111,11 @@ function throttledClient(client: AuthenticatedClient): AuthenticatedClient {
     get(target, prop) {
       const val = target[prop as keyof AuthenticatedClient];
       if (typeof val !== 'function') return val;
-      return (...args: unknown[]) =>
-        throttled(() => (val as (...a: unknown[]) => Promise<unknown>).apply(target, args));
+      return (...args: unknown[]) => {
+        const context = currentRequestContext();
+        if (context) context.memberCalls++;
+        return throttled(() => (val as (...a: unknown[]) => Promise<unknown>).apply(target, args));
+      };
     },
   });
 }
