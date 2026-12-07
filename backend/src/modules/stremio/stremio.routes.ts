@@ -558,13 +558,14 @@ export async function stremioRoutes(app: FastifyInstance) {
       const imdbId = id.replace(/\.json$/, '');
       try {
         trackEvent('stream', userId, { imdbId });
-        const client = await createClientForUser(user);
         const preferences = getUserPreferences(user);
         const showActions = preferences?.showActions !== false;
         const showRatings = preferences?.showRatings !== false;
+        // Nothing to show: skip the member token, the scarcest upstream budget.
         if (!showActions && !showRatings) {
           return { streams: [] };
         }
+        const client = await createClientForUser(user);
         const streams = await buildLetterboxdStreams(client, imdbId, user.id, showActions, showRatings);
         logger.info({ imdbId, streamCount: streams.length }, 'Letterboxd streams returned');
         return { streams };
