@@ -22,6 +22,7 @@ import { catalogConfig } from '../../../src/config/index.js';
 
 const TMDB = 'https://api.themoviedb.org/3';
 const calls = { statistics: 0, relationship: 0 };
+const grants: string[] = [];
 
 let app: FastifyInstance;
 let user: User;
@@ -45,10 +46,12 @@ beforeEach(() => {
   for (const { cache } of allCaches) cache.clear();
   calls.statistics = 0;
   calls.relationship = 0;
+  grants.length = 0;
   mswServer.use(
-    http.all('*/auth/token', () =>
-      HttpResponse.json({ access_token: 'test-access-token', token_type: 'Bearer', expires_in: 3600, refresh_token: 'test-refresh-token' }),
-    ),
+    http.all('*/auth/token', async ({ request }) => {
+      grants.push(new URLSearchParams(await request.text()).get('grant_type') ?? '');
+      return HttpResponse.json({ access_token: 'test-access-token', token_type: 'Bearer', expires_in: 3600, refresh_token: 'test-refresh-token' });
+    }),
     http.get('https://v3-cinemeta.strem.io/meta/movie/:id', ({ params }) => {
       const id = String(params['id']).replace(/\.json$/, '');
       return HttpResponse.json({ meta: { id, type: 'movie', name: 'Rated Film', poster: 'https://img.example.com/p.jpg' } });
@@ -78,6 +81,15 @@ describe('account film page community rating', () => {
     expect(second.json().meta.poster).toContain('rating=3.8');
     expect(calls.statistics).toBe(1);
     expect(calls.relationship).toBe(0);
+  });
+
+  // Prod, 6 Dec: a quarter of member token refreshes came from film pages, whose film,
+  // rating and reviews are the same for every member (checked against a real account).
+  it('asks no member token: what it shows is public, and comes with the app token', async () => {
+    const page = await app.inject({ method: 'GET', url: `/stremio/${user.id}/meta/movie/tt1234567.json` });
+
+    expect(page.json().meta.poster).toContain('rating=3.8');
+    expect(grants).not.toContain('refresh_token');
   });
 });
 

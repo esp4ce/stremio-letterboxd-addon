@@ -1,4 +1,5 @@
 import { AuthenticatedClient, LetterboxdFilm } from '../letterboxd/letterboxd.client.js';
+import type { PublicFilmClient } from '../../lib/app-client.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { Coalescer, communityRatingCache, cinemetaCache, cinemetaRawCache, cinemetaMissCache, filmReviewsCache, filmLookupCache, userRatingCache } from '../../lib/cache.js';
 import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
@@ -176,7 +177,7 @@ export async function getRawCinemetaMeta(imdbId: string): Promise<Record<string,
  * Try to find Letterboxd film by searching with name + year
  */
 async function findFilmBySearch(
-  client: AuthenticatedClient,
+  client: PublicFilmClient,
   name: string,
   year?: number
 ): Promise<LetterboxdFilm | null> {
@@ -236,7 +237,7 @@ function slimFilm(film: LetterboxdFilm): LetterboxdFilm {
  * Full result is cached (filmLookupCache) to avoid extra API calls on cache hit.
  */
 export async function findFilmByImdb(
-  client: AuthenticatedClient,
+  client: PublicFilmClient,
   imdbId: string
 ): Promise<FilmLookupResult | null> {
   // Check full result cache first (0 API calls on hit)
@@ -326,7 +327,7 @@ export async function findFilmByImdb(
  * A film's community rating, fetched at most once a day per film (shared by all members).
  */
 export async function getCommunityRating(
-  client: AuthenticatedClient,
+  client: PublicFilmClient,
   letterboxdFilmId: string,
 ): Promise<CommunityRating> {
   const cached = communityRatingCache.get(letterboxdFilmId);
@@ -584,7 +585,7 @@ const HTML_ENTITIES: Record<string, string> = {
  * Returns a formatted string with up to 2 non-spoiler reviews, or null if none.
  */
 export async function getPopularReviewsText(
-  client: AuthenticatedClient,
+  client: PublicFilmClient,
   letterboxdFilmId: string,
 ): Promise<string | null> {
   const cached = filmReviewsCache.get(letterboxdFilmId);
