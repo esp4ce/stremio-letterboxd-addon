@@ -18,6 +18,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Checkout private test suite
+        uses: actions/checkout@v6
+        with:
+          repository: esp4ce/stremboxd-tests
+          ref: ${{ github.base_ref || github.ref_name }}
+          token: ${{ secrets.TESTS_REPO_TOKEN }}
+          path: .private-tests
+
+      - name: Put the tests in place
+        run: cp -r .private-tests/backend/tests backend/tests && rm -rf .private-tests
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
@@ -50,6 +61,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      - name: Checkout private test suite
+        uses: actions/checkout@v6
+        with:
+          repository: esp4ce/stremboxd-tests
+          ref: ${{ github.base_ref || github.ref_name }}
+          token: ${{ secrets.TESTS_REPO_TOKEN }}
+          path: .private-tests
+
+      - name: Put the tests in place
+        run: cp -r .private-tests/tests tests && rm -rf .private-tests
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
