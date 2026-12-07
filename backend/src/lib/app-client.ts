@@ -1,4 +1,13 @@
-import { authenticateAsApp, LetterboxdApiError } from '../modules/letterboxd/letterboxd.client.js';
+import {
+  authenticateAsApp,
+  getFilmByExternalId,
+  getFilmByLid,
+  getFilmReviews,
+  getFilmStatistics,
+  LetterboxdApiError,
+  searchFilms,
+  type AuthenticatedClient,
+} from '../modules/letterboxd/letterboxd.client.js';
 import { createChildLogger } from './logger.js';
 import { throttled } from './retry.js';
 import { callTokenEndpoint } from './token-endpoint.js';
@@ -55,4 +64,25 @@ export async function callWithAppToken<T>(
     }
     throw err;
   }
+}
+
+/** The calls whose answer is the same whoever asks: film lookup, statistics, reviews. */
+export type PublicFilmClient = Pick<
+  AuthenticatedClient,
+  'searchFilms' | 'getFilmByLid' | 'getFilmByExternalId' | 'getFilmStatistics' | 'getFilmReviews'
+>;
+
+/**
+ * Public film data on the app token: one token for everyone, where a member's own token
+ * costs a call to the token endpoint every hour. Checked against a real account (7 Dec
+ * 2026): same films, statistics and reviews; only the member's own relationship differs.
+ */
+export function appClient(): PublicFilmClient {
+  return {
+    searchFilms: (query, options) => callWithAppToken((token) => searchFilms(token, query, options)),
+    getFilmByLid: (lid) => callWithAppToken((token) => getFilmByLid(token, lid)),
+    getFilmByExternalId: (id, type) => callWithAppToken((token) => getFilmByExternalId(token, id, type)),
+    getFilmStatistics: (filmId) => callWithAppToken((token) => getFilmStatistics(token, filmId)),
+    getFilmReviews: (filmId, options) => callWithAppToken((token) => getFilmReviews(token, filmId, options)),
+  };
 }

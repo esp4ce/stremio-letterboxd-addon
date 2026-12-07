@@ -36,7 +36,7 @@ import { optionalUpstream } from '../../lib/retry.js';
 import { knownLetterboxdId } from '../../lib/film-id-map.js';
 import { trackEvent, type EventType } from '../../lib/metrics.js';
 import { generateAnonId } from '../../lib/anonymous-id.js';
-import { callWithAppToken } from '../../lib/app-client.js';
+import { appClient, callWithAppToken } from '../../lib/app-client.js';
 import { decodeConfig, type PublicConfig } from '../../lib/config-encoding.js';
 import { catalogRouteConfig } from '../../middleware/rate-limit.js';
 import { serverConfig, polarConfig } from '../../config/index.js';
@@ -604,7 +604,8 @@ export async function stremioRoutes(app: FastifyInstance) {
         // Optional extras: under a rate limit they give up at once and wait behind the
         // calls member catalogs need, instead of holding slots for 7s of retries.
         await optionalUpstream(async () => {
-          const client = await createClientForUser(user);
+          // Film, rating and reviews are the same for every member: no member token needed.
+          const client = appClient();
           const letterboxdResult = await findFilmByImdb(client, imdbId);
           if (letterboxdResult) {
             const { letterboxdFilmId } = letterboxdResult;
