@@ -152,7 +152,8 @@ export async function authRoutes(app: FastifyInstance) {
 
       let lists;
       try {
-        lists = await fetchUserLists(user);
+        // Fresh: a list just created on Letterboxd must show up here at once.
+        lists = await fetchUserLists(user, { fresh: true });
       } catch (error) {
         // The stored Letterboxd refresh token is dead: only a new login can fix it.
         if (error instanceof SessionExpiredError) {
