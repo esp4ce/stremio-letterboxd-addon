@@ -85,3 +85,65 @@ describe('token endpoint under an upstream block', () => {
     expect(mockApp).toHaveBeenCalledTimes(2);
   });
 });
+
+// Prod, 6 Dec: a block follows 9–12 calls sent in the previous 60 s, and each one refuses
+// every grant for a minute. Holding the 10th call back costs less than the block it starts.
+describe('token endpoint pacing', () => {
+  beforeAll(() => initDb());
+  afterAll(() => closeDb());
+  let clock = Date.now() + 2 * 3_600_000;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] });
+    clock += 120_000;
+    vi.setSystemTime(clock);
+    mockRefresh.mockResolvedValue({ access_token: 'a', refresh_token: 'r', expires_in: 3600, token_type: 'Bearer' });
+  });
+  afterEach(() => {
+    mockRefresh.mockReset();
+    vi.useRealTimers();
+  });
+
+  const members = (prefix: string, n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      createUser({ letterboxdId: `${prefix}-${i}`, letterboxdUsername: `${prefix}${i}`, refreshToken: `r-${prefix}-${i}` }),
+    );
+
+  it('sends at most 9 calls a minute, and refuses the next one without asking upstream', async () => {
+    const [tenth, ...nine] = members('pace1', 10);
+    await Promise.all(nine.map((m) => createClientForUser(m)));
+    expect(mockRefresh).toHaveBeenCalledTimes(9);
+
+    await expect(createClientForUser(tenth!)).rejects.toMatchObject({ status: 429 });
+    expect(mockRefresh).toHaveBeenCalledTimes(9);
+  });
+
+  it('waits for a slot a few seconds away instead of refusing', async () => {
+    const [tenth, ...nine] = members('pace2', 10);
+    await Promise.all(nine.map((m) => createClientForUser(m)));
+
+    vi.advanceTimersByTime(56_000);
+    const waiting = createClientForUser(tenth!);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(mockRefresh).toHaveBeenCalledTimes(9);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(waiting).resolves.toBeDefined();
+    expect(mockRefresh).toHaveBeenCalledTimes(10);
+  });
+
+  it('sends nothing after its wait if upstream started a block meanwhile', async () => {
+    const [tenth, ...nine] = members('pace3', 10);
+    const lastCall = Promise.withResolvers<never>();
+    mockRefresh.mockImplementationOnce(() => lastCall.promise);
+    const pending = nine.map((m) => createClientForUser(m).catch(() => {}));
+
+    vi.advanceTimersByTime(57_000);
+    const waiting = createClientForUser(tenth!);
+    lastCall.reject(rateLimited());
+    await Promise.all(pending);
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    await expect(waiting).rejects.toMatchObject({ status: 429 });
+    expect(mockRefresh).toHaveBeenCalledTimes(9);
+  });
+});

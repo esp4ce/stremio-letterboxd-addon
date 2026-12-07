@@ -81,9 +81,17 @@ describe('recommendations refresh', () => {
     const users = Array.from({ length: 12 }, (_, i) =>
       createUser({ letterboxdId: `reco-many-${i}`, letterboxdUsername: `recomany${i}`, refreshToken: `r-reco-many-${i}` }),
     );
-    for (const user of users) await fetchRecommendationsCatalog(user);
-
-    await fetchRecommendationsCatalog(users[0]!);
+    // At most 9 token calls a minute: members arrive 7 s apart, as they would in prod.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (const user of users) {
+        vi.setSystemTime(Date.now() + 7_000);
+        await fetchRecommendationsCatalog(user);
+      }
+      await fetchRecommendationsCatalog(users[0]!);
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(generations).toBe(12);
   }, 60_000);
