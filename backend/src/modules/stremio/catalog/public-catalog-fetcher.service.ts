@@ -7,7 +7,7 @@ import {
   searchFilms as rawSearchFilms,
   searchMemberByUsername as rawSearchMemberByUsername,
   getContributorContributions as rawGetContributorContributions,
-  LetterboxdApiError,
+  UpstreamError,
 } from '../../letterboxd/letterboxd.client.js';
 import {
   transformWatchlistToMetas,
@@ -254,7 +254,7 @@ export async function fetchListCatalogPublic(
           rawGetListEntries(token, listId, { perPage: 100, cursor, sort, includeGenre, decade }),
         );
       } catch (err) {
-        if (err instanceof LetterboxdApiError && err.status === 404) listNotPublicCache.set(listId, err);
+        if (err instanceof UpstreamError && err.status === 404) listNotPublicCache.set(listId, err);
         throw err;
       }
     },

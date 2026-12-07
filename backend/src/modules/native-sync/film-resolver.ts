@@ -1,5 +1,5 @@
 import type { AuthenticatedClient, LetterboxdFilm } from '../letterboxd/letterboxd.client.js';
-import { LetterboxdApiError } from '../letterboxd/letterboxd.client.js';
+import { UpstreamError } from '../letterboxd/letterboxd.client.js';
 import { filmLookupCache } from '../../lib/cache.js';
 import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
 import { createChildLogger } from '../../lib/logger.js';
@@ -36,7 +36,7 @@ export async function resolveFilmForWrite(
       const film = await client.getFilmByLid(id);
       return getImdbId(film) === imdbId ? { letterboxdFilmId: id } : null;
     } catch (err) {
-      if (err instanceof LetterboxdApiError && err.status === 404) return null;
+      if (err instanceof UpstreamError && err.status === 404) return null;
       throw err;
     }
   };
@@ -71,7 +71,7 @@ export async function resolveFilmForWrite(
       external = await client.getFilmByExternalId(imdbId, 'imdb');
     } catch (err) {
       externalIdLookupBreaker.recordFailure();
-      if (!(err instanceof LetterboxdApiError && err.status === 404)) throw err;
+      if (!(err instanceof UpstreamError && err.status === 404)) throw err;
     }
     if (external) {
       externalIdLookupBreaker.recordSuccess();

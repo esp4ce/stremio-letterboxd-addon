@@ -14,7 +14,7 @@ import {
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import { resolveFilmForWrite, ResolverUnavailableError } from './film-resolver.js';
-import { LetterboxdApiError } from '../letterboxd/letterboxd.client.js';
+import { UpstreamError } from '../letterboxd/letterboxd.client.js';
 import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { trackEvent } from '../../lib/metrics.js';
 import { createChildLogger } from '../../lib/logger.js';
@@ -44,7 +44,7 @@ function classify(err: unknown): TerminalError | RetryableError {
   if (err instanceof TerminalError || err instanceof RetryableError) return err;
   if (err instanceof SessionExpiredError) return new TerminalError('token_revoked');
   if (err instanceof ResolverUnavailableError) return new RetryableError('resolver_unavailable');
-  if (err instanceof LetterboxdApiError) {
+  if (err instanceof UpstreamError) {
     if (err.status === 401) return new TerminalError('token_revoked');
     if (err.status === 403) return new TerminalError('forbidden');
     // Any other client error will fail the same way again; film_not_found is decided at resolution only.
@@ -71,7 +71,7 @@ async function runJob(job: NativeSyncJob): Promise<'done' | 'dropped'> {
   try {
     film = await resolveFilmForWrite(client, job.imdbId);
   } catch (err) {
-    if (err instanceof LetterboxdApiError && err.status === 404) throw new TerminalError('film_not_found');
+    if (err instanceof UpstreamError && err.status === 404) throw new TerminalError('film_not_found');
     throw err;
   }
   if (!film) throw new TerminalError('film_not_found');

@@ -1,4 +1,4 @@
-import { LetterboxdApiError } from '../modules/letterboxd/letterboxd.client.js';
+import { UpstreamError } from '../modules/letterboxd/letterboxd.client.js';
 import { createChildLogger } from './logger.js';
 import { currentRequestContext } from './request-context.js';
 
@@ -38,9 +38,9 @@ function reserveSlot(now: number): number | null {
 }
 
 /** The 429 a caller sees, its `retry_after` set to what is left of the block. */
-function blocked(until = blockedUntil): LetterboxdApiError {
+function blocked(until = blockedUntil): UpstreamError {
   const seconds = Math.max(1, Math.ceil((until - Date.now()) / 1000));
-  return new LetterboxdApiError(429, 'Too Many Requests', { retry_after: seconds }, '/auth/token');
+  return new UpstreamError(429, 'Too Many Requests', { retry_after: seconds }, 'token');
 }
 
 export type TokenGrant = 'refresh_token' | 'password' | 'client_credentials';
@@ -48,7 +48,7 @@ export type TokenGrant = 'refresh_token' | 'password' | 'client_credentials';
 type Outcome = 'ok' | 'rate_limited' | 'blocked' | 'held' | 'invalid_grant' | 'error';
 
 function outcomeOf(err: unknown): Outcome {
-  if (!(err instanceof LetterboxdApiError)) return 'error';
+  if (!(err instanceof UpstreamError)) return 'error';
   if (err.status === 429) return 'rate_limited';
   const body = err.body;
   const code = typeof body === 'object' && body !== null ? (body as Record<string, unknown>)['error'] : undefined;
@@ -91,7 +91,7 @@ export async function callTokenEndpoint<T>(grant: TokenGrant, fn: () => Promise<
     return result;
   } catch (err) {
     logCall(grant, outcomeOf(err), startedAt);
-    if (!(err instanceof LetterboxdApiError && err.status === 429)) throw err;
+    if (!(err instanceof UpstreamError && err.status === 429)) throw err;
     blockedUntil = Date.now() + TOKEN_ENDPOINT_BLOCK_MS;
     throw blocked();
   }

@@ -4,7 +4,7 @@ import {
   getFilmByLid,
   getFilmReviews,
   getFilmStatistics,
-  LetterboxdApiError,
+  UpstreamError,
   searchFilms,
   type AuthenticatedClient,
 } from '../modules/letterboxd/letterboxd.client.js';
@@ -55,7 +55,7 @@ export async function callWithAppToken<T>(
   try {
     return await throttled(() => fn(token));
   } catch (err) {
-    if (err instanceof LetterboxdApiError && err.status === 401) {
+    if (err instanceof UpstreamError && err.status === 401) {
       logger.info('App token expired (401), refreshing');
       // Another request may already have replaced the rejected token.
       if (appToken === token) appToken = null;

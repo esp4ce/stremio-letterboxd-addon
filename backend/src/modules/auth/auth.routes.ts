@@ -33,7 +33,7 @@ import {
   searchLists as rawSearchLists,
   getList as rawGetList,
   searchContributors as rawSearchContributors,
-  LetterboxdApiError,
+  UpstreamError,
 } from '../letterboxd/letterboxd.client.js';
 
 async function resolveMemberByUsername(username: string) {
@@ -430,7 +430,7 @@ export async function authRoutes(app: FastifyInstance) {
               };
             } catch (err) {
               // Lookup failed (404, private list, etc.) - fallback to strategy 2
-              if (err instanceof LetterboxdApiError && err.status === 404) {
+              if (err instanceof UpstreamError && err.status === 404) {
                 request.log.warn({ listId }, 'Strategy 1: API returned 404 for extracted ID, falling back');
               } else {
                 throw err; // Re-throw non-404 errors
