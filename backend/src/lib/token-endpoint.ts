@@ -16,15 +16,36 @@ export const TOKEN_ENDPOINT_BLOCK_MS = 60_000;
 
 let blockedUntil = 0;
 
+/**
+ * Measured in prod (6 Dec 2026): blocks follow 9–12 calls sent in the previous 60 s
+ * (p50 10), whatever their grant. At most 9 are sent in any 60 s; a call that would
+ * be the 10th waits a few seconds for a slot, or is refused at once like a blocked one.
+ */
+export const TOKEN_CALLS_PER_MINUTE = 9;
+export const TOKEN_CALL_MAX_WAIT_MS = 5_000;
+const WINDOW_MS = 60_000;
+/** When each call was, or is due to be, sent: the last minute's and those waiting. */
+let slots: number[] = [];
+
+/** The time this call may be sent at, its slot reserved; null when too far off. */
+function reserveSlot(now: number): number | null {
+  slots = slots.filter((at) => at > now - WINDOW_MS);
+  const at =
+    slots.length < TOKEN_CALLS_PER_MINUTE ? now : slots[slots.length - TOKEN_CALLS_PER_MINUTE]! + WINDOW_MS;
+  if (at - now > TOKEN_CALL_MAX_WAIT_MS) return null;
+  slots.push(at);
+  return at;
+}
+
 /** The 429 a caller sees, its `retry_after` set to what is left of the block. */
-function blocked(): LetterboxdApiError {
-  const seconds = Math.ceil((blockedUntil - Date.now()) / 1000);
+function blocked(until = blockedUntil): LetterboxdApiError {
+  const seconds = Math.max(1, Math.ceil((until - Date.now()) / 1000));
   return new LetterboxdApiError(429, 'Too Many Requests', { retry_after: seconds }, '/auth/token');
 }
 
 export type TokenGrant = 'refresh_token' | 'password' | 'client_credentials';
 
-type Outcome = 'ok' | 'rate_limited' | 'blocked' | 'invalid_grant' | 'error';
+type Outcome = 'ok' | 'rate_limited' | 'blocked' | 'held' | 'invalid_grant' | 'error';
 
 function outcomeOf(err: unknown): Outcome {
   if (!(err instanceof LetterboxdApiError)) return 'error';
@@ -48,6 +69,19 @@ export async function callTokenEndpoint<T>(grant: TokenGrant, fn: () => Promise<
   if (startedAt < blockedUntil) {
     logCall(grant, 'blocked', startedAt);
     throw blocked();
+  }
+  const slot = reserveSlot(startedAt);
+  if (slot === null) {
+    logCall(grant, 'held', startedAt);
+    throw blocked(slots[slots.length - TOKEN_CALLS_PER_MINUTE]! + WINDOW_MS);
+  }
+  if (slot > startedAt) {
+    await new Promise((resolve) => setTimeout(resolve, slot - startedAt));
+    // Upstream may have started a block while this call waited.
+    if (Date.now() < blockedUntil) {
+      logCall(grant, 'blocked', startedAt);
+      throw blocked();
+    }
   }
   try {
     const result = await fn();

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { initDb, closeDb } from '../../../src/db/index.js';
 import { createUser, upsertUser } from '../../../src/db/repositories/user.repository.js';
 
@@ -20,7 +20,17 @@ const tokens = (n: string) => ({ access_token: `a-${n}`, refresh_token: `r-${n}`
 describe('member token refresh', () => {
   beforeAll(() => initDb());
   afterAll(() => closeDb());
-  afterEach(() => mockRefresh.mockReset());
+  // At most 9 token calls a minute: each test starts two minutes after the previous one.
+  let clock = Date.now();
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    clock += 120_000;
+    vi.setSystemTime(clock);
+  });
+  afterEach(() => {
+    mockRefresh.mockReset();
+    vi.useRealTimers();
+  });
 
   it('refreshes once when a Board asks for many catalogs at the same time', async () => {
     const user = createUser({ letterboxdId: 'rf-burst', letterboxdUsername: 'rfburst', refreshToken: 'r-burst' });
@@ -38,7 +48,12 @@ describe('member token refresh', () => {
     );
     mockRefresh.mockImplementation(async () => tokens('many'));
 
-    for (const user of users) await createClientForUser(user);
+    // Members arriving 7 s apart, as they would in prod.
+    for (const user of users) {
+      clock += 7_000;
+      vi.setSystemTime(clock);
+      await createClientForUser(user);
+    }
     await createClientForUser(users[0]!);
 
     expect(mockRefresh).toHaveBeenCalledTimes(300);
@@ -71,17 +86,13 @@ describe('member token refresh', () => {
   });
 
   it('asks upstream again an hour later', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      const user = createUser({ letterboxdId: 'rf-later', letterboxdUsername: 'rflater', refreshToken: 'r-later' });
-      mockRefresh.mockRejectedValue(new LetterboxdApiError(400, 'Bad Request', { error: 'invalid_grant' }));
-      await createClientForUser(user).catch(() => {});
+    const user = createUser({ letterboxdId: 'rf-later', letterboxdUsername: 'rflater', refreshToken: 'r-later' });
+    mockRefresh.mockRejectedValue(new LetterboxdApiError(400, 'Bad Request', { error: 'invalid_grant' }));
+    await createClientForUser(user).catch(() => {});
 
-      vi.advanceTimersByTime(60 * 60 * 1000);
-      await createClientForUser(user).catch(() => {});
-      expect(mockRefresh).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
+    clock += 60 * 60 * 1000;
+    vi.setSystemTime(clock);
+    await createClientForUser(user).catch(() => {});
+    expect(mockRefresh).toHaveBeenCalledTimes(2);
   });
 });
