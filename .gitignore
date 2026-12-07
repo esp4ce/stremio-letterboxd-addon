@@ -103,3 +103,9 @@ docs/
 AGENTS.md
 CONTEXT.md
 skills-lock.json
+
+# Test suite: kept in a private repository, checked out by CI
+/backend/tests/
+/tests/
+/.tests-git/
+/.private-tests/
