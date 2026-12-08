@@ -364,3 +364,20 @@ export function buildDiaryDuplicatePage({ filmName, logAgainUrl, stremioDeepLink
           ${backToStremio(stremioDeepLink)}`,
   );
 }
+
+/** What the member can do next: open a page, or retry the one they are on. */
+export type NoticeAction = { label: string; href: string } | { label: string; reload: true };
+
+/** A calm notice in the same look as the other action pages, for problems that are not the member's fault. */
+export function buildNoticePage(title: string, message: string, action: NoticeAction): string {
+  const button =
+    'href' in action
+      ? `<a href="${escapeHtml(action.href)}" style="${PRIMARY_BUTTON_STYLE}">${escapeHtml(action.label)}</a>`
+      : `<button type="button" onclick="location.reload()" style="${PRIMARY_BUTTON_STYLE}">${escapeHtml(action.label)}</button>`;
+  return page(
+    escapeHtml(title),
+    `<h1 style="margin: 0 0 0.5rem 0; font-size: 1.25rem; font-weight: 500; color: #fafafa;">${escapeHtml(title)}</h1>
+          <p style="color: #a1a1aa; margin: 0 0 1.25rem 0; font-size: 0.875rem;">${escapeHtml(message)}</p>
+          ${button}`,
+  );
+}

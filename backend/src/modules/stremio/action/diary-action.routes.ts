@@ -17,6 +17,7 @@ import {
   buildDiaryLogPage,
   buildDiaryLockedPage,
   buildDiaryDuplicatePage,
+  buildNoticePage,
 } from './action-html.js';
 
 const logger = createChildLogger('diary-action');
@@ -65,7 +66,7 @@ async function sendLockedUnlessSupporter(reply: FastifyReply, userId: string, fi
   const { entitled, trustworthy } = await getEntitlementStatus(userId);
   if (entitled) return false;
   if (!trustworthy) {
-    sendHtml(reply, buildErrorPage('Could not check your access', 'Please try again in a minute.'), 503);
+    sendHtml(reply, buildNoticePage('Could not check your access', 'Please try again in a minute.', { label: 'Try again', reload: true }), 503);
     return true;
   }
   trackEvent('diary_locked_click', userId, { filmId });
@@ -157,7 +158,7 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
       } catch (error) {
         if (error instanceof SessionExpiredError) {
           const configureUrl = new URL('/configure', polarConfig.frontendUrl);
-          return sendHtml(reply, buildErrorPage('Sign in again', `Your Letterboxd session has expired. Sign in again at ${configureUrl.host}${configureUrl.pathname}.`), 401);
+          return sendHtml(reply, buildNoticePage('Sign in again', 'Your Letterboxd session has expired. Sign in to Stremboxd again to keep logging from Stremio.', { label: 'Sign in', href: configureUrl.toString() }), 401);
         }
         logger.error({ err: error, userId, filmId }, 'Failed to log diary entry');
         return sendHtml(reply, buildErrorPage('Action failed', 'Could not update Letterboxd. Please try again.'), 500);
