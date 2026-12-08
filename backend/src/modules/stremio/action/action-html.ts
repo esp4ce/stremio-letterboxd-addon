@@ -359,7 +359,7 @@ export function buildDiaryDuplicatePage({ filmName, logAgainUrl, stremioDeepLink
   return page(
     'Already in your diary today',
     `<h1 style="margin: 0 0 0.5rem 0; font-size: 1.25rem; font-weight: 500; color: #fafafa;">Already in your diary today</h1>
-          <p style="color: #a1a1aa; margin: 0 0 1.25rem 0; font-size: 0.875rem;"><em>${escapeHtml(filmName)}</em> is already logged for today.</p>
+          <p style="color: #a1a1aa; margin: 0 0 1.25rem 0; font-size: 0.875rem;"><em>${escapeHtml(filmName)}</em> is already logged for today. Logging it again adds a second entry, as a rewatch.</p>
           <a href="${escapeHtml(logAgainUrl)}" style="${SECONDARY_BUTTON_STYLE}">Log again</a>
           ${backToStremio(stremioDeepLink)}`,
   );

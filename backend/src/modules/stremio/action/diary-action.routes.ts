@@ -5,10 +5,10 @@ import { verifyAction } from '../../../lib/action-sign.js';
 import { createChildLogger } from '../../../lib/logger.js';
 import { trackEvent } from '../../../lib/metrics.js';
 import { polarConfig } from '../../../config/index.js';
-import { getEntitlement } from '../../billing/billing.service.js';
+import { getEntitlementStatus } from '../../billing/billing.service.js';
 import { localDateIn } from '../../native-sync/job-rules.js';
 import { formatDiaryDate } from '../catalog.service.js';
-import { createClientForUser } from '../user-client.service.js';
+import { createClientForUser, SessionExpiredError } from '../user-client.service.js';
 import { hasDiaryEntryOn } from './diary-entry.js';
 import {
   sendHtml,
@@ -57,9 +57,17 @@ function deepLinkFor(rawImdbId: string | undefined): { imdbId: string | undefine
   return { imdbId, stremioDeepLink: imdbId ? `stremio:///detail/movie/${imdbId}` : null };
 }
 
-/** Supporter access is checked on every click; an unreachable billing service counts as no access. */
+/**
+ * Supporter access is checked on every click. When billing cannot answer and nothing is known yet,
+ * the member is asked to retry: a Supporter must never see the offer because billing is down.
+ */
 async function sendLockedUnlessSupporter(reply: FastifyReply, userId: string, filmId: string, stremioDeepLink: string | null): Promise<boolean> {
-  if (await getEntitlement(userId).catch(() => false)) return false;
+  const { entitled, trustworthy } = await getEntitlementStatus(userId);
+  if (entitled) return false;
+  if (!trustworthy) {
+    sendHtml(reply, buildErrorPage('Could not check your access', 'Please try again in a minute.'), 503);
+    return true;
+  }
   trackEvent('diary_locked_click', userId, { filmId });
   sendHtml(reply, buildDiaryLockedPage({ pricingUrl: new URL('/pricing', polarConfig.frontendUrl).toString(), stremioDeepLink }));
   return true;
@@ -147,7 +155,11 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
         // Post/redirect/get: reloading or restoring the page the member lands on never writes again.
         return reply.redirect(`/action/${userId}/diary/${filmId}/done?date=${diaryDate}&imdb=${imdbId ?? ''}&tok=${tok}`, 303);
       } catch (error) {
-        logger.error({ error, userId, filmId }, 'Failed to log diary entry');
+        if (error instanceof SessionExpiredError) {
+          const configureUrl = new URL('/configure', polarConfig.frontendUrl);
+          return sendHtml(reply, buildErrorPage('Sign in again', `Your Letterboxd session has expired. Sign in again at ${configureUrl.host}${configureUrl.pathname}.`), 401);
+        }
+        logger.error({ err: error, userId, filmId }, 'Failed to log diary entry');
         return sendHtml(reply, buildErrorPage('Action failed', 'Could not update Letterboxd. Please try again.'), 500);
       } finally {
         writesInFlight.delete(writeKey);
