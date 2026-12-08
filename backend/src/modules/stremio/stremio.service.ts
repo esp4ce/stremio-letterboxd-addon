@@ -16,6 +16,9 @@ export interface StremioResourceDescriptor {
   idPrefixes?: string[];
 }
 
+// Shown by Stremio; bump it with each release that reaches users.
+const ADDON_VERSION = '2.1.1';
+
 export interface StremioManifest {
   id: string;
   version: string;
@@ -287,7 +290,7 @@ export const PUBLIC_MANIFEST_DESCRIPTION =
 export function generateBaseManifest(): StremioManifest {
   return {
     id: 'community.stremboxd',
-    version: '2.1.0',
+    version: ADDON_VERSION,
     name: 'Stremboxd',
     description: PUBLIC_MANIFEST_DESCRIPTION,
     logo: `${config.PUBLIC_URL}/logo.png`,
@@ -466,7 +469,7 @@ export function generatePublicManifest(
 
   return {
     id: 'community.stremboxd',
-    version: '2.1.0',
+    version: ADDON_VERSION,
     name: `Stremboxd${namePart}`,
     description: PUBLIC_MANIFEST_DESCRIPTION,
     logo: `${config.PUBLIC_URL}/logo.png`,
@@ -499,7 +502,7 @@ export function generateManifest(user: {
 
   return {
     id: 'community.stremboxd',
-    version: '2.1.0',
+    version: ADDON_VERSION,
     name: `Letterboxd for ${displayName}`,
     description: `Your personal Letterboxd ratings and watchlist synced to Stremio. Connected as ${user.username}.`,
     logo: `${config.PUBLIC_URL}/logo.png`,
@@ -673,7 +676,7 @@ export function generateDynamicManifest(
 
   return {
     id: 'community.stremboxd',
-    version: '2.1.0',
+    version: ADDON_VERSION,
     name: `Letterboxd for ${displayName}`,
     description: `Your personal Letterboxd ratings and watchlist synced to Stremio. Connected as ${user.username}.`,
     logo: `${config.PUBLIC_URL}/logo.png`,
