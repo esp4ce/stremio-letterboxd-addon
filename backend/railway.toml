@@ -1,6 +1,7 @@
 # Deploy settings live here, not in the dashboard: this file overrides it.
 [build]
 builder = "RAILPACK"
+watchPatterns = ["/backend/**"]
 
 [deploy]
 # Run node directly so SIGTERM reaches the app; through npm it ends as a non-zero exit.
