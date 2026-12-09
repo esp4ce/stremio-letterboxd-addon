@@ -2,8 +2,8 @@ import type { FastifyReply } from 'fastify';
 
 // ─── Low-level response helper ────────────────────────────────────────────────
 
-export function sendHtml(reply: FastifyReply, html: string, statusCode = 200): void {
-  reply
+export function sendHtml(reply: FastifyReply, html: string, statusCode = 200): FastifyReply {
+  return reply
     .status(statusCode)
     .header('Content-Type', 'text/html; charset=utf-8')
     .header(
