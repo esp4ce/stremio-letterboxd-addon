@@ -1,4 +1,4 @@
-import { LetterboxdApiError } from '../modules/letterboxd/letterboxd.client.js';
+import { UpstreamError } from '../modules/letterboxd/letterboxd.client.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createChildLogger } from './logger.js';
 
@@ -25,7 +25,7 @@ export async function withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
     try {
       return await fn();
     } catch (err) {
-      if (err instanceof LetterboxdApiError && err.status === 429 && attempt < MAX_RETRIES) {
+      if (err instanceof UpstreamError && err.status === 429 && attempt < MAX_RETRIES) {
         const delay = RETRY_BASE_DELAY * Math.pow(2, attempt);
         logger.warn({ attempt, delay }, 'Rate limited (429), retrying');
         await new Promise((r) => setTimeout(r, delay));
@@ -38,7 +38,7 @@ export async function withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
 
 /** A failure that says nothing about the request itself and may pass on retry. */
 export function isTransientUpstreamError(err: unknown): boolean {
-  if (err instanceof LetterboxdApiError) return err.status === 429 || err.status >= 500;
+  if (err instanceof UpstreamError) return err.status === 429 || err.status >= 500;
   // fetch() rejects with a TypeError when the network or DNS fails.
   return err instanceof TypeError;
 }

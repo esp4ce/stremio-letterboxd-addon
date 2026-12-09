@@ -2,7 +2,7 @@ import type { UserPreferences } from "../types/preferences";
 
 export function withNativeSync(prefs: UserPreferences, enabled: boolean, timeZone: string | undefined): UserPreferences {
   if (!enabled) return { ...prefs, nativeSync: false };
-  return { ...prefs, nativeSync: true, ...(timeZone ? { timezone: timeZone } : {}) };
+  return withBrowserTimeZone({ ...prefs, nativeSync: true }, timeZone);
 }
 
 export type NativeSyncBlockReason = "supporter" | "signin";
@@ -38,4 +38,14 @@ export function browserTimeZone(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Privacy-hardened browsers report UTC whatever the real zone: never let that replace a known one. */
+const MASKED_ZONES = new Set(['UTC', 'Etc/UTC']);
+
+/** The date of a Diary Entry follows the member's timezone: keep the stored one current. */
+export function withBrowserTimeZone(prefs: UserPreferences, timeZone: string | undefined): UserPreferences {
+  if (!timeZone || prefs.timezone === timeZone) return prefs;
+  if (prefs.timezone && MASKED_ZONES.has(timeZone)) return prefs;
+  return { ...prefs, timezone: timeZone };
 }

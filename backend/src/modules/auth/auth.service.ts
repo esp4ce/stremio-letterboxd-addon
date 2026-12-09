@@ -2,7 +2,7 @@ import {
   authenticateWithPassword,
   getCurrentUser,
   createAuthenticatedClient,
-  LetterboxdApiError,
+  UpstreamError,
   TwoFactorRequiredError,
 } from '../letterboxd/letterboxd.client.js';
 import {
@@ -87,11 +87,11 @@ async function requestLoginTokens(username: string, password: string, totp?: str
   }
 }
 
-function isRateLimit(error: unknown): error is InstanceType<typeof LetterboxdApiError> {
-  return error instanceof LetterboxdApiError && error.status === 429;
+function isRateLimit(error: unknown): error is InstanceType<typeof UpstreamError> {
+  return error instanceof UpstreamError && error.status === 429;
 }
 
-function retryAfterSecondsOf(error: InstanceType<typeof LetterboxdApiError>): number {
+function retryAfterSecondsOf(error: InstanceType<typeof UpstreamError>): number {
   const body = (error as { body?: unknown }).body;
   if (typeof body === 'object' && body !== null) {
     const seconds = (body as Record<string, unknown>)['retry_after'];
@@ -137,7 +137,7 @@ export async function loginUser(
         '2FA_REQUIRED'
       );
     }
-    if (error instanceof LetterboxdApiError) {
+    if (error instanceof UpstreamError) {
       if (error.status === 401 || error.status === 400) {
         logger.warn({ username }, 'Invalid credentials');
         throw new AuthenticationError(

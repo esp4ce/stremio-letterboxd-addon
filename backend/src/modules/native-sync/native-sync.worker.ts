@@ -14,10 +14,11 @@ import {
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import { resolveFilmForWrite, ResolverUnavailableError } from './film-resolver.js';
-import { LetterboxdApiError } from '../letterboxd/letterboxd.client.js';
+import { UpstreamError } from '../letterboxd/letterboxd.client.js';
 import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { trackEvent } from '../../lib/metrics.js';
 import { createChildLogger } from '../../lib/logger.js';
+import { hasDiaryEntryOn } from '../stremio/action/diary-entry.js';
 
 const logger = createChildLogger('native-sync-worker');
 
@@ -43,7 +44,7 @@ function classify(err: unknown): TerminalError | RetryableError {
   if (err instanceof TerminalError || err instanceof RetryableError) return err;
   if (err instanceof SessionExpiredError) return new TerminalError('token_revoked');
   if (err instanceof ResolverUnavailableError) return new RetryableError('resolver_unavailable');
-  if (err instanceof LetterboxdApiError) {
+  if (err instanceof UpstreamError) {
     if (err.status === 401) return new TerminalError('token_revoked');
     if (err.status === 403) return new TerminalError('forbidden');
     // Any other client error will fail the same way again; film_not_found is decided at resolution only.
@@ -70,7 +71,7 @@ async function runJob(job: NativeSyncJob): Promise<'done' | 'dropped'> {
   try {
     film = await resolveFilmForWrite(client, job.imdbId);
   } catch (err) {
-    if (err instanceof LetterboxdApiError && err.status === 404) throw new TerminalError('film_not_found');
+    if (err instanceof UpstreamError && err.status === 404) throw new TerminalError('film_not_found');
     throw err;
   }
   if (!film) throw new TerminalError('film_not_found');
@@ -83,8 +84,7 @@ async function runJob(job: NativeSyncJob): Promise<'done' | 'dropped'> {
   } else {
     // The member may have logged it by hand, or a previous attempt may have written before failing
     // to report back: never log the same film twice on the same day.
-    const recent = await client.getMemberLogEntries({ perPage: 20 });
-    if (recent.items.some((e) => e.film.id === filmId && e.diaryDetails?.diaryDate === job.localDate)) return 'done';
+    if (await hasDiaryEntryOn(client, filmId, job.localDate)) return 'done';
     const relationship = await client.getFilmRelationship(filmId);
     await client.createDiaryEntry({ filmId, diaryDate: job.localDate, rewatch: relationship.watched });
     trackEvent('native_sync_logged', job.userId);

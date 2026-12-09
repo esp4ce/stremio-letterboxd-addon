@@ -17,9 +17,9 @@ const COMPARISON: { feature: string; free: string; supporter: string; info?: str
   },
   {
     feature: "Auto-log to Diary",
-    free: "Click “watched” yourself",
-    supporter: "Logged when you finish, dated",
-    info: "Works on Stremio Desktop and Web for now.",
+    free: "“Watched” only, no date",
+    supporter: "Logged when you finish, or in one tap, dated",
+    info: "Auto-log works on Stremio Desktop and Web for now. The + Diary button works on every device.",
   },
   {
     feature: "Persistent session",

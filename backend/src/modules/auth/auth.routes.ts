@@ -33,7 +33,7 @@ import {
   searchLists as rawSearchLists,
   getList as rawGetList,
   searchContributors as rawSearchContributors,
-  LetterboxdApiError,
+  UpstreamError,
 } from '../letterboxd/letterboxd.client.js';
 
 async function resolveMemberByUsername(username: string) {
@@ -152,7 +152,8 @@ export async function authRoutes(app: FastifyInstance) {
 
       let lists;
       try {
-        lists = await fetchUserLists(user);
+        // Fresh: a list just created on Letterboxd must show up here at once.
+        lists = await fetchUserLists(user, { fresh: true });
       } catch (error) {
         // The stored Letterboxd refresh token is dead: only a new login can fix it.
         if (error instanceof SessionExpiredError) {
@@ -429,7 +430,7 @@ export async function authRoutes(app: FastifyInstance) {
               };
             } catch (err) {
               // Lookup failed (404, private list, etc.) - fallback to strategy 2
-              if (err instanceof LetterboxdApiError && err.status === 404) {
+              if (err instanceof UpstreamError && err.status === 404) {
                 request.log.warn({ listId }, 'Strategy 1: API returned 404 for extracted ID, falling back');
               } else {
                 throw err; // Re-throw non-404 errors

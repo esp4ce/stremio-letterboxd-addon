@@ -544,9 +544,10 @@ export async function fetchRecommendationsCatalog(
 
 // ─── User lists ───────────────────────────────────────────────────────────────
 
-export async function fetchUserLists(user: User): Promise<UserList[]> {
+/** `fresh` skips the cached copy (configure page) and refreshes it for the manifest. */
+export async function fetchUserLists(user: User, options: { fresh?: boolean } = {}): Promise<UserList[]> {
   const cacheKey = `lists:${user.letterboxd_id}`;
-  const cached = userListsCache.get(cacheKey);
+  const cached = options.fresh ? undefined : userListsCache.get(cacheKey);
   if (cached) {
     logger.debug({ cacheKey }, 'User lists cache hit');
     return cached.lists;

@@ -108,13 +108,15 @@ export const imdbToLetterboxdCache = createCache<string>({
   ttl: 30 * 24 * 60 * 60 * 1000, // 30 days
 });
 
-// User lists cache (short TTL since lists can change). An expired entry stays until
-// evicted: the manifest falls back on it when upstream is down (see fetchUserLists).
+// A member's own lists, for the manifest. They rarely change, and each reload costs the
+// member's token: kept a day (1,127 members loaded a manifest in 24 h, Dec 2026). The
+// configure page reads them fresh (fetchUserLists fresh option) and updates this copy.
+// An expired entry stays until evicted: the manifest falls back on it when upstream is down.
 export const userListsCache = createCache<{
   lists: Array<{ id: string; name: string; filmCount: number }>;
 }>({
-  maxSize: 1000,
-  ttl: 5 * 60 * 1000, // 5 minutes
+  maxSize: 3000,
+  ttl: 24 * 60 * 60 * 1000, // 24 hours
   keepStale: true,
 });
 

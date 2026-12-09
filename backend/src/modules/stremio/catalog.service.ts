@@ -199,7 +199,7 @@ function formatStarsOnly(rating: number): string {
 /**
  * Format ISO date string to readable: "2024-01-15" → "15 Jan 2024"
  */
-function formatDiaryDate(isoDate: string): string {
+export function formatDiaryDate(isoDate: string): string {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const [year, month, day] = isoDate.split('-');
   if (!year || !month || !day) return isoDate;
@@ -261,7 +261,8 @@ export async function transformLogEntryToMeta(entry: LogEntry, showRatings = tru
   const descParts: string[] = [];
   if (entry.like) descParts.push('♥ Liked');
   if (entry.rating) descParts.push(`My rating ${formatStarsOnly(entry.rating)}`);
-  if (entry.diaryDate) descParts.push(formatDiaryDate(entry.diaryDate));
+  const diaryDate = entry.diaryDetails?.diaryDate;
+  if (diaryDate) descParts.push(formatDiaryDate(diaryDate));
   let description = descParts.length > 0 ? descParts.join(' · ') : undefined;
 
   // Append review excerpt if available

@@ -2,7 +2,7 @@ import {
   AuthenticatedClient,
   createAuthenticatedClient,
   refreshAccessToken,
-  LetterboxdApiError,
+  UpstreamError,
 } from '../letterboxd/letterboxd.client.js';
 import { getDecryptedRefreshToken, updateUser, User } from '../../db/repositories/user.repository.js';
 import { createCache, userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
@@ -72,7 +72,7 @@ async function refreshClient(user: User): Promise<AuthenticatedClient> {
     tokens = await callTokenEndpoint('refresh_token', () => refreshAccessToken(refreshToken));
   } catch (err) {
     if (
-      err instanceof LetterboxdApiError &&
+      err instanceof UpstreamError &&
       (err.status === 400 || err.status === 401) &&
       typeof err.body === 'object' &&
       err.body !== null &&
