@@ -1,6 +1,6 @@
 import type { StreamAction, UserPreferences } from "../types/preferences";
 
-/** Same order and defaults as the addon: Diary is opt-in, everything else is on. */
+/** Same order and defaults as the addon. */
 export const STREAM_ACTIONS: ReadonlyArray<{ key: StreamAction; label: string; description: string }> = [
   { key: "rate", label: "Rate", description: "Rate the film on Letterboxd" },
   { key: "watched", label: "Watched", description: "Mark or unmark as watched" },
@@ -9,17 +9,18 @@ export const STREAM_ACTIONS: ReadonlyArray<{ key: StreamAction; label: string; d
   { key: "watchlist", label: "Watchlist", description: "Add to or remove from your watchlist" },
 ];
 
-const DEFAULTS: Record<StreamAction, boolean> = { rate: true, watched: true, diary: false, liked: true, watchlist: true };
-
-/** Per-action choices as saved, defaults filled in. Ignores the master switch. */
-export function resolveStreamActions(prefs: UserPreferences): Record<StreamAction, boolean> {
+/**
+ * Per-action choices as saved, defaults filled in. Ignores the master switch.
+ * Diary only writes for Supporters: on by default for them, off for everyone else.
+ */
+export function resolveStreamActions(prefs: UserPreferences, entitled: boolean): Record<StreamAction, boolean> {
   const chosen = prefs.actions ?? {};
   return {
-    rate: chosen.rate ?? DEFAULTS.rate,
-    watched: chosen.watched ?? DEFAULTS.watched,
-    diary: chosen.diary ?? DEFAULTS.diary,
-    liked: chosen.liked ?? DEFAULTS.liked,
-    watchlist: chosen.watchlist ?? DEFAULTS.watchlist,
+    rate: chosen.rate ?? true,
+    watched: chosen.watched ?? true,
+    diary: chosen.diary ?? entitled,
+    liked: chosen.liked ?? true,
+    watchlist: chosen.watchlist ?? true,
   };
 }
 
@@ -38,7 +39,7 @@ export function actionChoiceControl(
   action: StreamAction,
   access: { entitled: boolean },
 ): ActionChoiceControl {
-  const enabled = resolveStreamActions(prefs)[action];
+  const enabled = resolveStreamActions(prefs, access.entitled)[action];
   if (action === "diary" && !access.entitled && !enabled) return { kind: "blocked" };
   return { kind: "toggle", enabled, next: !enabled };
 }

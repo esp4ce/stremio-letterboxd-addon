@@ -87,11 +87,11 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
       },
       {
         q: "How do actions work?",
-        a: "When logged in, action buttons appear in the stream list of each film in Stremio: Rate, Watched, Like and Watchlist. You choose which ones to show, one by one, under Letterboxd actions on the configure page. Supporters also see their status on each film (rating, watched, liked, watchlist), and can turn on Diary, which adds the film to your Letterboxd diary, dated today. Best used on Stremio desktop.",
+        a: "When logged in, action buttons appear in the stream list of each film in Stremio: Rate, Watched, Like and Watchlist. You choose which ones to show, one by one, under Letterboxd actions on the configure page. Supporters also see their status on each film (rating, watched, liked, watchlist), and get Diary, which adds the film to your Letterboxd diary, dated today. Best used on Stremio desktop.",
       },
       {
         q: "What's the difference between Watched and Diary?",
-        a: "Watched marks the film as seen on Letterboxd, with no date. Diary adds a dated entry to your diary, with an optional rating and like; if you had already marked the film watched, it counts as a rewatch. Diary is a supporter feature: turn it on under Letterboxd actions on the configure page.",
+        a: "Watched marks the film as seen on Letterboxd, with no date. Diary adds a dated entry to your diary, with an optional rating and like; if you had already marked the film watched, it counts as a rewatch. Diary is a supporter feature; you can hide it under Letterboxd actions on the configure page.",
       },
       {
         q: "What sort options are available inside a catalog?",
@@ -169,7 +169,7 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
       },
       {
         q: "When do the features activate?",
-        a: "Right after you pay. The checkout opens on top of the page, and once the payment goes through you land on the configure page with auto-sync and the persistent session unlocked. Turn on Diary under Letterboxd actions and it works in Stremio right away, with no reinstall. If it takes more than a few seconds, reload the configure page.",
+        a: "Right after you pay. The checkout opens on top of the page, and once the payment goes through you land on the configure page with auto-sync and the persistent session unlocked. Diary and your Letterboxd status show up in Stremio right away, with no reinstall. If it takes more than a few seconds, reload the configure page.",
       },
       {
         q: "How do I cancel, change plan or get an invoice?",
