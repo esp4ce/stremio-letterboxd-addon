@@ -87,11 +87,11 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
       },
       {
         q: "How do actions work?",
-        a: "When logged in, an Actions section appears on each film's page in Stremio. It shows your current relationship with the film (rating, watched, liked, watchlist) and lets you rate it, mark it watched, like it, or add/remove it from your watchlist. Supporters also get + Diary, which adds the film to your Letterboxd diary, dated today. Best used on Stremio desktop.",
+        a: "When logged in, action buttons appear in the stream list of each film in Stremio: Rate, Watched, Like and Watchlist. You choose which ones to show, one by one, under Letterboxd actions on the configure page. Supporters also see their status on each film (rating, watched, liked, watchlist), and can turn on Diary, which adds the film to your Letterboxd diary, dated today. Best used on Stremio desktop.",
       },
       {
-        q: "What's the difference between Watch and + Diary?",
-        a: "Watch marks the film as seen on Letterboxd, with no date. + Diary adds a dated entry to your diary, with an optional rating and like; if you had already marked the film watched, it counts as a rewatch. + Diary is a supporter feature.",
+        q: "What's the difference between Watched and Diary?",
+        a: "Watched marks the film as seen on Letterboxd, with no date. Diary adds a dated entry to your diary, with an optional rating and like; if you had already marked the film watched, it counts as a rewatch. Diary is a supporter feature: turn it on under Letterboxd actions on the configure page.",
       },
       {
         q: "What sort options are available inside a catalog?",
@@ -115,8 +115,8 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
         a: (
           <>
             It unlocks auto-log to diary (every film you finish lands in your Letterboxd diary, dated,
-            automatically on Stremio Desktop and Web, or in one tap with + Diary on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save
-            preferences, no reinstall needed), a persistent session (no need to log back in every visit) and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish).
+            automatically on Stremio Desktop and Web, or in one tap with the Diary button on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save
+            preferences, no reinstall needed), a persistent session (no need to log back in every visit), your Letterboxd status on every film in Stremio (your rating, watched, liked and watchlist) and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish).
             Everything else stays free.{" "}
             <TransitionLink
               href="/#supporter"
@@ -128,7 +128,7 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
           </>
         ),
         aText:
-          "It unlocks auto-log to diary (every film you finish lands in your Letterboxd diary, dated, automatically on Stremio Desktop and Web, or in one tap with + Diary on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save preferences, no reinstall needed), a persistent session (no need to log back in every visit) and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish). Everything else stays free. See the Supporter offer at stremboxd.com/pricing.",
+          "It unlocks auto-log to diary (every film you finish lands in your Letterboxd diary, dated, automatically on Stremio Desktop and Web, or in one tap with the Diary button on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save preferences, no reinstall needed), a persistent session (no need to log back in every visit), your Letterboxd status on every film in Stremio (your rating, watched, liked and watchlist) and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish). Everything else stays free. See the Supporter offer at stremboxd.com/pricing.",
       },
       {
         q: "What is a Founder?",
@@ -169,7 +169,7 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
       },
       {
         q: "When do the features activate?",
-        a: "Right after you pay. The checkout opens on top of the page, and once the payment goes through you land on the configure page with auto-sync and the persistent session unlocked. + Diary works in Stremio right away, with no reinstall. If it takes more than a few seconds, reload the configure page.",
+        a: "Right after you pay. The checkout opens on top of the page, and once the payment goes through you land on the configure page with auto-sync and the persistent session unlocked. Turn on Diary under Letterboxd actions and it works in Stremio right away, with no reinstall. If it takes more than a few seconds, reload the configure page.",
       },
       {
         q: "How do I cancel, change plan or get an invoice?",
