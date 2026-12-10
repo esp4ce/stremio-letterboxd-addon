@@ -13,6 +13,21 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: device
+    attributes:
+      label: Which device were you using?
+      options:
+        - Android phone or tablet
+        - iPhone or iPad
+        - Android TV / Google TV
+        - Apple TV
+        - Windows / Mac / Linux app
+        - Web (web.stremio.com)
+        - Other
+    validations:
+      required: true
+
   - type: textarea
     id: description
     attributes:

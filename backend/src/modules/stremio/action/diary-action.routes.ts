@@ -61,6 +61,8 @@ function deepLinkFor(rawImdbId: string | undefined): { imdbId: string | undefine
 /**
  * Supporter access is checked on every click. When billing cannot answer and nothing is known yet,
  * the member is asked to retry: a Supporter must never see the offer because billing is down.
+ * Returns true when a page was sent: the handler must then return `reply`. After an await, an async
+ * handler that resolves to undefined lets the gzip encoder send an empty body.
  */
 async function sendLockedUnlessSupporter(reply: FastifyReply, userId: string, filmId: string, stremioDeepLink: string | null): Promise<boolean> {
   const { entitled, trustworthy } = await getEntitlementStatus(userId);
@@ -85,7 +87,7 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
       if (!findUserById(userId)) return sendHtml(reply, buildErrorPage('User not found', 'Please re-install the addon.'), 404);
 
       const { imdbId, stremioDeepLink } = deepLinkFor(request.query.imdb);
-      if (await sendLockedUnlessSupporter(reply, userId, filmId, stremioDeepLink)) return;
+      if (await sendLockedUnlessSupporter(reply, userId, filmId, stremioDeepLink)) return reply;
 
       const filmName = request.query.name || 'this film';
       const submitBase = `/action/${userId}/diary/${filmId}/submit?imdb=${imdbId ?? ''}&name=${encodeURIComponent(filmName)}&tok=${tok}&`;
@@ -112,7 +114,7 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
       const again = againParam === '1';
 
       const { imdbId, stremioDeepLink } = deepLinkFor(request.query.imdb);
-      if (await sendLockedUnlessSupporter(reply, userId, filmId, stremioDeepLink)) return;
+      if (await sendLockedUnlessSupporter(reply, userId, filmId, stremioDeepLink)) return reply;
 
       const diaryDate = localDateIn(new Date(), getUserPreferences(user)?.timezone);
       const writeKey = `${userId}:${filmId}:${diaryDate}`;
