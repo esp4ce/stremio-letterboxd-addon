@@ -799,12 +799,23 @@ export async function stremioRoutes(app: FastifyInstance) {
 
       const rawImdbId = request.query.imdb;
       const imdbId = rawImdbId && IMDB_REGEX.test(rawImdbId) ? rawImdbId : undefined;
-      const currentRating = request.query.current ? parseFloat(request.query.current) : null;
+      let currentRating = request.query.current ? parseFloat(request.query.current) : null;
       const filmName = request.query.name || 'this film';
 
       const user = findUserById(userId);
       if (!user) {
         return sendHtml(reply, buildErrorPage('User not found'), 404);
+      }
+
+      // Free members' Rate button carries no rating: read it on click so "Remove rating"
+      // is still offered. A failed read only hides that option.
+      if (!request.query.current) {
+        try {
+          const client = await createClientForUser(user);
+          currentRating = (await client.getFilmRelationship(filmId)).rating ?? null;
+        } catch (err) {
+          logger.warn({ err, userId, filmId }, 'Could not read the current rating for the rate page');
+        }
       }
 
       const safeFilmName = filmName
