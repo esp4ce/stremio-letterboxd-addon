@@ -3,6 +3,7 @@ import { GENRE_NAMES } from '../letterboxd/letterboxd.client.js';
 import type { UserList } from '../letterboxd/letterboxd.client.js';
 import type { UserPreferences } from '../../db/repositories/user.repository.js';
 import type { PublicConfig } from '../../lib/config-encoding.js';
+import { resolveStreamActions, hasStreamAction, isDiaryUndecided } from './stream-actions.js';
 
 // Stremio Addons verification
 const STREMIO_ADDONS_CONFIG = {
@@ -17,7 +18,7 @@ export interface StremioResourceDescriptor {
 }
 
 // Shown by Stremio; bump it with each release that reaches users.
-const ADDON_VERSION = '2.2.0';
+const ADDON_VERSION = '2.3.0';
 
 export interface StremioManifest {
   id: string;
@@ -661,8 +662,11 @@ export function generateDynamicManifest(
 
   if (preferences?.search !== false) catalogs.push(SEARCH_CATALOG);
 
+  // An undecided Diary is on for Supporters; the stream route checks access, the manifest doesn't.
   const exposeStreams =
-    !preferences || preferences.showRatings !== false || preferences.showActions !== false;
+    preferences?.showRatings !== false ||
+    hasStreamAction(resolveStreamActions(preferences ?? null)) ||
+    isDiaryUndecided(preferences ?? null);
 
   const resources: (string | StremioResourceDescriptor)[] = ['catalog'];
   if (exposeStreams) {

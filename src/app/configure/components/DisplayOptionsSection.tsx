@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { UserPreferences } from "../../../types/preferences";
+import { ActionsRow } from "./ActionsRow";
 import { Toggle } from "./primitives";
 
 type DisplayOptionsProps =
@@ -22,6 +23,9 @@ type DisplayOptionsProps =
       mode: "full";
       preferences: UserPreferences;
       onPreferencesChange: (prefs: UserPreferences) => void;
+      entitled: boolean;
+      /** Called with an explanation when the member cannot turn a Supporter action on */
+      onBlocked: (message: string) => void;
       /** Extra rows rendered at the end of the list, styled like the others */
       children?: ReactNode;
     };
@@ -82,10 +86,9 @@ export function DisplayOptionsSection(props: DisplayOptionsProps) {
     );
   }
 
-  const { preferences, onPreferencesChange, children } = props;
+  const { preferences, onPreferencesChange, entitled, onBlocked, children } = props;
   const items = [
     { key: "showRatings" as const, label: "Show Letterboxd ratings", description: "On posters and in stream info", defaultOn: true },
-    { key: "showActions" as const, label: "Letterboxd actions", description: "Show rate, watched, diary, liked and watchlist buttons in Stremio", defaultOn: true },
     { key: "showReviews" as const, label: "Popular reviews", description: "Show popular Letterboxd reviews on film pages", defaultOn: true },
     { key: "hideUnreleased" as const, label: "Hide unreleased films", description: "Hide films that haven't been released yet", defaultOn: false },
     { key: "hideNoHomeRelease" as const, label: "Hide films without a home release", description: "Hide films not yet available digitally, physically or on TV", defaultOn: false },
@@ -96,9 +99,9 @@ export function DisplayOptionsSection(props: DisplayOptionsProps) {
     <div>
       <h3 className="text-[18px] font-medium text-foreground">Display options</h3>
       <div className="mt-3 space-y-2">
-        {items.map(({ key, label, description, defaultOn }) => {
+        {items.map(({ key, label, description, defaultOn }, index) => {
           const enabled = defaultOn ? preferences[key] !== false : preferences[key] === true;
-          return (
+          const row = (
             <div key={key} className="flex items-center justify-between gap-4 rounded-control bg-raised px-4 py-3.5">
               <div className="min-w-0">
                 <p className="text-[16px] font-medium text-foreground">{label}</p>
@@ -111,6 +114,18 @@ export function DisplayOptionsSection(props: DisplayOptionsProps) {
               />
             </div>
           );
+          // The actions sit right after the ratings, where the single toggle used to be.
+          if (index !== 0) return row;
+          return [
+            row,
+            <ActionsRow
+              key="actions"
+              preferences={preferences}
+              onPreferencesChange={onPreferencesChange}
+              entitled={entitled}
+              onBlocked={onBlocked}
+            />,
+          ];
         })}
         {children}
       </div>

@@ -19,12 +19,18 @@ const COMPARISON: { feature: string; free: string; supporter: string; info?: str
     feature: "Auto-log to Diary",
     free: "“Watched” only, no date",
     supporter: "Logged when you finish, or in one tap, dated",
-    info: "Auto-log works on Stremio Desktop and Web for now. The + Diary button works on every device.",
+    info: "Auto-log works on Stremio Desktop and Web for now. The Diary button works on every device.",
   },
   {
     feature: "Persistent session",
     free: "Log in again, every time",
     supporter: "You’re already in",
+  },
+  {
+    feature: "Your Letterboxd status in Stremio",
+    free: "Action buttons only",
+    supporter: "Your rating, watched, liked and watchlist on every film",
+    info: "Shown in the stream list of each film, next to the action buttons.",
   },
   {
     feature: "Titles in your language",
