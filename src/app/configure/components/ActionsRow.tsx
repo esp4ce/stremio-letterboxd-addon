@@ -33,7 +33,7 @@ export function ActionsRow({ preferences, onPreferencesChange, entitled, onBlock
           <p className="text-[16px] font-medium text-foreground">Letterboxd actions</p>
           <p className="mt-0.5 text-[14px] text-dim">Buttons on each film in Stremio</p>
         </div>
-        {masterOn && expanded && (
+        {masterOn && (
           <button
             type="button"
             onClick={() => setExpanded((open) => !open)}
@@ -54,7 +54,7 @@ export function ActionsRow({ preferences, onPreferencesChange, entitled, onBlock
         />
       </div>
 
-      {masterOn && (
+      {masterOn && expanded && (
         <ul className="mt-3 border-t border-line-strong pt-1">
           {STREAM_ACTIONS.map(({ key, label, description }) => {
             const control = actionChoiceControl(preferences, key, { entitled });
