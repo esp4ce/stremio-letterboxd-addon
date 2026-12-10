@@ -708,7 +708,15 @@ export async function stremioRoutes(app: FastifyInstance) {
 
       try {
         const client = await createClientForUser(user);
-        const setValue = requested ?? !currentRelationshipValue(await client.getFilmRelationship(filmId), action);
+        if (requested === undefined) {
+          // Read now, then redirect to the same action with the target value: the page the
+          // member lands on carries set=, so a reload or a second open repeats the same write
+          // instead of undoing it.
+          const target = !currentRelationshipValue(await client.getFilmRelationship(filmId), action);
+          const query = `set=${target}${imdbId ? `&imdb=${imdbId}` : ''}&tok=${encodeURIComponent(tok)}`;
+          return reply.redirect(`/action/${userId}/${action}/${filmId}?${query}`, 303);
+        }
+        const setValue = requested;
 
         const actionEventMap: Record<string, 'action_watched' | 'action_liked' | 'action_watchlist'> = {
           watched: 'action_watched',
