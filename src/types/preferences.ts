@@ -1,3 +1,6 @@
+/** An Action Stream a member can turn on or off one by one (see CONTEXT.md, Action Choice). */
+export type StreamAction = 'rate' | 'watched' | 'diary' | 'liked' | 'watchlist';
+
 export interface UserPreferences {
   catalogs: {
     watchlist: boolean;
@@ -18,6 +21,8 @@ export interface UserPreferences {
   externalWatchlists?: Array<{ username: string; displayName: string }>;
   contributors?: Array<{ t: 'd' | 'a' | 's'; id: string; name: string }>;
   showActions?: boolean;
+  /** Per-action choices under the showActions master switch; missing keys use the defaults. */
+  actions?: Partial<Record<StreamAction, boolean>>;
   showRatings?: boolean;
   showReviews?: boolean;
   catalogNames?: Record<string, string>;

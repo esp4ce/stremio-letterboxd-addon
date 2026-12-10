@@ -860,6 +860,8 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
                   mode="full"
                   preferences={fullProps.preferences}
                   onPreferencesChange={fullProps.onPreferencesChange}
+                  entitled={fullProps.entitled}
+                  onBlocked={props.onUpsell}
                 >
                   <NativeSyncRow
                     preferences={fullProps.preferences}
