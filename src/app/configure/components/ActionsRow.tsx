@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { UserPreferences } from "../../../types/preferences";
 import { actionChoiceControl, DIARY_BLOCKED_MESSAGE, STREAM_ACTIONS, withActionChoice } from "../../../lib/stream-actions";
 import { InfoHint } from "./InfoHint";
@@ -18,10 +19,12 @@ const DIARY_DETAILS =
 
 /**
  * "Letterboxd actions" is the master switch; under it, one switch per Action Stream.
- * Off hides the details: nothing below it reaches Stremio anyway.
+ * The details fold away behind a chevron, closed by default, like the catalog cards;
+ * off hides them entirely: nothing below it reaches Stremio anyway.
  */
 export function ActionsRow({ preferences, onPreferencesChange, entitled, onBlocked }: ActionsRowProps) {
   const masterOn = preferences.showActions !== false;
+  const [expanded, setExpanded] = useState(false);
 
   return (
     <div className="rounded-control bg-raised px-4 py-3.5">
@@ -30,6 +33,20 @@ export function ActionsRow({ preferences, onPreferencesChange, entitled, onBlock
           <p className="text-[16px] font-medium text-foreground">Letterboxd actions</p>
           <p className="mt-0.5 text-[14px] text-dim">Buttons on each film in Stremio</p>
         </div>
+        {masterOn && expanded && (
+          <button
+            type="button"
+            onClick={() => setExpanded((open) => !open)}
+            className={`-m-1 ml-auto flex-shrink-0 rounded-control p-2 text-dim transition-colors hover:text-foreground ${expanded ? "bg-line-strong text-foreground" : ""}`}
+            title="Choose actions"
+            aria-label="Choose actions"
+            aria-expanded={expanded}
+          >
+            <svg className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+        )}
         <Toggle
           enabled={masterOn}
           label="Letterboxd actions"
