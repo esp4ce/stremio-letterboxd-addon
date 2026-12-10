@@ -32,6 +32,7 @@ import {
   contributorNameCache,
   contributorCacheKey,
   invalidateUserCatalogs,
+  userRatingCache,
 } from '../../lib/cache.js';
 import { optionalUpstream } from '../../lib/retry.js';
 import { knownLetterboxdId } from '../../lib/film-id-map.js';
@@ -733,6 +734,7 @@ export async function stremioRoutes(app: FastifyInstance) {
 
         const result = await client.updateFilmRelationship(filmId, update);
         invalidateUserCatalogs(userId);
+        userRatingCache.delete(`rating:${userId}:${filmId}`);
 
         const actionLabels: Record<string, { active: string; inactive: string }> = {
           watched: { active: 'Marked as watched', inactive: 'Removed from watched' },
@@ -875,6 +877,7 @@ export async function stremioRoutes(app: FastifyInstance) {
         const update: FilmRelationshipUpdate = { rating: isRemove ? null : rating };
         await client.updateFilmRelationship(filmId, update);
         invalidateUserCatalogs(userId);
+        userRatingCache.delete(`rating:${userId}:${filmId}`);
 
         const message = isRemove ? 'Rating removed' : `Rated &#9733; ${rating!.toFixed(1)}`;
         const stremioDeepLink = imdbId ? `stremio:///detail/movie/${imdbId}` : null;
