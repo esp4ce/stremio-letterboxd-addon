@@ -499,95 +499,78 @@ export async function buildLetterboxdStreams(
 
   const streams: LetterboxdStream[] = [];
 
+  // Labels are plain text: the name is the action in one word, the same for everyone;
+  // only the description carries the member's Stream State (Supporters).
+  const push = (name: string, description: string, externalUrl: string) =>
+    streams.push({ name, description, externalUrl, behaviorHints: { notWebReady: true, bingeGroup } });
+
   // ── Stream 1: Rating & Status Info ──
   if (showRatings) {
     const infoLines: string[] = [];
 
     if (community && community.communityRating !== null) {
-      const stars = formatStars(community.communityRating, true);
-      const countStr = community.communityRatings > 0 ? ` (${formatNumber(community.communityRatings)} ratings)` : '';
-      infoLines.push(`${stars}  ${community.communityRating.toFixed(1)}/5${countStr}`);
+      const countStr = community.communityRatings > 0 ? ` · ${formatNumber(community.communityRatings)} ratings` : '';
+      infoLines.push(`${community.communityRating.toFixed(1)} / 5${countStr}`);
     }
 
     if (state) {
       const statuses: string[] = [];
-      if (state.watched) statuses.push('✓ Watched');
-      if (state.liked) statuses.push('♥ Liked');
-      if (state.inWatchlist) statuses.push('In Watchlist');
-      if (statuses.length > 0) infoLines.push(statuses.join('  ·  '));
-
-      if (state.userRating !== null) {
-        infoLines.push(`Your rating: ${formatStars(state.userRating, false)} ${state.userRating.toFixed(1)}`);
-      }
+      if (state.watched) statuses.push('Watched');
+      if (state.liked) statuses.push('Liked');
+      if (state.inWatchlist) statuses.push('In watchlist');
+      if (state.userRating !== null) statuses.push(`Your rating ${state.userRating.toFixed(1)}`);
+      if (statuses.length > 0) infoLines.push(statuses.join(' · '));
     }
 
-    streams.push({
-      name: 'Letterboxd',
-      description: infoLines.length > 0 ? infoLines.join('\n') : 'View on Letterboxd',
-      externalUrl: letterboxdUrl,
-      behaviorHints: { notWebReady: true, bingeGroup },
-    });
+    push('Letterboxd', infoLines.length > 0 ? infoLines.join('\n') : 'View on Letterboxd', letterboxdUrl);
   }
 
   const encodedFilmName = encodeURIComponent(film.name);
 
   // ── Stream 2: Rate action ──
   if (actions.rate) {
-    if (state && state.userRating !== null) {
-      streams.push({
-        name: `★ ${state.userRating.toFixed(1)}`,
-        description: 'Change your Letterboxd rating',
-        externalUrl: actionUrl('rate', `imdb=${imdbId}&current=${state.userRating}&name=${encodedFilmName}`),
-        behaviorHints: { notWebReady: true, bingeGroup },
-      });
-    } else {
-      streams.push({
-        name: '★ Rate',
-        description: 'Rate this film on Letterboxd',
-        externalUrl: actionUrl('rate', `imdb=${imdbId}&name=${encodedFilmName}`),
-        behaviorHints: { notWebReady: true, bingeGroup },
-      });
-    }
+    const rated = state?.userRating ?? null;
+    push(
+      'Rate',
+      rated !== null ? `Your rating: ${rated.toFixed(1)} · Change it` : 'Rate this film on Letterboxd',
+      actionUrl('rate', `imdb=${imdbId}${rated !== null ? `&current=${rated}` : ''}&name=${encodedFilmName}`),
+    );
   }
 
   // ── Stream 3: Watched toggle ──
   if (actions.watched) {
-    streams.push({
-      name: state?.watched ? '✓ Watched' : '○ Watch',
-      description: !state ? 'Click to mark or unmark as watched' : state.watched ? 'Click to remove from watched' : 'Click to mark as watched',
-      externalUrl: actionUrl('watched', `${setParam(state?.watched)}imdb=${imdbId}`),
-      behaviorHints: { notWebReady: true, bingeGroup },
-    });
+    push(
+      'Watched',
+      !state ? 'Mark or unmark as watched' : state.watched ? 'Watched · Click to unmark' : 'Not watched · Click to mark',
+      actionUrl('watched', `${setParam(state?.watched)}imdb=${imdbId}`),
+    );
   }
 
   // ── Stream 4: Diary Entry (opt-in; Supporter access is checked on click) ──
   if (actions.diary) {
-    streams.push({
-      name: '+ Diary',
-      description: 'Add to your Letterboxd diary, dated today',
-      externalUrl: actionUrl('diary', `imdb=${imdbId}&name=${encodedFilmName}`),
-      behaviorHints: { notWebReady: true, bingeGroup },
-    });
+    push('Diary', 'Log to your diary, dated today', actionUrl('diary', `imdb=${imdbId}&name=${encodedFilmName}`));
   }
 
   // ── Stream 5: Liked toggle ──
   if (actions.liked) {
-    streams.push({
-      name: state?.liked ? '♥ Liked' : '♡ Like',
-      description: !state ? 'Click to like or unlike on Letterboxd' : state.liked ? 'Click to unlike' : 'Click to like on Letterboxd',
-      externalUrl: actionUrl('liked', `${setParam(state?.liked)}imdb=${imdbId}`),
-      behaviorHints: { notWebReady: true, bingeGroup },
-    });
+    push(
+      'Like',
+      !state ? 'Like or unlike on Letterboxd' : state.liked ? 'Liked · Click to unlike' : 'Not liked · Click to like',
+      actionUrl('liked', `${setParam(state?.liked)}imdb=${imdbId}`),
+    );
   }
 
   // ── Stream 6: Watchlist toggle ──
   if (actions.watchlist) {
-    streams.push({
-      name: state?.inWatchlist ? 'In Watchlist' : '+ Watchlist',
-      description: !state ? 'Click to add to or remove from your watchlist' : state.inWatchlist ? 'Click to remove from watchlist' : 'Click to add to watchlist',
-      externalUrl: actionUrl('watchlist', `${setParam(state?.inWatchlist)}imdb=${imdbId}`),
-      behaviorHints: { notWebReady: true, bingeGroup },
-    });
+    push(
+      'Watchlist',
+      !state
+        ? 'Add to or remove from your watchlist'
+        : state.inWatchlist
+          ? 'In your watchlist · Click to remove'
+          : 'Not in watchlist · Click to add',
+      actionUrl('watchlist', `${setParam(state?.inWatchlist)}imdb=${imdbId}`),
+    );
   }
 
   logger.info({ imdbId, streamCount: streams.length }, 'Built Letterboxd streams');

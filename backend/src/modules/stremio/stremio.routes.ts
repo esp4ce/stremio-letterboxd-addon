@@ -746,7 +746,7 @@ export async function stremioRoutes(app: FastifyInstance) {
         const showUpsell = action === 'watched' && setValue && !(await getEntitlement(userId).catch(() => false));
         const upsell = showUpsell
           ? {
-              text: 'Supporters add films to their Letterboxd diary, dated: automatically when they finish, or in one tap with + Diary.',
+              text: 'Supporters add films to their Letterboxd diary, dated: automatically when they finish, or in one tap with the Diary button.',
               href: new URL('/pricing', polarConfig.frontendUrl).toString(),
             }
           : undefined;
