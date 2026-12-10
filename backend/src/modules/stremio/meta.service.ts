@@ -8,6 +8,7 @@ import { serverConfig } from '../../config/index.js';
 import { signAction } from '../../lib/action-sign.js';
 import { assertAllowedUrl, CINEMETA_ALLOWED_HOSTS } from '../../lib/url-allowlist.js';
 import { createCircuitBreaker } from '../../lib/circuit-breaker.js';
+import type { StreamActions } from './stream-actions.js';
 
 const logger = createChildLogger('meta-service');
 
@@ -467,9 +468,9 @@ export async function buildLetterboxdStreams(
   client: AuthenticatedClient,
   imdbId: string,
   userId: string,
-  showActions: boolean = true,
-  showRatings: boolean = true
+  options: { actions: StreamActions; showRatings: boolean },
 ): Promise<LetterboxdStream[]> {
+  const { actions, showRatings } = options;
   logger.info({ imdbId, userId }, 'Building Letterboxd streams...');
 
   const result = await findFilmByImdb(client, imdbId);
@@ -514,9 +515,10 @@ export async function buildLetterboxdStreams(
     });
   }
 
-  if (showActions) {
-    // ── Stream 2: Rate action ──
-    const encodedFilmName = encodeURIComponent(film.name);
+  const encodedFilmName = encodeURIComponent(film.name);
+
+  // ── Stream 2: Rate action ──
+  if (actions.rate) {
     if (rating.userRating !== null) {
       streams.push({
         name: `★ ${rating.userRating.toFixed(1)}`,
@@ -532,32 +534,40 @@ export async function buildLetterboxdStreams(
         behaviorHints: { notWebReady: true, bingeGroup },
       });
     }
+  }
 
-    // ── Stream 3: Watched toggle ──
+  // ── Stream 3: Watched toggle ──
+  if (actions.watched) {
     streams.push({
       name: rating.watched ? '✓ Watched' : '○ Watch',
       description: rating.watched ? 'Click to remove from watched' : 'Click to mark as watched',
       externalUrl: `${baseUrl}/action/${userId}/watched/${letterboxdFilmId}?set=${!rating.watched}&imdb=${imdbId}&tok=${signAction(userId, letterboxdFilmId, 'watched')}`,
       behaviorHints: { notWebReady: true, bingeGroup },
     });
+  }
 
-    // ── Stream 4: Diary Entry (Supporters; access is checked on click) ──
+  // ── Stream 4: Diary Entry (opt-in; Supporter access is checked on click) ──
+  if (actions.diary) {
     streams.push({
       name: '+ Diary',
       description: 'Add to your Letterboxd diary, dated today',
       externalUrl: `${baseUrl}/action/${userId}/diary/${letterboxdFilmId}?imdb=${imdbId}&name=${encodedFilmName}&tok=${signAction(userId, letterboxdFilmId, 'diary')}`,
       behaviorHints: { notWebReady: true, bingeGroup },
     });
+  }
 
-    // ── Stream 5: Liked toggle ──
+  // ── Stream 5: Liked toggle ──
+  if (actions.liked) {
     streams.push({
       name: rating.liked ? '♥ Liked' : '♡ Like',
       description: rating.liked ? 'Click to unlike' : 'Click to like on Letterboxd',
       externalUrl: `${baseUrl}/action/${userId}/liked/${letterboxdFilmId}?set=${!rating.liked}&imdb=${imdbId}&tok=${signAction(userId, letterboxdFilmId, 'liked')}`,
       behaviorHints: { notWebReady: true, bingeGroup },
     });
+  }
 
-    // ── Stream 6: Watchlist toggle ──
+  // ── Stream 6: Watchlist toggle ──
+  if (actions.watchlist) {
     streams.push({
       name: rating.inWatchlist ? 'In Watchlist' : '+ Watchlist',
       description: rating.inWatchlist ? 'Click to remove from watchlist' : 'Click to add to watchlist',

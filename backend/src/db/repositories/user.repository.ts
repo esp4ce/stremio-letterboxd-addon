@@ -13,6 +13,8 @@ export interface UserPreferences {
   externalWatchlists?: Array<{ username: string; displayName: string }>;
   contributors?: Array<{ t: 'd' | 'a' | 's'; id: string; name: string }>;
   showActions?: boolean;
+  /** Per-action choices under the `showActions` master switch; missing keys use the defaults. */
+  actions?: Partial<Record<'rate' | 'watched' | 'diary' | 'liked' | 'watchlist', boolean>>;
   showRatings?: boolean;
   showReviews?: boolean;
   catalogNames?: Record<string, string>;

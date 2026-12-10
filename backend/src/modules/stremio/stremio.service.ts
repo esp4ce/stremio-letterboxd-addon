@@ -3,6 +3,7 @@ import { GENRE_NAMES } from '../letterboxd/letterboxd.client.js';
 import type { UserList } from '../letterboxd/letterboxd.client.js';
 import type { UserPreferences } from '../../db/repositories/user.repository.js';
 import type { PublicConfig } from '../../lib/config-encoding.js';
+import { resolveStreamActions, hasStreamAction } from './stream-actions.js';
 
 // Stremio Addons verification
 const STREMIO_ADDONS_CONFIG = {
@@ -662,7 +663,7 @@ export function generateDynamicManifest(
   if (preferences?.search !== false) catalogs.push(SEARCH_CATALOG);
 
   const exposeStreams =
-    !preferences || preferences.showRatings !== false || preferences.showActions !== false;
+    preferences?.showRatings !== false || hasStreamAction(resolveStreamActions(preferences ?? null));
 
   const resources: (string | StremioResourceDescriptor)[] = ['catalog'];
   if (exposeStreams) {

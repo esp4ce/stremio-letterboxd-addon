@@ -44,6 +44,15 @@ export const userPreferencesSchema = z.object({
     })
   ).optional(),
   showActions: z.boolean().default(true),
+  actions: z
+    .object({
+      rate: z.boolean().optional(),
+      watched: z.boolean().optional(),
+      diary: z.boolean().optional(),
+      liked: z.boolean().optional(),
+      watchlist: z.boolean().optional(),
+    })
+    .optional(),
   showRatings: z.boolean().default(true),
   showReviews: z.boolean().optional(),
   hideUnreleased: z.boolean().optional(),

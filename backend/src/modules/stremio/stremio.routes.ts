@@ -41,6 +41,7 @@ import { decodeConfig, type PublicConfig } from '../../lib/config-encoding.js';
 import { catalogRouteConfig } from '../../middleware/rate-limit.js';
 import { serverConfig, polarConfig } from '../../config/index.js';
 import { getEntitlement } from '../billing/billing.service.js';
+import { resolveStreamActions, hasStreamAction } from './stream-actions.js';
 import { verifyAction } from '../../lib/action-sign.js';
 
 // ─── Sub-modules ──────────────────────────────────────────────────────────────
@@ -562,14 +563,14 @@ export async function stremioRoutes(app: FastifyInstance) {
       try {
         trackEvent('stream', userId, { imdbId });
         const preferences = getUserPreferences(user);
-        const showActions = preferences?.showActions !== false;
+        const actions = resolveStreamActions(preferences);
         const showRatings = preferences?.showRatings !== false;
         // Nothing to show: skip the member token, the scarcest upstream budget.
-        if (!showActions && !showRatings) {
+        if (!hasStreamAction(actions) && !showRatings) {
           return { streams: [] };
         }
         const client = await createClientForUser(user);
-        const streams = await buildLetterboxdStreams(client, imdbId, user.id, showActions, showRatings);
+        const streams = await buildLetterboxdStreams(client, imdbId, user.id, { actions, showRatings });
         logger.info({ imdbId, streamCount: streams.length }, 'Letterboxd streams returned');
         return { streams };
       } catch (error) {
