@@ -43,7 +43,7 @@ import { decodeConfig, type PublicConfig } from '../../lib/config-encoding.js';
 import { catalogRouteConfig } from '../../middleware/rate-limit.js';
 import { serverConfig, polarConfig } from '../../config/index.js';
 import { getEntitlement } from '../billing/billing.service.js';
-import { resolveStreamActions, hasStreamAction } from './stream-actions.js';
+import { resolveStreamActions, hasStreamAction, isDiaryUndecided } from './stream-actions.js';
 import { verifyAction } from '../../lib/action-sign.js';
 
 // ─── Sub-modules ──────────────────────────────────────────────────────────────
@@ -565,16 +565,19 @@ export async function stremioRoutes(app: FastifyInstance) {
       try {
         trackEvent('stream', userId, { imdbId });
         const preferences = getUserPreferences(user);
-        const actions = resolveStreamActions(preferences);
         const showRatings = preferences?.showRatings !== false;
+        const freeActions = resolveStreamActions(preferences);
+        // Stream State is a Supporter perk, and an undecided Diary is on for Supporters only.
+        const needsState =
+          showRatings || freeActions.rate || freeActions.watched || freeActions.liked || freeActions.watchlist;
+        const entitled = (needsState || isDiaryUndecided(preferences)) && (await getEntitlement(user.id));
+        const actions = entitled ? resolveStreamActions(preferences, { entitled }) : freeActions;
         // Nothing to show: skip the member token, the scarcest upstream budget.
         if (!hasStreamAction(actions) && !showRatings) {
           return { streams: [] };
         }
-        // Stream State is a Supporter perk. Free members are served with the app token:
-        // no member token, the scarcest upstream budget. Diary alone needs no state at all.
-        const needsState = showRatings || actions.rate || actions.watched || actions.liked || actions.watchlist;
-        const withState = needsState && (await getEntitlement(user.id));
+        // Free members are served with the app token: no member token. Diary alone needs no state.
+        const withState = needsState && entitled;
         const client = withState ? await createClientForUser(user) : appClient();
         const streams = await buildLetterboxdStreams(client, imdbId, user.id, { actions, showRatings, withState });
         logger.info({ imdbId, streamCount: streams.length }, 'Letterboxd streams returned');
