@@ -463,15 +463,20 @@ export interface LetterboxdStream {
 /**
  * Build Letterboxd info streams for cross-platform display.
  * Streams support \n in descriptions (white-space: pre) and work on all platforms.
+ *
+ * With `withState` (Supporters), the member's own rating, watched, liked and watchlist
+ * are read with their token and shown. Without it, `client` may be the app token: only
+ * the community rating is read, and each button toggles on click (no `set=`), reading
+ * the member's state at that moment.
  */
 export async function buildLetterboxdStreams(
-  client: AuthenticatedClient,
+  client: AuthenticatedClient | PublicFilmClient,
   imdbId: string,
   userId: string,
-  options: { actions: StreamActions; showRatings: boolean },
+  options: { actions: StreamActions; showRatings: boolean; withState: boolean },
 ): Promise<LetterboxdStream[]> {
-  const { actions, showRatings } = options;
-  logger.info({ imdbId, userId }, 'Building Letterboxd streams...');
+  const { actions, showRatings, withState } = options;
+  logger.info({ imdbId, userId, withState }, 'Building Letterboxd streams...');
 
   const result = await findFilmByImdb(client, imdbId);
   if (!result) {
@@ -479,11 +484,18 @@ export async function buildLetterboxdStreams(
   }
 
   const { letterboxdFilmId, film } = result;
-  const rating = await getFilmRatingData(client, letterboxdFilmId, { userId });
+  const state = withState
+    ? await getFilmRatingData(client as AuthenticatedClient, letterboxdFilmId, { userId })
+    : null;
+  const community = state ?? (showRatings ? await getCommunityRating(client, letterboxdFilmId) : null);
   const baseUrl = serverConfig.publicUrl;
   const letterboxdLink = film.links?.find(l => l.type === 'letterboxd');
   const letterboxdUrl = letterboxdLink?.url ?? `https://letterboxd.com/film/${film.id}/`;
   const bingeGroup = `letterboxd-${imdbId}`;
+  const actionUrl = (action: string, query: string) =>
+    `${baseUrl}/action/${userId}/${action}/${letterboxdFilmId}?${query}&tok=${signAction(userId, letterboxdFilmId, action)}`;
+  // Free members: no state in the URL, the action route reads it on click and inverts it.
+  const setParam = (current: boolean | undefined) => (current === undefined ? '' : `set=${!current}&`);
 
   const streams: LetterboxdStream[] = [];
 
@@ -491,20 +503,22 @@ export async function buildLetterboxdStreams(
   if (showRatings) {
     const infoLines: string[] = [];
 
-    if (rating.communityRating !== null) {
-      const stars = formatStars(rating.communityRating, true);
-      const countStr = rating.communityRatings > 0 ? ` (${formatNumber(rating.communityRatings)} ratings)` : '';
-      infoLines.push(`${stars}  ${rating.communityRating.toFixed(1)}/5${countStr}`);
+    if (community && community.communityRating !== null) {
+      const stars = formatStars(community.communityRating, true);
+      const countStr = community.communityRatings > 0 ? ` (${formatNumber(community.communityRatings)} ratings)` : '';
+      infoLines.push(`${stars}  ${community.communityRating.toFixed(1)}/5${countStr}`);
     }
 
-    const statuses: string[] = [];
-    if (rating.watched) statuses.push('✓ Watched');
-    if (rating.liked) statuses.push('♥ Liked');
-    if (rating.inWatchlist) statuses.push('In Watchlist');
-    if (statuses.length > 0) infoLines.push(statuses.join('  ·  '));
+    if (state) {
+      const statuses: string[] = [];
+      if (state.watched) statuses.push('✓ Watched');
+      if (state.liked) statuses.push('♥ Liked');
+      if (state.inWatchlist) statuses.push('In Watchlist');
+      if (statuses.length > 0) infoLines.push(statuses.join('  ·  '));
 
-    if (rating.userRating !== null) {
-      infoLines.push(`Your rating: ${formatStars(rating.userRating, false)} ${rating.userRating.toFixed(1)}`);
+      if (state.userRating !== null) {
+        infoLines.push(`Your rating: ${formatStars(state.userRating, false)} ${state.userRating.toFixed(1)}`);
+      }
     }
 
     streams.push({
@@ -519,18 +533,18 @@ export async function buildLetterboxdStreams(
 
   // ── Stream 2: Rate action ──
   if (actions.rate) {
-    if (rating.userRating !== null) {
+    if (state && state.userRating !== null) {
       streams.push({
-        name: `★ ${rating.userRating.toFixed(1)}`,
+        name: `★ ${state.userRating.toFixed(1)}`,
         description: 'Change your Letterboxd rating',
-        externalUrl: `${baseUrl}/action/${userId}/rate/${letterboxdFilmId}?imdb=${imdbId}&current=${rating.userRating}&name=${encodedFilmName}&tok=${signAction(userId, letterboxdFilmId, 'rate')}`,
+        externalUrl: actionUrl('rate', `imdb=${imdbId}&current=${state.userRating}&name=${encodedFilmName}`),
         behaviorHints: { notWebReady: true, bingeGroup },
       });
     } else {
       streams.push({
         name: '★ Rate',
         description: 'Rate this film on Letterboxd',
-        externalUrl: `${baseUrl}/action/${userId}/rate/${letterboxdFilmId}?imdb=${imdbId}&name=${encodedFilmName}&tok=${signAction(userId, letterboxdFilmId, 'rate')}`,
+        externalUrl: actionUrl('rate', `imdb=${imdbId}&name=${encodedFilmName}`),
         behaviorHints: { notWebReady: true, bingeGroup },
       });
     }
@@ -539,9 +553,9 @@ export async function buildLetterboxdStreams(
   // ── Stream 3: Watched toggle ──
   if (actions.watched) {
     streams.push({
-      name: rating.watched ? '✓ Watched' : '○ Watch',
-      description: rating.watched ? 'Click to remove from watched' : 'Click to mark as watched',
-      externalUrl: `${baseUrl}/action/${userId}/watched/${letterboxdFilmId}?set=${!rating.watched}&imdb=${imdbId}&tok=${signAction(userId, letterboxdFilmId, 'watched')}`,
+      name: state?.watched ? '✓ Watched' : '○ Watch',
+      description: !state ? 'Click to mark or unmark as watched' : state.watched ? 'Click to remove from watched' : 'Click to mark as watched',
+      externalUrl: actionUrl('watched', `${setParam(state?.watched)}imdb=${imdbId}`),
       behaviorHints: { notWebReady: true, bingeGroup },
     });
   }
@@ -551,7 +565,7 @@ export async function buildLetterboxdStreams(
     streams.push({
       name: '+ Diary',
       description: 'Add to your Letterboxd diary, dated today',
-      externalUrl: `${baseUrl}/action/${userId}/diary/${letterboxdFilmId}?imdb=${imdbId}&name=${encodedFilmName}&tok=${signAction(userId, letterboxdFilmId, 'diary')}`,
+      externalUrl: actionUrl('diary', `imdb=${imdbId}&name=${encodedFilmName}`),
       behaviorHints: { notWebReady: true, bingeGroup },
     });
   }
@@ -559,9 +573,9 @@ export async function buildLetterboxdStreams(
   // ── Stream 5: Liked toggle ──
   if (actions.liked) {
     streams.push({
-      name: rating.liked ? '♥ Liked' : '♡ Like',
-      description: rating.liked ? 'Click to unlike' : 'Click to like on Letterboxd',
-      externalUrl: `${baseUrl}/action/${userId}/liked/${letterboxdFilmId}?set=${!rating.liked}&imdb=${imdbId}&tok=${signAction(userId, letterboxdFilmId, 'liked')}`,
+      name: state?.liked ? '♥ Liked' : '♡ Like',
+      description: !state ? 'Click to like or unlike on Letterboxd' : state.liked ? 'Click to unlike' : 'Click to like on Letterboxd',
+      externalUrl: actionUrl('liked', `${setParam(state?.liked)}imdb=${imdbId}`),
       behaviorHints: { notWebReady: true, bingeGroup },
     });
   }
@@ -569,9 +583,9 @@ export async function buildLetterboxdStreams(
   // ── Stream 6: Watchlist toggle ──
   if (actions.watchlist) {
     streams.push({
-      name: rating.inWatchlist ? 'In Watchlist' : '+ Watchlist',
-      description: rating.inWatchlist ? 'Click to remove from watchlist' : 'Click to add to watchlist',
-      externalUrl: `${baseUrl}/action/${userId}/watchlist/${letterboxdFilmId}?set=${!rating.inWatchlist}&imdb=${imdbId}&tok=${signAction(userId, letterboxdFilmId, 'watchlist')}`,
+      name: state?.inWatchlist ? 'In Watchlist' : '+ Watchlist',
+      description: !state ? 'Click to add to or remove from your watchlist' : state.inWatchlist ? 'Click to remove from watchlist' : 'Click to add to watchlist',
+      externalUrl: actionUrl('watchlist', `${setParam(state?.inWatchlist)}imdb=${imdbId}`),
       behaviorHints: { notWebReady: true, bingeGroup },
     });
   }

@@ -8,6 +8,7 @@ import {
 } from '../../db/repositories/user.repository.js';
 import {
   FilmRelationshipUpdate,
+  type FilmRelationship,
   getList as rawGetList,
   getMember as rawGetMember,
   type UserList,
@@ -569,8 +570,12 @@ export async function stremioRoutes(app: FastifyInstance) {
         if (!hasStreamAction(actions) && !showRatings) {
           return { streams: [] };
         }
-        const client = await createClientForUser(user);
-        const streams = await buildLetterboxdStreams(client, imdbId, user.id, { actions, showRatings });
+        // Stream State is a Supporter perk. Free members are served with the app token:
+        // no member token, the scarcest upstream budget. Diary alone needs no state at all.
+        const needsState = showRatings || actions.rate || actions.watched || actions.liked || actions.watchlist;
+        const withState = needsState && (await getEntitlement(user.id));
+        const client = withState ? await createClientForUser(user) : appClient();
+        const streams = await buildLetterboxdStreams(client, imdbId, user.id, { actions, showRatings, withState });
         logger.info({ imdbId, streamCount: streams.length }, 'Letterboxd streams returned');
         return { streams };
       } catch (error) {
@@ -689,7 +694,8 @@ export async function stremioRoutes(app: FastifyInstance) {
         return sendHtml(reply, buildErrorPage('Forbidden'), 403);
       }
 
-      const setValue = request.query.set === 'true';
+      // Free members' buttons carry no state: the click reads it and inverts it.
+      const requested = request.query.set === undefined ? undefined : request.query.set === 'true';
       const rawImdbId = request.query.imdb;
       const imdbId = rawImdbId && IMDB_REGEX.test(rawImdbId) ? rawImdbId : undefined;
 
@@ -698,9 +704,12 @@ export async function stremioRoutes(app: FastifyInstance) {
         return sendHtml(reply, buildErrorPage('User not found', 'Please re-install the addon.'), 404);
       }
 
-      logger.info({ userId, action, filmId, setValue, imdbId }, 'Action request');
+      logger.info({ userId, action, filmId, setValue: requested, imdbId }, 'Action request');
 
       try {
+        const client = await createClientForUser(user);
+        const setValue = requested ?? !currentRelationshipValue(await client.getFilmRelationship(filmId), action);
+
         const actionEventMap: Record<string, 'action_watched' | 'action_liked' | 'action_watchlist'> = {
           watched: 'action_watched',
           liked: 'action_liked',
@@ -708,8 +717,6 @@ export async function stremioRoutes(app: FastifyInstance) {
         };
         const eventType = actionEventMap[action];
         if (eventType) trackEvent(eventType, userId, { filmId, setValue, ...(imdbId && { imdbId }) });
-
-        const client = await createClientForUser(user);
 
         const update: FilmRelationshipUpdate = {};
         if (action === 'watched') update.watched = setValue;
@@ -860,4 +867,10 @@ export async function stremioRoutes(app: FastifyInstance) {
       }
     },
   );
+}
+
+function currentRelationshipValue(relationship: FilmRelationship, action: string): boolean {
+  if (action === 'watched') return relationship.watched;
+  if (action === 'liked') return relationship.liked;
+  return relationship.inWatchlist;
 }

@@ -77,6 +77,9 @@ export function getPortalUrl(userId: string): Promise<string | null> {
 // ─── Entitlement ───────────────────────────────────────────────────────────
 
 const ENTITLEMENT_TTL_MS = 10 * 60 * 1000;
+// Every stream request asks, and most members are not Supporters: a "no" is kept longer.
+// After a purchase, /configure and sign-in read fresh, so the wait is 0 in practice.
+const NOT_ENTITLED_TTL_MS = 15 * 60 * 1000;
 const MIN_POLAR_CALL_INTERVAL_MS = 5 * 1000;
 
 interface EntitlementEntry {
@@ -118,7 +121,7 @@ export async function getEntitlementStatus(
   const entry = entitlementCache.get(userId);
   if (entry) {
     const recentlyAttempted = now - entry.attemptedAt < MIN_POLAR_CALL_INTERVAL_MS;
-    const upToDate = now - entry.fetchedAt < ENTITLEMENT_TTL_MS;
+    const upToDate = now - entry.fetchedAt < (entry.entitled ? ENTITLEMENT_TTL_MS : NOT_ENTITLED_TTL_MS);
     if (recentlyAttempted || (upToDate && !options.fresh)) {
       return { entitled: entry.entitled, trustworthy: entry.trustworthy };
     }
