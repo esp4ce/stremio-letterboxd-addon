@@ -29,14 +29,17 @@ export function withActionChoice(prefs: UserPreferences, action: StreamAction, e
 
 export type ActionChoiceControl = { kind: "toggle"; enabled: boolean; next: boolean } | { kind: "blocked" };
 
-/** Diary only writes for Supporters: anyone else sees it locked and off. */
+/**
+ * Diary only writes for Supporters: anyone else sees it locked and off. A former
+ * Supporter who left it on still gets the button in Stremio, so they can turn it off.
+ */
 export function actionChoiceControl(
   prefs: UserPreferences,
   action: StreamAction,
   access: { entitled: boolean },
 ): ActionChoiceControl {
-  if (action === "diary" && !access.entitled) return { kind: "blocked" };
   const enabled = resolveStreamActions(prefs)[action];
+  if (action === "diary" && !access.entitled && !enabled) return { kind: "blocked" };
   return { kind: "toggle", enabled, next: !enabled };
 }
 
