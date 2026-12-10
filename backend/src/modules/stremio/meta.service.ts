@@ -484,10 +484,21 @@ export async function buildLetterboxdStreams(
   }
 
   const { letterboxdFilmId, film } = result;
+  // Rating data is optional: if it fails, the buttons still work (they toggle on click).
   const state = withState
-    ? await getFilmRatingData(client as AuthenticatedClient, letterboxdFilmId, { userId })
+    ? await getFilmRatingData(client as AuthenticatedClient, letterboxdFilmId, { userId }).catch((err) => {
+        logger.warn({ err, imdbId }, 'Stream State unavailable, serving buttons without it');
+        return null;
+      })
     : null;
-  const community = state ?? (showRatings ? await getCommunityRating(client, letterboxdFilmId) : null);
+  const community =
+    state ??
+    (showRatings
+      ? await getCommunityRating(client, letterboxdFilmId).catch((err) => {
+          logger.warn({ err, imdbId }, 'Community rating unavailable for the stream');
+          return null;
+        })
+      : null);
   const baseUrl = serverConfig.publicUrl;
   const letterboxdLink = film.links?.find(l => l.type === 'letterboxd');
   const letterboxdUrl = letterboxdLink?.url ?? `https://letterboxd.com/film/${film.id}/`;
