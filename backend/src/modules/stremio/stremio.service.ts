@@ -18,7 +18,7 @@ export interface StremioResourceDescriptor {
 }
 
 // Shown by Stremio; bump it with each release that reaches users.
-const ADDON_VERSION = '2.3.0';
+const ADDON_VERSION = '2.4.0';
 
 export interface StremioManifest {
   id: string;
