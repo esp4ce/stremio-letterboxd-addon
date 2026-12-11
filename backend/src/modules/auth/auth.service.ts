@@ -1,3 +1,4 @@
+import { resumeWatchedLibrary } from '../../db/repositories/watched-library.repository.js';
 import {
   authenticateWithPassword,
   getCurrentUser,
@@ -179,6 +180,7 @@ export async function loginUser(
     refreshToken: tokens.refresh_token,
     tokenExpiresAt: new Date(Date.now() + tokens.expires_in * 1000),
   });
+  resumeWatchedLibrary(user.id);
 
   // A login is rare and decides the cookie TTL, so always ask Polar.
   const entitled = await getEntitlement(user.id, { fresh: true });

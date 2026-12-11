@@ -20,6 +20,8 @@ export const userPreferencesSchema = z.object({
     top250: z.boolean().default(true),
     likedFilms: z.boolean().default(false),
     recommended: z.boolean().default(true),
+    // Supporters only. Unset means on for a Supporter.
+    watched: z.boolean().optional(),
   }),
   ownLists: z.array(z.string()),
   externalLists: z.array(

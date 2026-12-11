@@ -56,6 +56,8 @@ import { sendHtml, buildErrorPage, buildActionSuccessPage, buildRatingPage } fro
 import { createClientForUser, SessionExpiredError } from './user-client.service.js';
 import { registerDiaryActionRoutes } from './action/diary-action.routes.js';
 import { isNativeSyncActive } from '../native-sync/native-sync.gate.js';
+import { applyWatchFlag } from '../watched-library/watched-library.service.js';
+import { isWatchedCatalogActive } from '../watched-library/watched-catalog.gate.js';
 import { localizeFilmPage, resolveMetadataLanguage } from './metadata-language.js';
 
 const logger = createChildLogger('stremio-routes');
@@ -449,8 +451,11 @@ export async function stremioRoutes(app: FastifyInstance) {
       reply.header('Access-Control-Allow-Origin', '*');
       reply.header('Content-Type', 'application/json');
 
+      // Kept when the session has expired: the library is then served frozen.
+      const watchedCheck = isWatchedCatalogActive(user.id, getUserPreferences(user));
+
       try {
-        const lists = await fetchUserLists(user);
+        const [lists, watched] = await Promise.all([fetchUserLists(user), watchedCheck]);
         const preferences = getUserPreferences(user);
         const orphanListNames = await resolveOrphanListNames(preferences, lists);
         const nativeSync = await isNativeSyncActive(user.id, preferences);
@@ -459,7 +464,7 @@ export async function stremioRoutes(app: FastifyInstance) {
           lists,
           preferences,
           orphanListNames,
-          { nativeSync },
+          { nativeSync, watched },
         );
         trackEvent('manifest_view', userId, { tier: 2 });
         if (markInstalled(userId)) trackEvent('install', userId);
@@ -480,6 +485,7 @@ export async function stremioRoutes(app: FastifyInstance) {
             [],
             preferences,
             orphanListNames,
+            { watched: await watchedCheck },
           );
         }
         // Keep every catalog id, in the member's order: Stremio drops the board position
@@ -490,6 +496,8 @@ export async function stremioRoutes(app: FastifyInstance) {
             { username: user.letterboxd_username, displayName: user.letterboxd_display_name },
             listsFromPreferences(preferences),
             preferences,
+            undefined,
+            { watched: await watchedCheck },
           );
         }
         logger.error({ error, userId }, 'Failed to fetch user lists, using static manifest');
@@ -736,6 +744,7 @@ export async function stremioRoutes(app: FastifyInstance) {
         if (action === 'watchlist') update.inWatchlist = setValue;
 
         const result = await client.updateFilmRelationship(filmId, update);
+        if (action === 'watched') applyWatchFlag(userId, filmId, { watched: setValue });
         invalidateUserCatalogs(userId);
         userRatingCache.delete(`rating:${userId}:${filmId}`);
 
@@ -879,6 +888,7 @@ export async function stremioRoutes(app: FastifyInstance) {
         const client = await createClientForUser(user);
         const update: FilmRelationshipUpdate = { rating: isRemove ? null : rating };
         await client.updateFilmRelationship(filmId, update);
+        applyWatchFlag(userId, filmId, { rating: update.rating ?? null });
         invalidateUserCatalogs(userId);
         userRatingCache.delete(`rating:${userId}:${filmId}`);
 
