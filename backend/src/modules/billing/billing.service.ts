@@ -127,6 +127,22 @@ export async function getEntitlementStatus(
     }
   }
 
+  // A Board opens the manifest, catalogs and streams at once: they share one Polar call.
+  let lookup = lookupsInFlight.get(userId);
+  if (!lookup) {
+    lookup = lookUpEntitlement(userId, entry, now).finally(() => lookupsInFlight.delete(userId));
+    lookupsInFlight.set(userId, lookup);
+  }
+  return lookup;
+}
+
+const lookupsInFlight = new Map<string, Promise<EntitlementStatus>>();
+
+async function lookUpEntitlement(
+  userId: string,
+  entry: EntitlementEntry | undefined,
+  now: number
+): Promise<EntitlementStatus> {
   try {
     const entitled = isSupporter(await getCustomerState(userId));
     entitlementCache.set(userId, { entitled, trustworthy: true, fetchedAt: now, attemptedAt: now });
