@@ -10,6 +10,8 @@ export interface UserPreferences {
     top250: boolean;
     likedFilms: boolean;
     recommended: boolean;
+    /** Supporters only; unset means on for a Supporter. */
+    watched?: boolean;
   };
   ownLists: string[];
   externalLists: Array<{

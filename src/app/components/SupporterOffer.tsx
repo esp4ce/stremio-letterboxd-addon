@@ -33,6 +33,12 @@ const COMPARISON: { feature: string; free: string; supporter: string; info?: str
     info: "Shown in the stream list of each film, next to the action buttons.",
   },
   {
+    feature: "Watched catalog",
+    free: "Your recent diary only",
+    supporter: "Every film you’ve watched, sorted and filtered your way",
+    info: "Sort by date, title, release, your rating, runtime or popularity, and filter by genre or decade. A long history takes a few minutes to load the first time.",
+  },
+  {
     feature: "Titles in your language",
     free: "English titles and synopses",
     supporter: "Film titles and synopses in your language",

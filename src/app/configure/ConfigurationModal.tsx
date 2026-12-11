@@ -32,6 +32,7 @@ import { MetadataLanguageRow } from "./components/MetadataLanguageRow";
 import { LikedListsSection } from "./components/LikedListsSection";
 import { track } from "../../lib/analytics";
 import { likedListsBlockedMessage, withLikedList, type LikedList } from "../../lib/liked-lists";
+import { WATCHED_BLOCKED_MESSAGE, watchedCatalogControl, withWatchedCatalog } from "../../lib/watched-catalog";
 import type { MetadataLanguage } from "../../lib/metadata-language";
 
 interface BaseProps {
@@ -297,12 +298,21 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
       return false;
     }
     const p = props as FullModeProps;
+    if (key === "watched") {
+      const control = watchedCatalogControl(p.preferences, { entitled: p.entitled });
+      return control.kind === "toggle" && control.enabled;
+    }
     return p.preferences.catalogs[key as keyof UserPreferences["catalogs"]] ?? false;
   };
 
   // ── Toggle handlers ───────────────────────────────────────────────────────
 
   const toggleCatalog = (key: string) => {
+    if (key === "watched" && !isPublic && watchedCatalogControl((props as FullModeProps).preferences, { entitled: (props as FullModeProps).entitled }).kind === "blocked") {
+      track("watched_catalog_blocked");
+      props.onUpsell(WATCHED_BLOCKED_MESSAGE);
+      return;
+    }
     const catalogId = CATALOG_KEY_TO_ID[key]!;
     const enabling = !getCatalogEnabled(key);
     const currentOrder = getCatalogOrder();
@@ -318,7 +328,8 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
         return;
       }
       const p = props as FullModeProps;
-      p.onPreferencesChange({ ...p.preferences, catalogs: { ...p.preferences.catalogs, [key]: true }, catalogOrder: newOrder });
+      const enabled = key === "watched" ? withWatchedCatalog(p.preferences, true) : { ...p.preferences, catalogs: { ...p.preferences.catalogs, [key]: true } };
+      p.onPreferencesChange({ ...enabled, catalogOrder: newOrder });
     } else {
       const { newOrder, newVariants } = stripCatalogAndVariants(catalogId, currentOrder, getSortVariants(), catalogHasVariants(catalogId));
       if (isPublic) {
@@ -529,7 +540,7 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
 
   // Base defs applicable to this mode
   const applicableBaseDefs = ALL_BASE_DEFS.filter((d) => {
-    if (isPublic && (d.key === "diary" || d.key === "friends" || d.key === "recommended")) return false;
+    if (isPublic && (d.key === "diary" || d.key === "friends" || d.key === "recommended" || d.key === "watched")) return false;
     if (isPublic && (d.key === "watchlist" || d.key === "likedFilms") && !hasUsername) return false;
     return true;
   });
