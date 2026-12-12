@@ -47,7 +47,7 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
     items: [
       {
         q: "What catalogs are available?",
-        a: "Depending on your setup, you get up to eight catalog types: Watchlist (films you want to see), Diary (your recently logged films), Liked Films (films you hearted), Friends Activity (what people you follow are watching), Popular This Week (trending on Letterboxd), Top 250 Narrative Features (Letterboxd's all-time chart), Recommendations (personalised picks, see below), and any custom lists you add. You can enable or disable each one individually.",
+        a: "Depending on your setup, you get up to nine catalog types: Watchlist (films you want to see), Diary (your recently logged films), Liked Films (films you hearted), Watched (every film you've watched, for Supporters), Friends Activity (what people you follow are watching), Popular This Week (trending on Letterboxd), Top 250 Narrative Features (Letterboxd's all-time chart), Recommendations (personalised picks, see below), and any custom lists you add. You can enable or disable each one individually.",
       },
       {
         q: "What is the Watchlist catalog?",
@@ -55,7 +55,11 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
       },
       {
         q: "What is the Diary catalog?",
-        a: "Your most recently logged films on Letterboxd, in reverse chronological order (latest first). It reflects what you've watched and recorded, not your full watched history.",
+        a: "Your most recently logged films on Letterboxd, in reverse chronological order (latest first). It reflects what you've watched and recorded, not your full watched history: Supporters get the Watched catalog for that.",
+      },
+      {
+        q: "What is the Watched catalog?",
+        a: "Every film you've marked as watched on Letterboxd, your whole history, most recently watched first. You can sort it by date, title, release date, your rating, average rating, runtime or popularity, shuffle it, and filter it by genre or decade. A long history takes a few minutes to load the first time; until then, sorting and filtering show a loading notice. It's a supporter feature, on by default; you can hide it on the configure page.",
       },
       {
         q: "What is the Liked Films catalog?",
@@ -116,7 +120,7 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
           <>
             It unlocks auto-log to diary (every film you finish lands in your Letterboxd diary, dated,
             automatically on Stremio Desktop and Web, or in one tap with the Diary button on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save
-            preferences, no reinstall needed), a persistent session (no need to log back in every visit), your Letterboxd status on every film in Stremio (your rating, watched, liked and watchlist) and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish).
+            preferences, no reinstall needed), a persistent session (no need to log back in every visit), your Letterboxd status on every film in Stremio (your rating, watched, liked and watchlist), a Watched catalog with every film you&apos;ve watched, and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish).
             Everything else stays free.{" "}
             <TransitionLink
               href="/#supporter"
@@ -128,7 +132,7 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
           </>
         ),
         aText:
-          "It unlocks auto-log to diary (every film you finish lands in your Letterboxd diary, dated, automatically on Stremio Desktop and Web, or in one tap with the Diary button on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save preferences, no reinstall needed), a persistent session (no need to log back in every visit), your Letterboxd status on every film in Stremio (your rating, watched, liked and watchlist) and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish). Everything else stays free. See the Supporter offer at stremboxd.com/pricing.",
+          "It unlocks auto-log to diary (every film you finish lands in your Letterboxd diary, dated, automatically on Stremio Desktop and Web, or in one tap with the Diary button on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save preferences, no reinstall needed), a persistent session (no need to log back in every visit), your Letterboxd status on every film in Stremio (your rating, watched, liked and watchlist), a Watched catalog with every film you've watched, and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish). Everything else stays free. See the Supporter offer at stremboxd.com/pricing.",
       },
       {
         q: "What is a Founder?",
@@ -215,15 +219,15 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
       },
       {
         q: "What data do you store?",
-        a: "For logged-in users: username, display name, an encrypted session token, and preferences. Nothing else. Anonymous use is fully stateless.",
+        a: "For logged-in users: username, display name, an encrypted session token, and preferences. For Supporters who use the Watched catalog, we also keep the list of films you've marked as watched, with the date and your rating, so it can be sorted and filtered quickly; it is deleted after 30 days without use. Nothing else. Anonymous use is fully stateless.",
       },
       {
         q: "How often does data refresh?",
-        a: "Signed-in catalogs (watchlist, diary, friends, your lists) refresh every 5 minutes. Without a password, lists refresh every 6 hours. Recommendations are recalculated every 48 hours. Popular and Top 250 update every 24 hours.",
+        a: "Signed-in catalogs (watchlist, diary, friends, your lists) refresh every 5 minutes. Without a password, lists refresh every 6 hours. Recommendations are recalculated every 48 hours. Popular and Top 250 update every 24 hours. In the Watched catalog, new films appear within 30 minutes (at once when you use the buttons in Stremio), and films you unmark on Letterboxd disappear within a week.",
       },
       {
         q: "Is it free?",
-        a: "The addon is free and source-available: catalogs, lists, ratings and actions cost nothing. Four extra features, auto-log to diary, auto-sync, a persistent session and titles in your language, need a supporter subscription.",
+        a: "The addon is free and source-available: catalogs, lists, ratings and actions cost nothing. Five extra features, auto-log to diary, auto-sync, a persistent session, the Watched catalog and titles in your language, need a supporter subscription.",
       },
     ],
   },

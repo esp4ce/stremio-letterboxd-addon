@@ -54,6 +54,7 @@ export type EventType =
   | 'catalog_friends'
   | 'catalog_list'
   | 'catalog_liked'
+  | 'catalog_watched'
   | 'catalog_popular'
   | 'catalog_top250'
   | 'catalog_recommended'

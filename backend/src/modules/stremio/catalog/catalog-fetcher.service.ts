@@ -45,6 +45,7 @@ import {
   cacheKeyDiary,
   cacheKeyFriends,
   cacheKeyLiked,
+  cacheKeyWatchedUpstream,
   cacheKeyList,
   cacheKeyReco,
   getFullCatalogFromCache,
@@ -56,6 +57,8 @@ import {
   parseExtra,
 } from './catalog-filter.js';
 import { filterFilmsByReleaseData } from './release-filter.js';
+import { isLocalSort, queryLibrary, readWatchedLibrary, toWatchedMeta } from '../../watched-library/watched-library.service.js';
+import { getEntitlement } from '../../billing/billing.service.js';
 import { loadCatalogPage, type CatalogSource } from './catalog-loader.js';
 import { localizeMetas, resolveMetadataLanguage } from '../metadata-language.js';
 import { createClientForUser, getWatchedImdbIds, SessionExpiredError } from '../user-client.service.js';
@@ -264,6 +267,32 @@ export async function fetchLikedFilmsCatalog(
       setUserCatalog(user.id, cacheKey, metas, 0, 0);
       logger.info({ total: metas.length, username: user.letterboxd_username }, 'Liked films fetched');
     },
+  }));
+}
+
+// ─── Watched, popularity sorts ────────────────────────────────────────────────
+
+export async function fetchWatchedByPopularity(
+  user: User,
+  skip: number,
+  showRatings: boolean,
+  sort: string,
+): Promise<{ metas: StremioMeta[] }> {
+  const cacheKey = cacheKeyWatchedUpstream(user.id, showRatings, sort);
+  const cached = getUserCatalogCached(cacheKey, skip, CATALOG_PAGE_SIZE);
+  if (cached) return cached;
+
+  return serveUserCatalog<WatchlistFilm>(user, cacheKey, skip, (client) => ({
+    key: cacheKey,
+    maxPages: 10,
+    fetchPage: (cursor) =>
+      client.getFilms({ member: user.letterboxd_id, memberRelationship: 'Watched', sort, perPage: 100, cursor }),
+    toMetas: async (films) => {
+      const metas = await transformWatchlistToMetas(films, showRatings);
+      for (const film of films) cacheFilmMapping(film);
+      return metas;
+    },
+    store: (metas) => setUserCatalog(user.id, cacheKey, metas, 0, 0),
   }));
 }
 
@@ -584,6 +613,13 @@ export async function fetchUserLists(user: User, options: { fresh?: boolean } = 
   return allLists;
 }
 
+const WATCHED_LOADING_META: StremioMeta = {
+  id: 'letterboxd-watched-loading',
+  type: 'movie',
+  name: 'Loading your watched films…',
+  description: 'Your whole watched history is loading in the background. Sorting and filters will work in a few minutes.',
+};
+
 // ─── Catalog request orchestrator (authenticated) ─────────────────────────────
 
 export async function handleCatalogRequest(
@@ -660,6 +696,21 @@ export async function handleCatalogRequest(
         logger.warn({ userId }, 'Session expired — serving public liked films');
         resolvedExtMemberId = user.letterboxd_id;
         result = await fetchLikedFilmsCatalogPublic(resolvedExtMemberId, fetchSkip, showRatings, sort, includeGenre, decade);
+      }
+    } else if (baseCatalogId === 'letterboxd-watched') {
+      // A lapsed Supporter's Stremio keeps the old manifest: check access on every read.
+      if (!(await getEntitlement(userId))) return { metas: [] };
+      trackEvent('catalog_watched', userId);
+      if (sort && !isLocalSort(sort)) {
+        // Popularity changes daily and only upstream knows it.
+        result = await fetchWatchedByPopularity(user, skip, showRatings, sort);
+      } else {
+        const reordered = !!sort || !!includeGenre || decade !== undefined;
+        const { films, complete } = await readWatchedLibrary(user, { browse: skip > 0 || reordered });
+        // A sort or filter over part of the library would look complete and be wrong.
+        if (reordered && !complete) return { metas: [WATCHED_LOADING_META] };
+        const shown = queryLibrary(films, { sort, includeGenre, decade });
+        result = { metas: shown.slice(skip, skip + CATALOG_PAGE_SIZE).map((f) => toWatchedMeta(f, showRatings)) };
       }
     } else if (baseCatalogId === 'letterboxd-recommended') {
       trackEvent('catalog_recommended', userId);

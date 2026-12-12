@@ -40,6 +40,10 @@ export function cacheKeyFriends(userId: string, showRatings: boolean): string {
   return `user:${userId}:friends:${showRatings}`;
 }
 
+export function cacheKeyWatchedUpstream(userId: string, showRatings: boolean, sort: string): string {
+  return `user:${userId}:watched:${showRatings}:${sort}`;
+}
+
 export function cacheKeyLiked(
   userId: string,
   showRatings: boolean,

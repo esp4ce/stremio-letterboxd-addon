@@ -1,3 +1,4 @@
+import { applyWatchFlag } from '../watched-library/watched-library.service.js';
 import { findUserById, getUserPreferences } from '../../db/repositories/user.repository.js';
 import {
   claimNextJob,
@@ -90,6 +91,7 @@ async function runJob(job: NativeSyncJob): Promise<'done' | 'dropped'> {
     trackEvent('native_sync_logged', job.userId);
   }
 
+  applyWatchFlag(job.userId, filmId, { watched: true });
   userRatingCache.delete(`rating:${job.userId}:${filmId}`);
   invalidateUserCatalogs(job.userId);
   return 'done';

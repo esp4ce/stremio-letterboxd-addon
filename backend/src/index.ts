@@ -5,6 +5,7 @@ import { buildApp } from './app.js';
 import { initDb, closeDb, getDb } from './db/index.js';
 import { backupOptionsFromEnv, startBackupScheduler } from './lib/backup.js';
 import { startNativeSyncWorker } from './modules/native-sync/native-sync.worker.js';
+import { startWatchedLibraryWorker } from './modules/watched-library/watched-library.service.js';
 import { config, catalogConfig } from './config/index.js';
 import { logger, createChildLogger } from './lib/logger.js';
 import { purgeOldEventsInBatches } from './lib/metrics.js';
@@ -56,6 +57,7 @@ async function main() {
 
   const stopBackups = startBackupScheduler(getDb, backupOptionsFromEnv(config));
   const stopNativeSync = startNativeSyncWorker();
+  const stopWatchedLibrary = startWatchedLibraryWorker();
 
   const runEventPurge = () => {
     purgeOldEventsInBatches()
@@ -71,6 +73,7 @@ async function main() {
     logger.info({ signal }, 'Received shutdown signal');
     clearInterval(eventPurgeTimer);
     stopBackups();
+    stopWatchedLibrary();
     const nativeSyncStopped = stopNativeSync();
     await app.close();
     await nativeSyncStopped;

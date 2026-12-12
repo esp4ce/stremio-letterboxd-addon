@@ -22,6 +22,7 @@ export interface AnalyticsEvents {
   native_sync_enabled_from_checkout: Record<never, never>;
   liked_list_added: Record<never, never>;
   liked_lists_blocked: Record<never, never>;
+  watched_catalog_blocked: Record<never, never>;
 }
 
 export type AnalyticsEventName = keyof AnalyticsEvents;

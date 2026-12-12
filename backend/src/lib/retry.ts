@@ -110,7 +110,8 @@ class Semaphore {
 let nextAvailableSlot = 0;
 
 async function paceRequest(): Promise<void> {
-  const now = Date.now();
+  // Monotonic: a wall-clock jump (time sync) must not stall or burst every upstream call.
+  const now = performance.now();
   const wait = nextAvailableSlot - now;
   nextAvailableSlot = Math.max(now, nextAvailableSlot) + MIN_INTERVAL_MS;
   if (wait > 0) {

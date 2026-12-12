@@ -18,7 +18,7 @@ export interface StremioResourceDescriptor {
 }
 
 // Shown by Stremio; bump it with each release that reaches users.
-const ADDON_VERSION = '2.3.0';
+const ADDON_VERSION = '2.4.0';
 
 export interface StremioManifest {
   id: string;
@@ -202,6 +202,19 @@ const RECO_SORT_OPTIONS = [
   "Shuffle",
   "Not Watched",
 ];
+// Every film here is watched and released: those two filters would only empty the catalog.
+const WATCHED_SORT_OPTIONS = SORT_OPTIONS.filter((o) => o !== 'Not Watched' && o !== 'Released Only');
+const WATCHED_EXTRA = { name: 'genre', options: [...WATCHED_SORT_OPTIONS, ...GENRE_NAMES, ...DECADE_OPTIONS], isRequired: false, optionsLimit: 1 };
+
+function watchedCatalog(displayName: string): StremioCatalog {
+  return {
+    type: 'movie',
+    id: 'letterboxd-watched',
+    name: `${displayName}'s Watched`,
+    extra: [WATCHED_EXTRA, { name: 'skip', isRequired: false }],
+  };
+}
+
 export const RECO_SORT_EXTRA = { name: 'genre', options: [...RECO_SORT_OPTIONS, ...GENRE_NAMES, ...DECADE_OPTIONS], isRequired: false, optionsLimit: 1 };
 
 /**
@@ -541,10 +554,14 @@ export function generateDynamicManifest(
   lists: UserList[],
   preferences?: UserPreferences | null,
   orphanListNames?: Map<string, string>,
-  options: { nativeSync?: boolean } = {},
+  options: { nativeSync?: boolean; watched?: boolean } = {},
 ): StremioManifest {
   const displayName = user.displayName || user.username;
   const baseCatalogs = getBaseCatalogs(displayName);
+  if (options.watched) {
+    const afterLiked = baseCatalogs.findIndex((c) => c.id === 'letterboxd-liked-films') + 1;
+    baseCatalogs.splice(afterLiked, 0, watchedCatalog(displayName));
+  }
 
   let catalogs: StremioCatalog[];
 

@@ -1,3 +1,4 @@
+import { applyWatchFlag } from '../../watched-library/watched-library.service.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { findUserById, getUserPreferences } from '../../../db/repositories/user.repository.js';
 import { createCache, invalidateUserCatalogs, userRatingCache } from '../../../lib/cache.js';
@@ -148,6 +149,7 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
           ...(like !== undefined && { like }),
         });
 
+        applyWatchFlag(userId, filmId, { watched: true, ...(rating !== undefined && { rating }) });
         recentWrites.set(writeKey, true);
         writesToday.set(dayKey, (writesToday.get(dayKey) ?? 0) + 1);
         userRatingCache.delete(`rating:${userId}:${filmId}`);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { requirePolarConfig } from '../config/index.js';
+import { createChildLogger } from './logger.js';
 
 const POLAR_API_BASE = {
   production: 'https://api.polar.sh',
@@ -31,18 +32,63 @@ export class PolarApiError extends Error {
   }
 }
 
-async function polarRequest(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Response> {
+type PolarOperation = 'checkout' | 'customer_session' | 'customer_state' | 'order_count';
+type PolarOutcome = 'ok' | 'not_found' | 'http_4xx' | 'http_5xx' | 'network';
+
+// Successful calls are not logged one by one: a per-minute summary gives the real call rate.
+let callCounts: Partial<Record<PolarOperation, Partial<Record<PolarOutcome, number>>>> = {};
+let callTotal = 0;
+
+function countCall(operation: PolarOperation, outcome: PolarOutcome): void {
+  const byOutcome = (callCounts[operation] ??= {});
+  byOutcome[outcome] = (byOutcome[outcome] ?? 0) + 1;
+  callTotal += 1;
+}
+
+/** Polar calls since the last take, by operation and outcome. Resets the counters. */
+export function takePolarCallCounts(): { total: number } & typeof callCounts {
+  const taken = { total: callTotal, ...callCounts };
+  callCounts = {};
+  callTotal = 0;
+  return taken;
+}
+
+const logger = createChildLogger('polar');
+const CALL_SUMMARY_EVERY_MS = 60 * 1000;
+
+setInterval(() => {
+  const counts = takePolarCallCounts();
+  if (counts.total > 0) logger.info(counts, 'Polar calls');
+}, CALL_SUMMARY_EVERY_MS).unref();
+
+async function polarRequest(
+  operation: PolarOperation,
+  method: 'GET' | 'POST',
+  path: string,
+  body?: unknown,
+): Promise<Response> {
   const polar = requirePolarConfig();
-  return fetch(`${POLAR_API_BASE[polar.server]}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${polar.accessToken}`,
-      Accept: 'application/json',
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${POLAR_API_BASE[polar.server]}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${polar.accessToken}`,
+        Accept: 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (err) {
+    countCall(operation, 'network');
+    throw err;
+  }
+  countCall(
+    operation,
+    response.ok ? 'ok' : response.status === 404 ? 'not_found' : response.status >= 500 ? 'http_5xx' : 'http_4xx',
+  );
+  return response;
 }
 
 export type CheckoutOffer = 'supporter' | 'founder';
@@ -52,7 +98,7 @@ export async function createCheckout(params: { userId: string; email?: string; o
   const frontend = new URL(polar.frontendUrl);
   const products = params.offer === 'founder' ? [polar.productIdFounder!] : [polar.productIdYearly, polar.productIdMonthly];
 
-  const response = await polarRequest('POST', '/v1/checkouts/', {
+  const response = await polarRequest('checkout', 'POST', '/v1/checkouts/', {
     products,
     external_customer_id: params.userId,
     ...(params.email ? { customer_email: params.email } : {}),
@@ -69,7 +115,7 @@ export async function createCheckout(params: { userId: string; email?: string; o
 export async function createPortalUrl(userId: string): Promise<string | null> {
   const polar = requirePolarConfig();
 
-  const response = await polarRequest('POST', '/v1/customer-sessions/', {
+  const response = await polarRequest('customer_session', 'POST', '/v1/customer-sessions/', {
     external_customer_id: userId,
     return_url: new URL('/configure', polar.frontendUrl).toString(),
   });
@@ -82,7 +128,7 @@ export async function createPortalUrl(userId: string): Promise<string | null> {
 }
 
 export async function getCustomerState(userId: string): Promise<CustomerState | null> {
-  const response = await polarRequest('GET', `/v1/customers/external/${encodeURIComponent(userId)}/state`);
+  const response = await polarRequest('customer_state', 'GET', `/v1/customers/external/${encodeURIComponent(userId)}/state`);
 
   if (response.status === 404) return null;
   if (!response.ok) {
@@ -93,7 +139,7 @@ export async function getCustomerState(userId: string): Promise<CustomerState | 
 
 async function polarCount(operation: string, path: string, params: [string, string][]): Promise<number> {
   const query = new URLSearchParams([...params, ['limit', '1']]);
-  const response = await polarRequest('GET', `${path}?${query.toString()}`);
+  const response = await polarRequest('order_count', 'GET', `${path}?${query.toString()}`);
   if (!response.ok) {
     throw new PolarApiError(operation, response.status);
   }
