@@ -160,11 +160,8 @@ function stepFailed(userId: string, err: unknown, message: string): void {
 
 const FULL_LOAD_FROM_TOP = '';
 
-/** `browse` (scroll, sort, filter) queues the Full Load; the home board row never does. */
-export async function readWatchedLibrary(
-  user: User,
-  options: { browse?: boolean } = {},
-): Promise<{ films: LibraryFilm[]; complete: boolean }> {
+/** Any read, home row included, queues the Full Load of an incomplete library; the worker paces it. */
+export async function readWatchedLibrary(user: User): Promise<{ films: LibraryFilm[]; complete: boolean }> {
   let state = findLibraryState(user.id);
   if (state) markLibraryRead(user.id, Date.now());
   if (state?.sessionExpired) return { films: findWatchedFilms(user.id), complete: state.complete };
@@ -176,7 +173,7 @@ export async function readWatchedLibrary(
       logger.warn({ err, userId: user.id }, 'Watched Library head sync failed'),
     );
   }
-  if (state && options.browse && !state.complete && state.fullCursor === null) {
+  if (state && !state.complete && state.fullCursor === null) {
     state = { ...state, fullCursor: FULL_LOAD_FROM_TOP, lastReadAt: Date.now() };
     saveLibraryState(user.id, state);
     logger.info({ userId: user.id }, 'Watched Library full load queued');

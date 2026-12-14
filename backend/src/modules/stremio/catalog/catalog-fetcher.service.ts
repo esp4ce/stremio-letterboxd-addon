@@ -706,7 +706,7 @@ export async function handleCatalogRequest(
         result = await fetchWatchedByPopularity(user, skip, showRatings, sort);
       } else {
         const reordered = !!sort || !!includeGenre || decade !== undefined;
-        const { films, complete } = await readWatchedLibrary(user, { browse: skip > 0 || reordered });
+        const { films, complete } = await readWatchedLibrary(user);
         // A sort or filter over part of the library would look complete and be wrong.
         if (reordered && !complete) return { metas: [WATCHED_LOADING_META] };
         const shown = queryLibrary(films, { sort, includeGenre, decade });
