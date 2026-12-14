@@ -107,17 +107,20 @@ async function headSync(user: User): Promise<void> {
 
   saveWatchedFilms(user.id, added);
   const now = Date.now();
+  // Re-read: a read or the worker may have moved the Full Load or the Reconciliation while upstream answered.
+  const latest = findLibraryState(user.id);
   saveLibraryState(user.id, {
-    watermark: Math.max(watermark, ...added.map((f) => f.whenWatched)),
-    fullCursor: previous?.fullCursor ?? null,
-    complete: previous?.complete ?? false,
-    lastReadAt: previous?.lastReadAt ?? now,
+    fullCursor: null,
+    complete: false,
+    lastReadAt: now,
+    lastReconciledAt: null,
+    reconcileCursor: null,
+    reconcileStartedAt: null,
+    retryAt: null,
+    ...latest,
+    watermark: Math.max(latest?.watermark ?? 0, watermark, ...added.map((f) => f.whenWatched)),
     lastHeadSyncAt: now,
-    lastReconciledAt: previous?.lastReconciledAt ?? null,
-    reconcileCursor: previous?.reconcileCursor ?? null,
-    reconcileStartedAt: previous?.reconcileStartedAt ?? null,
     sessionExpired: false,
-    retryAt: previous?.retryAt ?? null,
   });
   logger.info({ userId: user.id, added: added.length, pages }, 'Watched Library head synced');
 }
