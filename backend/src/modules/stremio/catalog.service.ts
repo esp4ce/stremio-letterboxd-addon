@@ -413,10 +413,17 @@ async function transformActivityItemToMeta(item: ActivityItem, showRatings = tru
 }
 
 const FRIEND_BADGE_NAME_MAX = 14;
+const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
-/** Name is clipped on its own so a long name never pushes the stars out of the badge. */
+/**
+ * Name is clipped on its own so a long name never pushes the stars out of the badge.
+ * Counted in graphemes: a code-unit slice can split an emoji into a lone surrogate,
+ * which makes encodeURIComponent throw.
+ */
 function friendBadgeLabel(name: string, suffix: string): string {
-  const clipped = name.length > FRIEND_BADGE_NAME_MAX ? `${name.slice(0, FRIEND_BADGE_NAME_MAX - 1)}…` : name;
+  const graphemes = Array.from(graphemeSegmenter.segment(name), (s) => s.segment);
+  const clipped =
+    graphemes.length > FRIEND_BADGE_NAME_MAX ? `${graphemes.slice(0, FRIEND_BADGE_NAME_MAX - 1).join('')}…` : name;
   return `${clipped}${suffix}`;
 }
 
@@ -426,7 +433,15 @@ function friendBadgeLabel(name: string, suffix: string): string {
  */
 export async function transformActivityToMetas(items: ActivityItem[], excludeMemberId: string, showRatings = true): Promise<StremioMeta[]> {
   const friendItems = items.filter((item) => item.member.id !== excludeMemberId);
-  const results = await Promise.all(friendItems.map((item) => transformActivityItemToMeta(item, showRatings)));
+  // One bad item must not empty the whole page: skip it and keep the rest.
+  const results = await Promise.all(
+    friendItems.map((item) =>
+      transformActivityItemToMeta(item, showRatings).catch((err: unknown) => {
+        logger.warn({ err, activityType: item.type, memberId: item.member.id }, 'Activity item failed to transform, skipping');
+        return null;
+      }),
+    ),
+  );
   const metas: StremioMeta[] = [];
   const seenIds = new Set<string>();
   for (const meta of results) {
