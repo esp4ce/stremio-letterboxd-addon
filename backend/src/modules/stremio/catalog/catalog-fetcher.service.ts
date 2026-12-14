@@ -827,7 +827,7 @@ export async function handleCatalogRequest(
         ],
       };
     }
-    logger.error({ error, userId, catalogId }, 'Failed to fetch catalog');
+    logger.error({ err: error, userId, catalogId }, 'Failed to fetch catalog');
     return { metas: [] };
   }
 }
