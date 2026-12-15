@@ -134,14 +134,14 @@ export default function SupporterOffer() {
   const founderGone = offer?.founderAvailable === false;
 
   return (
-    // Same frame as the "Free for good" pane: header, then two rows that share the screen height.
+    // One-screen pane: header, then the comparison and the offers sharing the screen height.
     <div className="grid flex-1 gap-8 lg:grid-rows-[auto_minmax(0,2fr)_minmax(150px,1fr)] lg:gap-10">
       <div>
         <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px]">
           Support <span translate="no">Stremboxd</span>.
         </h2>
         <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap">
-          Supporting pays the hosting and adds features that run without you.
+          What is free today stays free. Supporting pays the hosting and adds features on top.
         </p>
       </div>
 
@@ -251,7 +251,7 @@ function PlanCard({
   cta: string;
   disabled: boolean;
   onClick: () => void;
-  /** Draws the line between the two offers, like the cells of the "Free for good" pane. */
+  /** Draws the line between the two offers. */
   divider?: boolean;
 }) {
   return (
