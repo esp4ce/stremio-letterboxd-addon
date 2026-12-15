@@ -174,7 +174,7 @@ export default function HomeShell() {
         </section>
 
         {/* Supporter */}
-        <section hidden={pane !== "supporter"} className="animate-fade-in flex flex-1 flex-col pb-8 pt-4 lg:pb-12 lg:pt-8">
+        <section hidden={pane !== "supporter"} className="animate-fade-in flex flex-1 flex-col pb-8 pt-4 lg:pb-10 lg:pt-8">
           <SupporterOffer />
         </section>
       </main>

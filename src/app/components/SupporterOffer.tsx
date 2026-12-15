@@ -4,10 +4,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import TransitionLink from "./TransitionLink";
 import InfoBubble from "./InfoBubble";
+import CheckoutLoginDialog from "./CheckoutLoginDialog";
 import { openCheckout, fetchOffer, CheckoutError, type CheckoutOffer, type Offer } from "../../lib/billing";
 import { track } from "../../lib/analytics";
 import { OFFERS } from "../../lib/offers";
-import { rememberPurchasedOffer, saveCheckoutIntent, takeCheckoutIntent } from "../../lib/supporter-storage";
+import { rememberPurchasedOffer, takeCheckoutIntent } from "../../lib/supporter-storage";
 
 const COMPARISON: { feature: string; free: string; supporter: string; info?: string }[] = [
   {
@@ -64,6 +65,8 @@ export default function SupporterOffer() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastIdRef = useRef(0);
   const [offer, setOffer] = useState<Offer | null>(null);
+  // The offer a logged-out click asked for; non-null keeps the sign-in dialog open.
+  const [loginFor, setLoginFor] = useState<CheckoutOffer | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,20 +106,8 @@ export default function SupporterOffer() {
         showToast("All Founder seats are gone. The yearly plan is still here.", "info");
         setOffer((current) => (current ? { ...current, founderAvailable: false } : { founderAvailable: false }));
       } else if (notLoggedIn) {
-        saveCheckoutIntent(offerKind);
-        showToast(
-          <>
-            You&apos;re not logged in.{" "}
-            <TransitionLink
-              href="/configure"
-              className="text-foreground underline underline-offset-2 hover:text-muted"
-            >
-              Log in
-            </TransitionLink>{" "}
-            with your Letterboxd password and you&apos;ll come back here automatically.
-          </>,
-          "info"
-        );
+        // Sign in right here, then the checkout reopens: no trip to /configure.
+        setLoginFor(offerKind);
       } else {
         showToast("Couldn't open the checkout right now. Try again in a moment.", "error");
       }
@@ -143,9 +134,10 @@ export default function SupporterOffer() {
   const founderGone = offer?.founderAvailable === false;
 
   return (
-    <div className="grid gap-8 lg:gap-10">
+    // Same frame as the "Free for good" pane: header, then two rows that share the screen height.
+    <div className="grid flex-1 gap-8 lg:grid-rows-[auto_minmax(0,2fr)_minmax(150px,1fr)] lg:gap-10">
       <div>
-        <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] text-foreground sm:text-[40px]">
+        <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px]">
           Support <span translate="no">Stremboxd</span>.
         </h2>
         <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap">
@@ -153,7 +145,40 @@ export default function SupporterOffer() {
         </p>
       </div>
 
-      <div aria-live="polite" className="grid gap-4 sm:grid-cols-2">
+      <div className="flex min-h-0 flex-col">
+        <h3 className="sr-only">Free compared to Supporter</h3>
+        <div
+          className="hidden grid-cols-3 gap-x-12 border-b border-line pb-3 font-mono text-[12px] text-dim sm:grid"
+          aria-hidden="true"
+        >
+          <span>Feature</span>
+          <span>Free</span>
+          <span className="text-foreground">Supporter</span>
+        </div>
+        <ul className="grid flex-1 lg:grid-rows-6">
+          {COMPARISON.map((row) => (
+            <li
+              key={row.feature}
+              className="grid grid-cols-1 gap-2 border-b border-line py-4 sm:grid-cols-3 sm:items-center sm:gap-x-12 lg:py-0"
+            >
+              <InfoBubble info={row.info}>
+                <h4 className="text-[16px] lg:text-[18px]">{row.feature}</h4>
+              </InfoBubble>
+              <p className="flex gap-3 text-[14px] text-dim sm:block lg:text-[16px]">
+                <span className="w-[72px] shrink-0 font-mono text-[12px] sm:hidden">Free</span>
+                <span>{row.free}</span>
+              </p>
+              <p className="flex gap-3 text-[14px] text-foreground sm:block lg:text-[16px]">
+                <span className="w-[72px] shrink-0 font-mono text-[12px] text-dim sm:hidden">Supporter</span>
+                <span>{row.supporter}</span>
+              </p>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-[14px] text-dim">More supporter features are on the way, included at no extra cost.</p>
+      </div>
+
+      <ul aria-live="polite" className="grid overflow-hidden rounded-card border border-line sm:grid-cols-2 lg:h-full">
         <PlanCard
           name="Supporter"
           price={OFFERS.supporter.price}
@@ -162,6 +187,7 @@ export default function SupporterOffer() {
           cta={opening ? "Opening checkout\u2026" : "Become a Supporter"}
           disabled={opening}
           onClick={() => subscribe("supporter")}
+          divider
         />
         <PlanCard
           name="Founder"
@@ -173,40 +199,33 @@ export default function SupporterOffer() {
           disabled={opening || founderGone}
           onClick={() => subscribe("founder")}
         />
-      </div>
+      </ul>
 
-      <div>
-        <h3 className="sr-only">Free compared to Supporter</h3>
-        <div
-          className="hidden grid-cols-3 gap-x-6 border-b border-line pb-3 font-mono text-xs text-dim sm:grid"
-          aria-hidden="true"
-        >
-          <span>Feature</span>
-          <span>Free</span>
-          <span className="text-foreground">Supporter</span>
-        </div>
-        <ul>
-          {COMPARISON.map((row) => (
-            <li
-              key={row.feature}
-              className="grid grid-cols-1 gap-2 border-b border-line py-4 sm:grid-cols-3 sm:items-center sm:gap-x-6"
-            >
-              <InfoBubble info={row.info}>
-                <h4 className="text-[16px] font-medium text-foreground">{row.feature}</h4>
-              </InfoBubble>
-              <p className="flex gap-3 text-sm text-dim sm:block">
-                <span className="w-[72px] shrink-0 font-mono text-[12px] sm:hidden">Free</span>
-                <span>{row.free}</span>
-              </p>
-              <p className="flex gap-3 text-sm text-foreground sm:block">
-                <span className="w-[72px] shrink-0 font-mono text-[12px] text-dim sm:hidden">Supporter</span>
-                <span>{row.supporter}</span>
-              </p>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-4 text-sm text-dim">More supporter features are on the way, included at no extra cost.</p>
-      </div>
+      <CheckoutLoginDialog
+        offer={loginFor}
+        onClose={() => setLoginFor(null)}
+        onLoggedIn={(entitled) => {
+          const pending = loginFor;
+          setLoginFor(null);
+          if (entitled) {
+            showToast(
+              <>
+                You&apos;re already a Supporter.{" "}
+                <TransitionLink
+                  href="/configure"
+                  className="text-foreground underline underline-offset-2 hover:text-muted"
+                >
+                  Open your settings
+                </TransitionLink>
+                .
+              </>,
+              "info"
+            );
+          } else if (pending) {
+            void subscribe(pending);
+          }
+        }}
+      />
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
@@ -222,6 +241,7 @@ function PlanCard({
   cta,
   disabled,
   onClick,
+  divider = false,
 }: {
   name: string;
   price: string;
@@ -231,23 +251,32 @@ function PlanCard({
   cta: string;
   disabled: boolean;
   onClick: () => void;
+  /** Draws the line between the two offers, like the cells of the "Free for good" pane. */
+  divider?: boolean;
 }) {
   return (
-    <div className="surface flex min-w-0 flex-col gap-6 p-5 sm:p-7">
-      <div className="flex min-w-0 flex-col gap-2">
-        <h3 className="text-[18px] font-medium text-foreground">{name}</h3>
+    <li
+      className={`flex min-w-0 flex-col justify-center gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between lg:p-8 ${divider ? "border-b border-line sm:border-b-0 sm:border-r" : ""}`}
+    >
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <h3 className="text-[18px] font-medium tracking-[-0.02em] lg:text-[24px]">{name}</h3>
         <p className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[28px] font-medium leading-none tracking-[-0.04em] tabular-nums">{price}</span>
-          <span className="text-sm text-dim">{period}</span>
+          <span className="text-[24px] font-medium leading-none tracking-[-0.04em] tabular-nums lg:text-[28px]">{price}</span>
+          <span className="text-[14px] text-dim">{period}</span>
         </p>
         <InfoBubble info={info}>
-          <p className="min-w-0 text-[14px] text-dim">{detail}</p>
+          <p className="min-w-0 text-[14px] text-dim lg:text-[16px]">{detail}</p>
         </InfoBubble>
       </div>
-      <button type="button" onClick={onClick} disabled={disabled} className="btn btn-primary mt-auto w-full">
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        className="btn btn-primary w-full lg:w-auto lg:min-w-[180px] lg:shrink-0"
+      >
         {cta}
       </button>
-    </div>
+    </li>
   );
 }
 
