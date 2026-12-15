@@ -127,6 +127,16 @@ body::after {
   outline-offset: 2px;
 }
 
+/* Text fields already show focus with their border: a ring on top would draw a second line. */
+.field-input:focus-visible {
+  outline: none;
+}
+
+/* Focus moved there by script (a dialog title), never reached by Tab: no ring. */
+[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
 @layer components {
   .btn {
     display: inline-flex;
@@ -198,7 +208,7 @@ body::after {
   }
   .field-input:focus {
     outline: none;
-    border-color: var(--foreground);
+    border-color: var(--muted);
   }
   .surface {
     border: 1px solid var(--line);
