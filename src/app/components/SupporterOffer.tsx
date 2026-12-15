@@ -74,6 +74,17 @@ export default function SupporterOffer() {
   const [offer, setOffer] = useState<Offer | null>(null);
   // The offer a logged-out click asked for; non-null keeps the sign-in dialog open.
   const [loginFor, setLoginFor] = useState<CheckoutOffer | null>(null);
+  // Phone only: the bottom bar keeps the offer in reach until the plan cards scroll into view.
+  const plansRef = useRef<HTMLUListElement>(null);
+  const [plansInView, setPlansInView] = useState(false);
+
+  useEffect(() => {
+    const plans = plansRef.current;
+    if (!plans) return;
+    const observer = new IntersectionObserver(([entry]) => setPlansInView(entry.isIntersecting));
+    observer.observe(plans);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -169,26 +180,21 @@ export default function SupporterOffer() {
           {COMPARISON.map((row) => (
             <li
               key={row.feature}
-              className="grid grid-cols-1 gap-2 border-b border-line py-4 sm:grid-cols-3 sm:items-center sm:gap-x-12 lg:py-0"
+              className="grid grid-cols-1 gap-1 border-b border-line py-3 sm:grid-cols-3 sm:items-center sm:gap-x-12 sm:py-4 lg:py-0"
             >
               <InfoBubble info={row.info} onOpen={showInfo}>
                 <h4 className="text-[16px] lg:text-[18px]">{row.feature}</h4>
               </InfoBubble>
-              <p className="flex gap-3 text-[14px] text-dim sm:block lg:text-[16px]">
-                <span className="w-[72px] shrink-0 font-mono text-[12px] sm:hidden">Free</span>
-                <span>{row.free}</span>
-              </p>
-              <p className="flex gap-3 text-[14px] text-foreground sm:block lg:text-[16px]">
-                <span className="w-[72px] shrink-0 font-mono text-[12px] text-dim sm:hidden">Supporter</span>
-                <span>{row.supporter}</span>
-              </p>
+              {/* Phones show only what Supporter adds: the free side is what they already have. */}
+              <p className="hidden text-[14px] text-dim sm:block lg:text-[16px]">{row.free}</p>
+              <p className="text-[14px] text-muted sm:text-foreground lg:text-[16px]">{row.supporter}</p>
             </li>
           ))}
         </ul>
         <p className="mt-3 text-[14px] text-dim">More supporter features are on the way, included at no extra cost.</p>
       </div>
 
-      <ul aria-live="polite" className="grid overflow-hidden rounded-card border border-line sm:grid-cols-2 lg:h-full">
+      <ul ref={plansRef} aria-live="polite" className="grid overflow-hidden rounded-card border border-line sm:grid-cols-2 lg:h-full">
         <PlanCard
           name="Supporter"
           price={OFFERS.supporter.price}
@@ -212,6 +218,27 @@ export default function SupporterOffer() {
           onClick={() => subscribe("founder")}
         />
       </ul>
+
+      <div
+        aria-hidden={plansInView}
+        inert={plansInView}
+        className={`fixed inset-x-0 bottom-0 z-40 border-t border-line bg-background/90 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md transition-transform duration-300 ease-out sm:hidden ${plansInView ? "translate-y-full" : "translate-y-0"}`}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <p className="flex min-w-0 items-baseline gap-1.5">
+            <span className="text-[20px] font-medium tracking-[-0.03em] tabular-nums">{OFFERS.supporter.price}</span>
+            <span className="text-[14px] text-dim">{OFFERS.supporter.period}</span>
+          </p>
+          <button
+            type="button"
+            onClick={() => subscribe("supporter")}
+            disabled={opening}
+            className="btn btn-primary btn-sm shrink-0"
+          >
+            {opening ? "Opening\u2026" : "Become a Supporter"}
+          </button>
+        </div>
+      </div>
 
       <CheckoutLoginDialog
         offer={loginFor}
