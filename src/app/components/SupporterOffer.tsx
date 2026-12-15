@@ -40,6 +40,11 @@ const COMPARISON: { feature: string; free: string; supporter: string; info?: str
     info: "Sort by date, title, release, your rating, runtime or popularity, and filter by genre or decade. A long history takes a few minutes to load the first time.",
   },
   {
+    feature: "Priority loading",
+    free: "Standard speed",
+    supporter: "Your catalogs load faster and go first at peak times",
+  },
+  {
     feature: "Titles in your language",
     free: "English titles and synopses",
     supporter: "Film titles and synopses in your language",
@@ -160,7 +165,7 @@ export default function SupporterOffer() {
           <span>Free</span>
           <span className="text-foreground">Supporter</span>
         </div>
-        <ul className="grid flex-1 lg:grid-rows-6">
+        <ul className="grid flex-1 lg:grid-rows-7">
           {COMPARISON.map((row) => (
             <li
               key={row.feature}
