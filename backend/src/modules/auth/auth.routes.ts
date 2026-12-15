@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { loginBodySchema, preferencesBodySchema } from './auth.schemas.js';
-import { loginUser, AuthenticationError } from './auth.service.js';
+import { loginUser, AuthenticationError, sendAuthenticationError, sendUpstreamFailure } from './auth.service.js';
 import { signUserToken } from '../../lib/jwt.js';
 import { setSessionCookie, clearSessionCookie } from '../../lib/session-cookie.js';
 import { sessionMiddleware } from '../../middleware/auth.middleware.js';
@@ -18,6 +18,7 @@ import { fetchUserLists } from '../stremio/catalog/catalog-fetcher.service.js';
 import { SessionExpiredError } from '../stremio/user-client.service.js';
 import { trackEvent } from '../../lib/metrics.js';
 import { callWithAppToken } from '../../lib/app-client.js';
+import { createChildLogger } from '../../lib/logger.js';
 import {
   fetchPageHtml,
   extractBoxdShortlinkId,
@@ -35,6 +36,8 @@ import {
   searchContributors as rawSearchContributors,
   UpstreamError,
 } from '../letterboxd/letterboxd.client.js';
+
+const logger = createChildLogger('auth-routes');
 
 async function resolveMemberByUsername(username: string) {
   const profileUrl = `https://letterboxd.com/${username}/`;
@@ -112,14 +115,7 @@ export async function authRoutes(app: FastifyInstance) {
             error.code === '2FA_REQUIRED' ? 400
             : error.code === 'INVALID_CREDENTIALS' ? 401
             : 503;
-          if (error.retryAfterSeconds !== undefined) {
-            reply.header('Retry-After', String(error.retryAfterSeconds));
-          }
-          return reply.status(statusCode).send({
-            error: error.message,
-            code: error.code,
-            ...(error.retryAfterSeconds !== undefined && { retryAfterSeconds: error.retryAfterSeconds }),
-          });
+          return sendAuthenticationError(reply, statusCode, error);
         }
         throw error;
       }
@@ -260,14 +256,20 @@ export async function authRoutes(app: FastifyInstance) {
         return reply.status(403).send({ error: 'Supporter feature', code: 'NOT_ENTITLED' });
       }
 
-      const response = await callWithAppToken((token) =>
-        rawSearchLists(token, {
-          member: user.letterboxd_id,
-          memberRelationship: 'Liked',
-          perPage: 50,
-          cursor,
-        })
-      );
+      let response;
+      try {
+        response = await callWithAppToken((token) =>
+          rawSearchLists(token, {
+            member: user.letterboxd_id,
+            memberRelationship: 'Liked',
+            perPage: 50,
+            cursor,
+          })
+        );
+      } catch (err) {
+        if (sendUpstreamFailure(reply, err)) return reply;
+        throw err;
+      }
 
       return {
         items: response.items.map((l) => ({
@@ -338,7 +340,9 @@ export async function authRoutes(app: FastifyInstance) {
           username: member.username,
           lists,
         };
-      } catch {
+      } catch (err) {
+        if (sendUpstreamFailure(reply, err)) return reply;
+        logger.error({ err }, 'validate-username failed');
         return reply.status(500).send({ error: 'Failed to validate username' });
       }
     }
@@ -484,7 +488,8 @@ export async function authRoutes(app: FastifyInstance) {
         request.log.warn({ username, listSlug, memberId: member.id }, 'Strategy 2: no match found');
         return reply.status(404).send({ error: 'List not found' });
       } catch (err) {
-        request.log.error({ err, url: parsed.data.url }, 'resolve-list-public failed');
+        if (sendUpstreamFailure(reply, err)) return reply;
+        logger.error({ err }, 'resolve-list-public failed');
         return reply.status(500).send({ error: 'Failed to resolve list' });
       }
     }
@@ -558,7 +563,8 @@ export async function authRoutes(app: FastifyInstance) {
           type: CONTRIBUTOR_KIND_TO_TYPE[kind],
         };
       } catch (err) {
-        request.log.error({ err, url: parsed.data.url }, 'resolve-contributor-public failed');
+        if (sendUpstreamFailure(reply, err)) return reply;
+        logger.error({ err }, 'resolve-contributor-public failed');
         return reply.status(500).send({ error: 'Failed to resolve contributor' });
       }
     }

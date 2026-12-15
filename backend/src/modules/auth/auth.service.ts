@@ -1,3 +1,4 @@
+import type { FastifyReply } from 'fastify';
 import { resumeWatchedLibrary } from '../../db/repositories/watched-library.repository.js';
 import {
   authenticateWithPassword,
@@ -118,6 +119,29 @@ function upstreamFailure(error: unknown): AuthenticationError | null {
     );
   }
   return null;
+}
+
+/** Writes an AuthenticationError as the member-facing JSON reply: Retry-After when it has a wait. */
+export function sendAuthenticationError(reply: FastifyReply, statusCode: number, error: AuthenticationError) {
+  if (error.retryAfterSeconds !== undefined) {
+    reply.header('Retry-After', String(error.retryAfterSeconds));
+  }
+  return reply.status(statusCode).send({
+    error: error.message,
+    code: error.code,
+    ...(error.retryAfterSeconds !== undefined && { retryAfterSeconds: error.retryAfterSeconds }),
+  });
+}
+
+/**
+ * Answers a transient upstream refusal (429, the token-endpoint limiter, 5xx, network)
+ * with the same 503 as /auth/login. Returns false, sending nothing, for any other error.
+ */
+export function sendUpstreamFailure(reply: FastifyReply, error: unknown): boolean {
+  const failure = upstreamFailure(error);
+  if (!failure) return false;
+  sendAuthenticationError(reply, 503, failure);
+  return true;
 }
 
 export async function loginUser(
