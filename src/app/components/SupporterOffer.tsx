@@ -48,6 +48,8 @@ const COMPARISON: { feature: string; free: string; supporter: string; info?: str
 ];
 
 const TOAST_DURATION = 4000;
+// Fine print shown as a toast needs longer than a status message to be read.
+const INFO_TOAST_DURATION = 7000;
 
 interface ToastItem {
   id: number;
@@ -82,11 +84,14 @@ export default function SupporterOffer() {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   };
 
-  const showToast = (message: ReactNode, tone: ToastItem["tone"]) => {
+  const showToast = (message: ReactNode, tone: ToastItem["tone"], duration = TOAST_DURATION) => {
     const id = ++toastIdRef.current;
     setToasts((prev) => [...prev, { id, message, tone }]);
-    setTimeout(() => dismissToast(id), TOAST_DURATION);
+    setTimeout(() => dismissToast(id), duration);
   };
+
+  // Every "i" on the page shows its fine print as a toast, so the one-screen layout never shifts.
+  const showInfo = (info: string) => showToast(info, "info", INFO_TOAST_DURATION);
 
   const subscribe = async (offerKind: CheckoutOffer) => {
     track("pricing_subscribe_clicked", { offer: offerKind });
@@ -161,7 +166,7 @@ export default function SupporterOffer() {
               key={row.feature}
               className="grid grid-cols-1 gap-2 border-b border-line py-4 sm:grid-cols-3 sm:items-center sm:gap-x-12 lg:py-0"
             >
-              <InfoBubble info={row.info}>
+              <InfoBubble info={row.info} onOpen={showInfo}>
                 <h4 className="text-[16px] lg:text-[18px]">{row.feature}</h4>
               </InfoBubble>
               <p className="flex gap-3 text-[14px] text-dim sm:block lg:text-[16px]">
@@ -187,6 +192,7 @@ export default function SupporterOffer() {
           cta={opening ? "Opening checkout\u2026" : "Become a Supporter"}
           disabled={opening}
           onClick={() => subscribe("supporter")}
+          onInfo={showInfo}
           divider
         />
         <PlanCard
@@ -195,6 +201,7 @@ export default function SupporterOffer() {
           period={OFFERS.founder.period}
           detail={OFFERS.founder.detail}
           info="Founder access lasts as long as Stremboxd runs, which depends on Letterboxd and Stremio."
+          onInfo={showInfo}
           cta={founderGone ? "No longer available" : opening ? "Opening checkout\u2026" : "Become a Founder"}
           disabled={opening || founderGone}
           onClick={() => subscribe("founder")}
@@ -242,6 +249,7 @@ function PlanCard({
   disabled,
   onClick,
   divider = false,
+  onInfo,
 }: {
   name: string;
   price: string;
@@ -253,6 +261,8 @@ function PlanCard({
   onClick: () => void;
   /** Draws the line between the two offers. */
   divider?: boolean;
+  /** Shows the fine print as a toast. */
+  onInfo: (info: string) => void;
 }) {
   return (
     <li
@@ -264,7 +274,7 @@ function PlanCard({
           <span className="text-[24px] font-medium leading-none tracking-[-0.04em] tabular-nums lg:text-[28px]">{price}</span>
           <span className="text-[14px] text-dim">{period}</span>
         </p>
-        <InfoBubble info={info}>
+        <InfoBubble info={info} onOpen={onInfo}>
           <p className="min-w-0 text-[14px] text-dim lg:text-[16px]">{detail}</p>
         </InfoBubble>
       </div>
