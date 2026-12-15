@@ -6,11 +6,10 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import TransitionLink from "./TransitionLink";
 import ThemeToggle from "./ThemeToggle";
 
-type NavId = "overview" | "free" | "supporter" | "faq";
+type NavId = "overview" | "supporter" | "faq";
 
 const NAV: { id: NavId; label: string; href: string; short?: string }[] = [
   { id: "overview", label: "Overview", href: "/" },
-  { id: "free", label: "Free for good", href: "/#free", short: "Free" },
   { id: "supporter", label: "Supporter", href: "/#supporter" },
   { id: "faq", label: "FAQ", href: "/faq" },
 ];
@@ -21,7 +20,7 @@ function subscribeToHash(onChange: () => void) {
 }
 
 /**
- * One top bar for every public page: wordmark, the four places a visitor can
+ * One top bar for every public page: wordmark, the places a visitor can
  * go, and the install action. `children` adds page-specific controls on the
  * right (for example the way back inside the configuration).
  */
@@ -35,11 +34,9 @@ export default function SiteHeader({ children }: { children?: ReactNode }) {
 
   const active: NavId | null =
     pathname === "/"
-      ? hash === "#free"
-        ? "free"
-        : hash === "#supporter"
-          ? "supporter"
-          : "overview"
+      ? hash === "#supporter" || hash === "#free"
+        ? "supporter"
+        : "overview"
       : pathname.startsWith("/faq")
         ? "faq"
         : null;

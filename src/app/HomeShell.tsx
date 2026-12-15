@@ -9,24 +9,7 @@ import SiteHeader from "./components/SiteHeader";
 import { OFFERS } from "../lib/offers";
 import { track } from "../lib/analytics";
 
-type Pane = "overview" | "free" | "supporter";
-
-const FREE_ITEMS = [
-  "Watchlist, liked films and diary",
-  "Friends activity",
-  "Any public list by URL",
-  "Popular this week",
-  "Ratings on posters",
-  "Rate, like and manage",
-  "Sort, shuffle and filter",
-  "Stremio and Nuvio",
-];
-
-const COMMITMENTS = [
-  { title: "No paywall later", text: "Nothing on this list will move behind one." },
-  { title: "Source available", text: "The code is public on GitHub." },
-  { title: "Supporters pay the hosting", text: "Optional, and it adds features on top." },
-];
+type Pane = "overview" | "supporter";
 
 const FLOW = [
   { title: "Your Letterboxd account", text: "Watchlist, diary, lists, friends" },
@@ -40,13 +23,13 @@ function subscribeToHash(onChange: () => void) {
 }
 
 function paneFromHash(hash: string): Pane {
-  if (hash === "#free") return "free";
-  if (hash === "#supporter") return "supporter";
+  // #free is the former "Free for good" pane, now part of Supporter: old links still land there.
+  if (hash === "#supporter" || hash === "#free") return "supporter";
   return "overview";
 }
 
 /**
- * The landing page as a one-screen app: three panes in the same frame, each one
+ * The landing page as a one-screen app: two panes in the same frame, each one
  * reachable by URL hash (real links, shareable, back button works). All panes
  * are in the HTML from the start; only the active one is shown.
  */
@@ -109,9 +92,9 @@ export default function HomeShell() {
 
           <ul className="mb-6 grid overflow-hidden rounded-card border border-line bg-surface/70 sm:grid-cols-3">
             <li className="border-b border-line sm:border-b-0 sm:border-r">
-              <a href="/#free" className="grid h-full gap-1 px-4 py-4 transition-colors hover:bg-raised sm:px-5">
+              <a href="/#supporter" className="grid h-full gap-1 px-4 py-4 transition-colors hover:bg-raised sm:px-5">
                 <span className="text-[16px] font-medium">What is free stays free</span>
-                <span className="text-[14px] text-dim">The full list and our commitment</span>
+                <span className="text-[14px] text-dim">Free and Supporter, side by side</span>
               </a>
             </li>
             <li className="border-b border-line sm:border-b-0 sm:border-r">
@@ -133,44 +116,6 @@ export default function HomeShell() {
               </a>
             </li>
           </ul>
-        </section>
-
-        {/* Free for good */}
-        <section hidden={pane !== "free"} className="animate-fade-in flex flex-1 flex-col pb-8 pt-4 lg:pb-10 lg:pt-8">
-          <div className="grid flex-1 gap-8 lg:grid-rows-[auto_minmax(150px,1fr)_minmax(0,2fr)] lg:gap-10">
-            <div>
-              <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px]">
-                What is free today stays free.
-              </h2>
-              <p className="mt-3 max-w-[56ch] text-[16px] leading-relaxed text-muted">
-                This is a commitment, not a promotion.
-              </p>
-            </div>
-
-            <ul className="grid overflow-hidden rounded-card border border-line sm:grid-cols-3 lg:h-full">
-              {COMMITMENTS.map((item, index) => (
-                <li
-                  key={item.title}
-                  className={`flex flex-col justify-center p-5 sm:p-6 lg:p-8 ${index < COMMITMENTS.length - 1 ? "border-b border-line sm:border-b-0 sm:border-r" : ""}`}
-                >
-                  <h3 className="text-[18px] font-medium tracking-[-0.02em] lg:text-[24px]">{item.title}</h3>
-                  <p className="mt-1.5 text-[14px] leading-relaxed text-dim lg:mt-2 lg:text-[16px]">{item.text}</p>
-                </li>
-              ))}
-            </ul>
-
-            <ul className="grid border-t border-line sm:grid-cols-2 sm:gap-x-12 lg:h-full lg:grid-rows-4">
-              {FREE_ITEMS.map((item) => (
-                <li
-                  key={item}
-                  className="flex items-center justify-between gap-4 border-b border-line py-4 text-[16px] lg:text-[18px]"
-                >
-                  <span>{item}</span>
-                  <span className="font-mono text-[12px] text-dim">free</span>
-                </li>
-              ))}
-            </ul>
-          </div>
         </section>
 
         {/* Supporter */}
