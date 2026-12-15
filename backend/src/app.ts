@@ -17,6 +17,7 @@ import { dashboardRoutes } from './modules/dashboard/dashboard.routes.js';
 import { billingRoutes } from './modules/billing/billing.routes.js';
 import { nativeSyncRoutes } from './modules/native-sync/native-sync.routes.js';
 import { generateBaseManifest } from './modules/stremio/stremio.service.js';
+import { sendHtml, buildRedirectPage, CONFIGURE_PAGE_URL } from './modules/stremio/action/action-html.js';
 import { startMemoryGuard } from './lib/memory-guard.js';
 
 const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
@@ -138,10 +139,10 @@ export async function buildApp(httpsOptions?: ServerOptions) {
       .send(manifest);
   });
 
-  // Stremio opens /configure when configurable: true in manifest
-  // Redirect to the frontend configuration page
+  // Stremio opens /configure when configurable: true in manifest. Answer 200 with a
+  // page that moves on to the frontend: the catalog publisher refuses a redirect here.
   app.get('/configure', async (_request, reply) => {
-    return reply.redirect('https://stremboxd.com/configure');
+    return sendHtml(reply, buildRedirectPage(CONFIGURE_PAGE_URL));
   });
 
   await app.register(authRoutes);

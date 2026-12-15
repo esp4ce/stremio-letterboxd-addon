@@ -381,3 +381,28 @@ export function buildNoticePage(title: string, message: string, action: NoticeAc
           ${button}`,
   );
 }
+
+// ─── Redirect page ────────────────────────────────────────────────────────────
+
+/** Where Stremio's Configure button lands. */
+export const CONFIGURE_PAGE_URL = 'https://stremboxd.com/configure';
+
+/**
+ * A 200 page that sends the visitor on to `url`. Used where a plain 3xx is refused:
+ * Stremio's catalog publisher fetches an addon's /configure and accepts only a 200.
+ */
+export function buildRedirectPage(url: string): string {
+  const safeUrl = escapeHtml(url);
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8">
+    <title>Stremboxd</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="refresh" content="0; url=${safeUrl}">
+  </head>
+  <body style="${BASE_BODY_STYLE}">
+    <a href="${safeUrl}" style="color: #a1a1aa; font-size: 0.875rem;">Continue to Stremboxd</a>
+  </body>
+</html>`;
+}
