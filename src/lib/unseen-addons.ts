@@ -126,3 +126,20 @@ export async function restoreAddons(token: string): Promise<"restored" | "nothin
   const { status } = await call<{ status: "restored" | "nothing-to-restore" }>(token, "POST", "/unseen/stremio/restore");
   return status;
 }
+
+/** The member's Seen Set settings (esp4ce/unseen-core#11). */
+export interface SeenSetSettings {
+  /** Also hide a film played for 10 minutes or more. */
+  hideStartedFilms: boolean;
+  /** Hide a series once every aired episode is watched, or once one is. */
+  hideSeries: "finished" | "started";
+}
+
+export async function readSeenSetSettings(token: string): Promise<SeenSetSettings> {
+  return call<SeenSetSettings>(token, "GET", "/unseen/stremio/seen-set-settings");
+}
+
+/** Saved on the relay; the member's catalogs follow from the next one Stremio loads, with no write to their addons. */
+export async function saveSeenSetSettings(token: string, settings: SeenSetSettings): Promise<SeenSetSettings> {
+  return call<SeenSetSettings>(token, "POST", "/unseen/stremio/seen-set-settings", settings);
+}
