@@ -12,11 +12,11 @@ import { requestStremioLinkCode, waitForStremioLink, type UnseenLinkCode } from 
 const UNSEEN_STEPS = ["Link Stremio", "Choose catalogs", "Settings", "Apply"] as const;
 
 // One line at link time saying what is kept (esp4ce/unseen-core#5), like PASSWORD_NOTE on /configure.
-const STORED_NOTE = "Free. We keep your Stremio key encrypted on a separate service, never your password.";
+const STORED_NOTE = "We keep your Stremio key encrypted on a separate service, never your password.";
 
 /** What Unseen adds on top of Stremboxd (PRD esp4ce/unseen-core#1: Hide, Arrange, Badges & ratings). */
 const FEATURES = [
-  { title: "Hide what you have seen", text: "In every catalog of every addon, Cinemeta included", supporter: false },
+  { title: "Hide what you have seen", text: "In every catalog of every addon", supporter: false },
   { title: "Letterboxd ratings on every catalog", text: "The average rating on each poster, whatever the addon", supporter: true },
   { title: "Arrange your home", text: "Order, rename and hide rows, free for everyone", supporter: false },
 ] as const;
@@ -29,7 +29,7 @@ function Frame({ children, step }: { children: ReactNode; step: number }) {
     <div className="flex min-h-dvh flex-col">
       <SiteHeader />
       <ConfigureSteps current={step} steps={UNSEEN_STEPS} />
-      <main id="main" className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col justify-center px-4 py-6 sm:px-6 lg:px-8">
+      <main id="main" className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col justify-center px-4 sm:px-6 lg:px-8">
         {children}
       </main>
       <Footer />
@@ -76,7 +76,7 @@ export default function UnseenSetup() {
   if (step === "linked") {
     return (
       <Frame step={1}>
-        <div className="mx-auto w-full max-w-[640px]">
+        <div className="mx-auto w-full max-w-[640px] py-6">
           <div className="validate-mark mx-auto flex h-20 w-20 items-center justify-center" role="img" aria-label="Done">
             <svg className="h-20 w-20 text-foreground" viewBox="0 0 64 64" fill="none" aria-hidden="true">
               <circle className="validate-ring" cx="32" cy="32" r="28" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" transform="rotate(-90 32 32)" />
@@ -101,7 +101,7 @@ export default function UnseenSetup() {
 
   return (
     <Frame step={1}>
-      <div className="animate-fade-in grid flex-1 items-center gap-10 py-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-14">
+      <div className="animate-fade-in grid flex-1 items-center gap-10 py-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-14 lg:py-8">
         <div>
           <p className="font-mono text-[12px] text-dim">
             <span translate="no">Unseen</span> by <span translate="no">Stremboxd</span>
@@ -111,19 +111,21 @@ export default function UnseenSetup() {
             <br />
             you have seen.
           </h1>
-          <p className="mt-4 text-base leading-relaxed text-muted sm:text-[18px]">
+          <p className="mt-4 text-base leading-relaxed text-muted sm:whitespace-nowrap sm:text-[18px]">
             A plus of <span translate="no">Stremboxd</span> for every addon you have, not only ours.
           </p>
 
-          <div className="mt-7 max-w-[520px]">
+          <div className="mt-7">
             {step === "linking" && code ? (
-              <StremioLinkCodePanel code={code} onCancel={() => abortRef.current?.abort()} />
+              <div className="max-w-[520px]">
+                <StremioLinkCodePanel code={code} onCancel={() => abortRef.current?.abort()} />
+              </div>
             ) : (
               <>
                 <button type="button" onClick={linkStremio} disabled={step === "linking"} className="btn btn-primary w-full sm:w-auto">
                   {step === "linking" ? "Getting a code…" : "Link Stremio"}
                 </button>
-                <p className="mt-3 text-[14px] text-dim">{STORED_NOTE}</p>
+                <p className="mt-3 text-[14px] text-dim sm:whitespace-nowrap">{STORED_NOTE}</p>
                 {error && (
                   <p className="mt-3 text-[14px] text-red-400" role="alert">
                     {error}
