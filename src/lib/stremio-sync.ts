@@ -1,6 +1,10 @@
 const LINK_API = "https://link.stremio.com/api/v2";
 const STREMIO_API = "https://api.strem.io/api";
 const AUTH_ERROR_CODES = new Set([1, 101]);
+/** The Unseen relay's public origin: Wrapped Addons are installed from `<relay>/w/<wrapId>/manifest.json`. */
+const RELAY_URL = process.env.NEXT_PUBLIC_RELAY_URL || "https://relay.stremboxd.com";
+/** Stremboxd's manifest id (generateDynamicManifest in the backend). */
+const STREMBOXD_MANIFEST_ID = "community.stremboxd";
 
 export interface LinkCode {
   code: string;
@@ -13,7 +17,8 @@ export interface PollOptions {
   timeoutMs?: number;
 }
 
-export type SyncResult = "synced" | "not-installed" | "unauthorized";
+/** `managed-by-unseen`: Stremboxd is wrapped by the Unseen relay, which alone may update it (ADR 0005). */
+export type SyncResult = "synced" | "not-installed" | "unauthorized" | "managed-by-unseen";
 
 interface ApiEnvelope<T> {
   result?: T;
@@ -46,6 +51,25 @@ async function postEnvelope<T>(path: string, payload: unknown): Promise<ApiEnvel
   return (await response.json()) as ApiEnvelope<T>;
 }
 
+/** An entry the Unseen relay serves, at `<relay>/w/…`. */
+function isServedByRelay(transportUrl: string): boolean {
+  try {
+    const url = new URL(transportUrl);
+    return url.origin === new URL(RELAY_URL).origin && url.pathname.startsWith("/w/");
+  } catch {
+    return false;
+  }
+}
+
+function isStremboxd(addon: AddonDescriptor): boolean {
+  const manifest = addon.manifest as { id?: unknown } | null;
+  return typeof manifest === "object" && manifest !== null && manifest.id === STREMBOXD_MANIFEST_ID;
+}
+
+/**
+ * Auto-Sync from the browser. Only the entry installed from `manifestUrl` itself is ever changed:
+ * a Stremboxd the Unseen relay wraps is left alone, since writing over it would drop its wrap.
+ */
 export async function syncAddon(authKey: string, manifestUrl: string): Promise<SyncResult> {
   const collection = await postEnvelope<{ addons: AddonDescriptor[] }>("addonCollectionGet", {
     authKey,
@@ -68,7 +92,11 @@ export async function syncAddon(authKey: string, manifestUrl: string): Promise<S
   }
 
   const index = addons.findIndex((addon) => addon.transportUrl === manifestUrl);
-  if (index === -1) return "not-installed";
+  if (index === -1) {
+    return addons.some((addon) => isStremboxd(addon) && isServedByRelay(addon.transportUrl))
+      ? "managed-by-unseen"
+      : "not-installed";
+  }
 
   const manifestResponse = await fetch(manifestUrl);
   if (!manifestResponse.ok) {
