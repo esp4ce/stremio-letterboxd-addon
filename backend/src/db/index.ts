@@ -42,7 +42,7 @@ export function initDb(): Database.Database {
   return db;
 }
 
-function runMigrations(database: Database.Database): void {
+export function runMigrations(database: Database.Database): void {
   const migrationsDir = join(__dirname, 'migrations');
 
   database.exec(`

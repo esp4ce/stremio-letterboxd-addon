@@ -1,5 +1,6 @@
 import { getDb } from '../index.js';
 import { encrypt, decrypt } from '../../lib/crypto.js';
+import { linkIdentity } from './identity.repository.js';
 
 export interface UserPreferences {
   catalogs: { watchlist: boolean; diary: boolean; friends: boolean; popular: boolean; top250: boolean; likedFilms: boolean; recommended: boolean; watched?: boolean };
@@ -91,13 +92,17 @@ export function createUser(input: CreateUserInput): User {
     RETURNING *
   `);
 
-  return stmt.get(
-    input.letterboxdId,
-    input.letterboxdUsername,
-    input.letterboxdDisplayName ?? null,
-    encryptedToken,
-    input.tokenExpiresAt?.toISOString() ?? null
-  ) as User;
+  return db.transaction(() => {
+    const user = stmt.get(
+      input.letterboxdId,
+      input.letterboxdUsername,
+      input.letterboxdDisplayName ?? null,
+      encryptedToken,
+      input.tokenExpiresAt?.toISOString() ?? null
+    ) as User;
+    linkIdentity(user.id, 'letterboxd', input.letterboxdId);
+    return user;
+  })();
 }
 
 export function updateUser(id: string, input: UpdateUserInput): User | null {
@@ -167,11 +172,15 @@ export function upsertTier1User(letterboxdId: string, username: string, displayN
     }
     return findUserById(existing.id) ?? existing;
   }
-  return db.prepare(`
-    INSERT INTO users (letterboxd_id, letterboxd_username, letterboxd_display_name, encrypted_refresh_token, tier)
-    VALUES (?, ?, ?, NULL, 1)
-    RETURNING *
-  `).get(letterboxdId, username, displayName ?? null) as User;
+  return db.transaction(() => {
+    const user = db.prepare(`
+      INSERT INTO users (letterboxd_id, letterboxd_username, letterboxd_display_name, encrypted_refresh_token, tier)
+      VALUES (?, ?, ?, NULL, 1)
+      RETURNING *
+    `).get(letterboxdId, username, displayName ?? null) as User;
+    linkIdentity(user.id, 'letterboxd', letterboxdId);
+    return user;
+  })();
 }
 
 export function upsertUser(input: CreateUserInput): User {

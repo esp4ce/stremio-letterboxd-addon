@@ -1,0 +1,25 @@
+import { getDb } from '../index.js';
+
+/** A platform whose account can sign a member in to their Stremboxd Account. */
+export type IdentityProvider = 'letterboxd';
+
+/** An account on another platform attached to a Stremboxd Account (ADR 0006). */
+export interface Identity {
+  userId: string;
+  provider: IdentityProvider;
+  providerUserId: string;
+}
+
+export function findIdentity(provider: IdentityProvider, providerUserId: string): Identity | null {
+  const row = getDb()
+    .prepare('SELECT user_id, provider, provider_user_id FROM identities WHERE provider = ? AND provider_user_id = ?')
+    .get(provider, providerUserId) as { user_id: string; provider: IdentityProvider; provider_user_id: string } | undefined;
+  return row ? { userId: row.user_id, provider: row.provider, providerUserId: row.provider_user_id } : null;
+}
+
+/** Attaches a platform account to a Stremboxd Account; throws if that account is already attached. */
+export function linkIdentity(userId: string, provider: IdentityProvider, providerUserId: string): void {
+  getDb()
+    .prepare('INSERT INTO identities (user_id, provider, provider_user_id) VALUES (?, ?, ?)')
+    .run(userId, provider, providerUserId);
+}
