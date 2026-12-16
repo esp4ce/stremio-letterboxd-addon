@@ -18,6 +18,7 @@ import { EditableName, GripIcon, Toggle } from "../../configure/components/primi
 import { TRASH_PATH } from "../../configure/components/constants";
 import { allowanceOf, catalogsUsed, filterChoice, pausedCatalogs, withFirstChoices, type Allowance } from "../../../lib/unseen-allowance";
 import { BackupsPanel } from "./BackupsPanel";
+import { SeenSetSettingsPanel } from "./SeenSetSettingsPanel";
 import InfoBubble from "../../components/InfoBubble";
 import { ToastStack, useToasts } from "../../components/Toasts";
 import { SupporterPlanCards, useSupporterCheckout } from "../../components/SupporterOffer";
@@ -334,6 +335,8 @@ export function HideSeenStep({ token }: { token: string }) {
           {checkout.loginDialog}
         </section>
       )}
+
+      <SeenSetSettingsPanel token={token} notify={showToast} />
 
       <div className="mt-8">
         <button type="button" onClick={apply} disabled={busy} className="btn btn-primary w-full sm:w-auto">
