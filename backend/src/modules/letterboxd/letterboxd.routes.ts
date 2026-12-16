@@ -13,6 +13,10 @@ import {
   refreshAccessToken,
 } from './letterboxd.client.js';
 import { updateUser } from '../../db/repositories/user.repository.js';
+import { sendUpstreamFailure } from '../auth/auth.service.js';
+import { createChildLogger } from '../../lib/logger.js';
+
+const logger = createChildLogger('letterboxd-routes');
 
 async function getClientFromToken(userToken: string) {
   const payload = await verifyUserToken(userToken);
@@ -93,30 +97,35 @@ export async function letterboxdRoutes(app: FastifyInstance) {
       }
 
       const userToken = authHeader.slice(7);
-      const result = await getClientFromToken(userToken);
+      try {
+        const result = await getClientFromToken(userToken);
 
-      if (!result) {
-        return reply.status(401).send({ error: 'Invalid or expired token' });
+        if (!result) {
+          return reply.status(401).send({ error: 'Invalid or expired token' });
+        }
+
+        const query = resolveFilmQuerySchema.safeParse(request.query);
+        if (!query.success) {
+          return reply.status(400).send({ error: query.error.issues });
+        }
+
+        if (!query.data.title && !query.data.imdbId && !query.data.tmdbId) {
+          return reply
+            .status(400)
+            .send({ error: 'At least one of title, imdbId, or tmdbId is required' });
+        }
+
+        const film = await resolveFilm(result.client, query.data);
+
+        if (!film) {
+          return reply.status(404).send({ error: 'Film not found' });
+        }
+
+        return film;
+      } catch (error) {
+        if (sendUpstreamFailure(reply, error)) return reply;
+        throw error;
       }
-
-      const query = resolveFilmQuerySchema.safeParse(request.query);
-      if (!query.success) {
-        return reply.status(400).send({ error: query.error.issues });
-      }
-
-      if (!query.data.title && !query.data.imdbId && !query.data.tmdbId) {
-        return reply
-          .status(400)
-          .send({ error: 'At least one of title, imdbId, or tmdbId is required' });
-      }
-
-      const film = await resolveFilm(result.client, query.data);
-
-      if (!film) {
-        return reply.status(404).send({ error: 'Film not found' });
-      }
-
-      return film;
     }
   );
 
@@ -146,24 +155,29 @@ export async function letterboxdRoutes(app: FastifyInstance) {
       }
 
       const userToken = authHeader.slice(7);
-      const result = await getClientFromToken(userToken);
+      try {
+        const result = await getClientFromToken(userToken);
 
-      if (!result) {
-        return reply.status(401).send({ error: 'Invalid or expired token' });
+        if (!result) {
+          return reply.status(401).send({ error: 'Invalid or expired token' });
+        }
+
+        const query = filmRatingQuerySchema.safeParse(request.query);
+        if (!query.success) {
+          return reply.status(400).send({ error: query.error.issues });
+        }
+
+        const rating = await getFilmRating(
+          result.client,
+          query.data.filmId,
+          result.user.letterboxd_id
+        );
+
+        return rating;
+      } catch (error) {
+        if (sendUpstreamFailure(reply, error)) return reply;
+        throw error;
       }
-
-      const query = filmRatingQuerySchema.safeParse(request.query);
-      if (!query.success) {
-        return reply.status(400).send({ error: query.error.issues });
-      }
-
-      const rating = await getFilmRating(
-        result.client,
-        query.data.filmId,
-        result.user.letterboxd_id
-      );
-
-      return rating;
     }
   );
 
@@ -189,19 +203,19 @@ export async function letterboxdRoutes(app: FastifyInstance) {
     ) => {
       const { url } = request.body;
 
-      const result = await getClientForUserId(request.userPayload!.sub);
-      if (!result) {
-        return reply.status(401).send({ error: 'Invalid or expired token' });
-      }
-
-      const parsed = parseLetterboxdListUrl(url);
-      if (!parsed) {
-        return reply
-          .status(400)
-          .send({ error: 'Invalid Letterboxd list URL. Expected format: letterboxd.com/username/list/list-name/' });
-      }
-
       try {
+        const result = await getClientForUserId(request.userPayload!.sub);
+        if (!result) {
+          return reply.status(401).send({ error: 'Invalid or expired token' });
+        }
+
+        const parsed = parseLetterboxdListUrl(url);
+        if (!parsed) {
+          return reply
+            .status(400)
+            .send({ error: 'Invalid Letterboxd list URL. Expected format: letterboxd.com/username/list/list-name/' });
+        }
+
         const list = await resolveExternalList(
           result.client,
           parsed.username,
@@ -214,6 +228,9 @@ export async function letterboxdRoutes(app: FastifyInstance) {
 
         return list;
       } catch (error) {
+        // Same answer as /auth/login when upstream (or the token-endpoint limiter) refuses.
+        if (sendUpstreamFailure(reply, error)) return reply;
+        logger.error({ err: error }, 'resolve-list failed');
         return reply.status(500).send({ error: 'Failed to resolve list' });
       }
     }

@@ -52,7 +52,7 @@ import { handleCatalogRequest, fetchUserLists } from './catalog/catalog-fetcher.
 import { handlePublicCatalogRequest, resolveMemberId, fetchPopularCatalogPublic, fetchTop250CatalogPublic, CATALOG_PAGE_SIZE } from './catalog/public-catalog-fetcher.service.js';
 import { parseCombinedFilter, filterUnreleasedFilms, sliceReleased } from './catalog/catalog-filter.js';
 import { getFullPublicCatalogFromCache } from './catalog/catalog-cache-keys.js';
-import { sendHtml, buildErrorPage, buildActionSuccessPage, buildRatingPage } from './action/action-html.js';
+import { sendHtml, buildErrorPage, buildActionSuccessPage, buildRatingPage, buildRedirectPage, CONFIGURE_PAGE_URL } from './action/action-html.js';
 import { createClientForUser, SessionExpiredError } from './user-client.service.js';
 import { registerDiaryActionRoutes } from './action/diary-action.routes.js';
 import { isNativeSyncActive } from '../native-sync/native-sync.gate.js';
@@ -337,7 +337,7 @@ export async function stremioRoutes(app: FastifyInstance) {
   app.get(
     '/:config/configure',
     async (_request: FastifyRequest<{ Params: { config: string } }>, reply) => {
-      return reply.redirect('https://stremboxd.com/configure');
+      return sendHtml(reply, buildRedirectPage(CONFIGURE_PAGE_URL));
     },
   );
 
@@ -512,7 +512,7 @@ export async function stremioRoutes(app: FastifyInstance) {
   app.get(
     '/stremio/:userId/configure',
     async (_request: FastifyRequest<{ Params: { userId: string } }>, reply) => {
-      return reply.redirect('https://stremboxd.com/configure');
+      return sendHtml(reply, buildRedirectPage(CONFIGURE_PAGE_URL));
     },
   );
 
