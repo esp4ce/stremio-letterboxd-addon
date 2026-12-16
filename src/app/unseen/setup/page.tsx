@@ -143,13 +143,16 @@ export default function UnseenSetup() {
               </div>
             ) : (
               <>
-                <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-5">
+                <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-3">
                   <button type="button" onClick={() => link("Stremio")} disabled={step !== "idle"} className="btn btn-primary w-full sm:w-auto">
                     {step === "Stremio" ? "Getting a code…" : "Link Stremio"}
                   </button>
-                  <button type="button" onClick={() => link("Nuvio")} disabled={step !== "idle"} className="link-quiet py-2 text-sm">
+                  <button type="button" onClick={() => link("Nuvio")} disabled={step !== "idle"} className="btn btn-primary w-full sm:w-auto">
                     {step === "Nuvio" ? "Getting a code…" : "Link Nuvio"}
                   </button>
+                  <TransitionLink href="/#supporter" className="link-quiet py-2 text-sm">
+                    See what Supporter adds
+                  </TransitionLink>
                 </div>
                 {error && (
                   <p className="mt-3 text-[14px] text-red-400" role="alert">
