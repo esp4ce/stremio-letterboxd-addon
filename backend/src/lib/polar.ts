@@ -93,7 +93,11 @@ async function polarRequest(
 
 export type CheckoutOffer = 'supporter' | 'founder';
 
-export async function createCheckout(params: { userId: string; email?: string; offer?: CheckoutOffer }): Promise<string> {
+/** The page Polar sends the member back to: Stremboxd's settings, or Unseen's setup. */
+const RETURN_PATHS = { configure: '/configure', unseen: '/unseen/setup' } as const;
+export type PolarReturn = keyof typeof RETURN_PATHS;
+
+export async function createCheckout(params: { userId: string; email?: string; offer?: CheckoutOffer; returnTo?: PolarReturn }): Promise<string> {
   const polar = requirePolarConfig();
   const frontend = new URL(polar.frontendUrl);
   const products = params.offer === 'founder' ? [polar.productIdFounder!] : [polar.productIdYearly, polar.productIdMonthly];
@@ -102,7 +106,7 @@ export async function createCheckout(params: { userId: string; email?: string; o
     products,
     external_customer_id: params.userId,
     ...(params.email ? { customer_email: params.email } : {}),
-    success_url: new URL('/configure?checkout=success', frontend).toString(),
+    success_url: new URL(`${RETURN_PATHS[params.returnTo ?? 'configure']}?checkout=success`, frontend).toString(),
     embed_origin: frontend.origin,
   });
 
@@ -112,12 +116,12 @@ export async function createCheckout(params: { userId: string; email?: string; o
   return checkoutResponseSchema.parse(await response.json()).url;
 }
 
-export async function createPortalUrl(userId: string): Promise<string | null> {
+export async function createPortalUrl(userId: string, returnTo: PolarReturn = 'configure'): Promise<string | null> {
   const polar = requirePolarConfig();
 
   const response = await polarRequest('customer_session', 'POST', '/v1/customer-sessions/', {
     external_customer_id: userId,
-    return_url: new URL('/configure', polar.frontendUrl).toString(),
+    return_url: new URL(RETURN_PATHS[returnTo], polar.frontendUrl).toString(),
   });
 
   if (response.status === 404) return null;
