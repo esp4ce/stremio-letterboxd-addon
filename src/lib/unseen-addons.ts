@@ -22,12 +22,16 @@ export interface HideSeenChoice {
   catalogs: Array<[type: string, id: string]>;
 }
 
-async function call<T>(token: string, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${BACKEND_URL}${path}`, {
+async function send(token: string, method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
+  return fetch(`${BACKEND_URL}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body !== undefined && { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+async function call<T>(token: string, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  const response = await send(token, method, path, body);
   if (!response.ok) throw new Error(`Unseen request failed with status ${response.status}`);
   return (await response.json()) as T;
 }
@@ -41,4 +45,39 @@ export async function listUnseenAddons(token: string): Promise<UnseenAddon[]> {
 /** Saves a copy of the member's addon list, then wraps the addons whose catalogs they ticked. */
 export async function applyHideSeen(token: string, choices: HideSeenChoice[]): Promise<void> {
   await call(token, "POST", "/unseen/stremio/apply", { addons: choices });
+}
+
+export type UndoOutcome = "undone" | "addons-changed" | "nothing-to-undo";
+
+/**
+ * Puts back the addon list saved before Unseen's last write. Refused, without any write, when
+ * the member changed their addons since (a Restore still works then) or nothing is left to undo.
+ */
+export async function undoLastWrite(token: string): Promise<UndoOutcome> {
+  const response = await send(token, "POST", "/unseen/stremio/undo");
+  if (response.status === 409) {
+    const { code } = (await response.json()) as { code?: string };
+    return code === "ADDONS_CHANGED" ? "addons-changed" : "nothing-to-undo";
+  }
+  if (!response.ok) throw new Error(`Unseen request failed with status ${response.status}`);
+  return "undone";
+}
+
+/** A copy of the member's addon list taken before one of Unseen's writes. */
+export interface AddonBackup {
+  id: number;
+  takenAt: string;
+  before: "apply" | "restore";
+  addonCount: number;
+}
+
+export async function listAddonBackups(token: string): Promise<AddonBackup[]> {
+  const { backups } = await call<{ backups: AddonBackup[] }>(token, "GET", "/unseen/stremio/backups");
+  return backups;
+}
+
+/** Restore: every addon Unseen wrapped points at its origin again, in place, after a backup. */
+export async function restoreAddons(token: string): Promise<"restored" | "nothing-to-restore"> {
+  const { status } = await call<{ status: "restored" | "nothing-to-restore" }>(token, "POST", "/unseen/stremio/restore");
+  return status;
 }

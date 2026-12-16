@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { applyHideSeen, listUnseenAddons, type UnseenAddon } from "../../../lib/unseen-addons";
+import { BackupsPanel } from "./BackupsPanel";
 
 type State =
   | { kind: "loading" }
@@ -14,12 +15,17 @@ const keyOf = (manifestId: string, type: string, id: string) => JSON.stringify([
 
 /**
  * Unseen setup, step 2: the member's addons in their real Stremio order, a "Hide seen" switch
- * per catalog, then Apply. The relay saves a copy of their addon list before writing it.
+ * per catalog, then Apply. The relay saves a copy of their addon list before writing it; the
+ * Backups section below takes changes back.
  */
 export function HideSeenStep({ token }: { token: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  /** Bumped when the addons were rewritten from the Backups section, to read them again. */
+  const [reloads, setReloads] = useState(0);
+  /** Bumped after each Apply, so the Backups section shows the new copy. */
+  const [writes, setWrites] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -35,7 +41,7 @@ export function HideSeenStep({ token }: { token: string }) {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, reloads]);
 
   if (state.kind === "loading") {
     return <p className="py-10 text-center text-[16px] text-muted" role="status">Reading your Stremio addons…</p>;
@@ -73,6 +79,7 @@ export function HideSeenStep({ token }: { token: string }) {
           })),
       );
       setState({ kind: "done", addons });
+      setWrites((n) => n + 1);
     } catch {
       setState({ kind: "ready", addons });
       setError("Your addons could not be updated. Nothing was changed; try again.");
@@ -130,6 +137,8 @@ export function HideSeenStep({ token }: { token: string }) {
           </p>
         )}
       </div>
+
+      <BackupsPanel token={token} refreshKey={writes} onChanged={() => setReloads((n) => n + 1)} />
     </div>
   );
 }
