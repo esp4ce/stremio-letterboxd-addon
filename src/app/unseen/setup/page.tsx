@@ -11,8 +11,8 @@ import { requestStremioLinkCode, waitForStremioLink, type UnseenLinkCode } from 
 /** Unseen's setup, as on /unseen/setup: link, choose catalogs, settings, apply. */
 const UNSEEN_STEPS = ["Link Stremio", "Choose catalogs", "Settings", "Apply"] as const;
 
-const STORED_NOTE =
-  "We keep your Stremio account id, and your Stremio key encrypted on the Unseen service only. Never your email or password.";
+// One line at link time saying what is kept (esp4ce/unseen-core#5), like PASSWORD_NOTE on /configure.
+const STORED_NOTE = "We keep your Stremio key encrypted on a separate service. Never your email or password.";
 
 /** What Unseen adds on top of Stremboxd (PRD esp4ce/unseen-core#1: Hide, Arrange, Badges & ratings). */
 const FEATURES = [
@@ -89,11 +89,7 @@ export default function UnseenSetup() {
           <p className="mt-4 text-center text-[18px] text-muted" role="status">
             Your Stremboxd account is ready.
           </p>
-          <div className="surface mt-8 grid gap-4 p-5 sm:p-8">
-            <p className="font-mono text-[12px] text-dim">What we keep</p>
-            <p className="text-[16px] text-muted">{STORED_NOTE}</p>
-          </div>
-          <p className="mt-6 text-center">
+          <p className="mt-8 text-center">
             <TransitionLink href="/" className="link-quiet py-2 text-[14px]">
               Back to Stremboxd
             </TransitionLink>
@@ -145,9 +141,12 @@ export default function UnseenSetup() {
                 <StremioLinkCodePanel code={code} onCancel={() => abortRef.current?.abort()} framed={false} />
               ) : (
                 <div className="grid gap-6">
-                  <button type="button" onClick={linkStremio} disabled={step === "linking"} className="btn btn-primary w-full">
-                    {step === "linking" ? "Getting a code…" : "Link Stremio"}
-                  </button>
+                  <div className="grid gap-2">
+                    <button type="button" onClick={linkStremio} disabled={step === "linking"} className="btn btn-primary w-full">
+                      {step === "linking" ? "Getting a code…" : "Link Stremio"}
+                    </button>
+                    <p className="text-[14px] text-dim">{STORED_NOTE}</p>
+                  </div>
                   {error && (
                     <p className="text-center text-[14px] text-red-400" role="alert">
                       {error}
@@ -157,10 +156,6 @@ export default function UnseenSetup() {
               )}
             </div>
 
-            <div className="mt-6 grid gap-2 border-t border-line pt-5">
-              <p className="font-mono text-[12px] text-dim">What we keep</p>
-              <p className="text-[14px] text-muted">{STORED_NOTE}</p>
-            </div>
           </div>
         </div>
       </div>
