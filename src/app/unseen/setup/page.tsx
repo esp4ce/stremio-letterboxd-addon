@@ -7,6 +7,7 @@ import { StremioLinkCodePanel } from "../../components/StremioLinkCodePanel";
 import { NuvioLinkCodePanel } from "../../components/NuvioLinkCodePanel";
 import { ConfigureSteps } from "../../configure/components/ConfigureSteps";
 import { HideSeenStep } from "./HideSeenStep";
+import { ToastStack, useToasts } from "../../components/Toasts";
 import { SITE_URL } from "../../../lib/seo";
 import {
   requestNuvioLinkCode,
@@ -55,13 +56,12 @@ export default function UnseenSetup() {
   const [pending, setPending] = useState<PendingCode | null>(null);
   const [linked, setLinked] = useState<Platform | null>(null);
   const [session, setSession] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { toasts, show: showToast, dismiss: dismissToast } = useToasts();
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const link = async (platform: Platform) => {
-    setError(null);
     setStep(platform);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -81,7 +81,7 @@ export default function UnseenSetup() {
       setStep("idle");
       // A cancel is a deliberate abort, not a failure worth an error message.
       if (!controller.signal.aborted) {
-        setError("Linking failed or timed out. Request a new code and try again.");
+        showToast("Linking failed or timed out. Request a new code and try again.", "error", 6000);
       }
     } finally {
       setPending(null);
@@ -164,11 +164,6 @@ export default function UnseenSetup() {
                     See what Supporter adds
                   </a>
                 </div>
-                {error && (
-                  <p className="mt-3 text-[14px] text-red-400" role="alert">
-                    {error}
-                  </p>
-                )}
               </>
             )}
           </div>
@@ -186,6 +181,7 @@ export default function UnseenSetup() {
           ))}
         </ol>
       </div>
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </Frame>
   );
 }
