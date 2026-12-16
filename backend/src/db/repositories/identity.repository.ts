@@ -17,6 +17,14 @@ export function findIdentity(provider: IdentityProvider, providerUserId: string)
   return row ? { userId: row.user_id, provider: row.provider, providerUserId: row.provider_user_id } : null;
 }
 
+/** The account a Stremboxd Account has linked on a platform, if any. */
+export function findIdentityOfUser(userId: string, provider: IdentityProvider): Identity | null {
+  const row = getDb()
+    .prepare('SELECT user_id, provider, provider_user_id FROM identities WHERE user_id = ? AND provider = ?')
+    .get(userId, provider) as { user_id: string; provider: IdentityProvider; provider_user_id: string } | undefined;
+  return row ? { userId: row.user_id, provider: row.provider, providerUserId: row.provider_user_id } : null;
+}
+
 /** Attaches a platform account to a Stremboxd Account; throws if that account is already attached. */
 export function linkIdentity(userId: string, provider: IdentityProvider, providerUserId: string): void {
   getDb()

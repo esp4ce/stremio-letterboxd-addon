@@ -35,6 +35,20 @@ export async function authMiddleware(
 }
 
 /**
+ * Authenticates any Stremboxd Account, with or without Letterboxd, from the Bearer session
+ * the /unseen pages hold in memory. Same revocation rule as sessionMiddleware.
+ */
+export async function accountSessionMiddleware(request: FastifyRequest, reply: FastifyReply) {
+  const token = request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7) : null;
+  const payload = token ? await verifyUserToken(token) : null;
+  const user = payload ? findUserById(payload.sub) : null;
+  if (!payload || !user || (payload.iat ?? 0) <= user.session_epoch) {
+    return reply.status(401).send({ error: 'Invalid or expired session', code: 'NO_SESSION' });
+  }
+  request.userPayload = payload;
+}
+
+/**
  * A Stremboxd Account created from Stremio or Nuvio gets no Letterboxd feature
  * until a Letterboxd identity is linked. The session stays valid: it is not cleared.
  */

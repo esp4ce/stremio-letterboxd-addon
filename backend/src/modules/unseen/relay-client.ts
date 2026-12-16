@@ -11,14 +11,22 @@ export class RelayUnavailableError extends Error {
   }
 }
 
-async function callRelay<T>(path: string, body?: unknown): Promise<T> {
+/** The relay refused the request itself (400 invalid choice, 404 Stremio not linked there). */
+export class RelayRejectedError extends Error {
+  constructor(readonly status: number) {
+    super(`Unseen relay refused the request (${status})`);
+    this.name = 'RelayRejectedError';
+  }
+}
+
+async function callRelay<T>(path: string, body?: unknown, method: 'GET' | 'POST' = 'POST'): Promise<T> {
   const { url, serviceSecret } = relayConfig;
   if (!url || !serviceSecret) throw new RelayUnavailableError();
 
   let response: Response;
   try {
     response = await fetch(`${url}${path}`, {
-      method: 'POST',
+      method,
       headers: {
         authorization: `Bearer ${serviceSecret}`,
         ...(body !== undefined && { 'content-type': 'application/json' }),
@@ -29,6 +37,7 @@ async function callRelay<T>(path: string, body?: unknown): Promise<T> {
   } catch {
     throw new RelayUnavailableError();
   }
+  if (response.status === 400 || response.status === 404) throw new RelayRejectedError(response.status);
   if (!response.ok) throw new RelayUnavailableError();
   return (await response.json()) as T;
 }
@@ -65,4 +74,32 @@ export type NuvioLinkStatus = { status: 'pending' } | { status: 'expired' } | { 
 
 export function readNuvioLink(deviceCode: string, nonce: string): Promise<NuvioLinkStatus> {
   return callRelay<NuvioLinkStatus>('/nuvio/links', { deviceCode, nonce });
+}
+
+/** A catalog of a member's addon, and whether "Hide seen" can be or is ticked on it. */
+export interface UnseenCatalog {
+  type: string;
+  id: string;
+  name: string;
+  filterable: boolean;
+  filtered: boolean;
+}
+
+export interface UnseenAddon {
+  manifestId: string;
+  name: string;
+  wrappable: boolean;
+  catalogs: UnseenCatalog[];
+}
+
+export function listStremioAddons(stremioUserId: string): Promise<{ addons: UnseenAddon[] }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/addons`, undefined, 'GET');
+}
+
+export interface HideSeenChoices {
+  addons: Array<{ manifestId: string; catalogs: Array<[type: string, id: string]> }>;
+}
+
+export function applyHideSeen(stremioUserId: string, choices: HideSeenChoices): Promise<{ status: 'applied' }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/apply`, choices);
 }

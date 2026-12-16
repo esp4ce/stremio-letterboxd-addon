@@ -1,9 +1,19 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { signJwtToken, signUserToken, verifyJwtToken } from '../../lib/jwt.js';
-import { findIdentity, type IdentityProvider } from '../../db/repositories/identity.repository.js';
+import { findIdentity, findIdentityOfUser, type IdentityProvider } from '../../db/repositories/identity.repository.js';
+import { accountSessionMiddleware } from '../../middleware/auth.middleware.js';
 import { createAccountWithIdentity, findUserById, updateLastLogin, type User } from '../../db/repositories/user.repository.js';
-import { createStremioLinkCode, readNuvioLink, readStremioLink, RelayUnavailableError, startNuvioPairing } from './relay-client.js';
+import {
+  applyHideSeen,
+  createStremioLinkCode,
+  listStremioAddons,
+  readNuvioLink,
+  readStremioLink,
+  RelayRejectedError,
+  RelayUnavailableError,
+  startNuvioPairing,
+} from './relay-client.js';
 
 /** A ticket binds a link code to the browser that asked for it (see codeFromTicket). */
 const LINK_TICKET_PURPOSE = 'stremio-link';
@@ -55,7 +65,67 @@ function sendRelayUnavailable(reply: FastifyReply) {
   return reply.status(503).header('Retry-After', '30').send({ error: 'Unseen is unavailable, try again shortly', code: 'RELAY_UNAVAILABLE' });
 }
 
+const hideSeenBodySchema = z.object({
+  addons: z
+    .array(
+      z.object({
+        manifestId: z.string().min(1).max(256),
+        catalogs: z.array(z.tuple([z.string().min(1).max(64), z.string().min(1).max(256)])).max(200),
+      }),
+    )
+    .max(200),
+});
+
+/** The Stremio account linked to the session's Stremboxd Account, or null. */
+function stremioUserIdOf(userId: string): string | null {
+  return findIdentityOfUser(userId, 'stremio')?.providerUserId ?? null;
+}
+
+function sendNoStremio(reply: FastifyReply) {
+  return reply.status(409).send({ error: 'Link Stremio first', code: 'NO_STREMIO' });
+}
+
+/** Relay failures as the setup page understands them. */
+function sendRelayError(reply: FastifyReply, error: unknown) {
+  if (error instanceof RelayRejectedError) {
+    // 404: the relay no longer holds this member's Stremio key; linking again restores it.
+    return error.status === 404 ? sendNoStremio(reply) : reply.status(400).send({ error: 'Invalid choice', code: 'INVALID_CHOICE' });
+  }
+  if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
+  throw error;
+}
+
 export async function unseenRoutes(app: FastifyInstance) {
+  app.get(
+    '/unseen/stremio/addons',
+    { preHandler: accountSessionMiddleware, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const stremioUserId = stremioUserIdOf(request.userPayload!.sub);
+      if (!stremioUserId) return sendNoStremio(reply);
+      try {
+        return await listStremioAddons(stremioUserId);
+      } catch (error) {
+        return sendRelayError(reply, error);
+      }
+    },
+  );
+
+  app.post(
+    '/unseen/stremio/apply',
+    { preHandler: accountSessionMiddleware, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = hideSeenBodySchema.safeParse(request.body);
+      if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+      const stremioUserId = stremioUserIdOf(request.userPayload!.sub);
+      if (!stremioUserId) return sendNoStremio(reply);
+      try {
+        return await applyHideSeen(stremioUserId, body.data);
+      } catch (error) {
+        return sendRelayError(reply, error);
+      }
+    },
+  );
+
   app.post(
     '/unseen/stremio/link-codes',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
