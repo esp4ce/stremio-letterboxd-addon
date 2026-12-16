@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import TransitionLink from "../../components/TransitionLink";
-import { StremioLinkCodePanel, WaitingRow } from "../../components/StremioLinkCodePanel";
+import { StremioLinkCodePanel } from "../../components/StremioLinkCodePanel";
+import { NuvioLinkCodePanel } from "../../components/NuvioLinkCodePanel";
 import {
   clearAuthKey,
   createLinkCode as createStremioLinkCode,
@@ -204,26 +205,7 @@ export function AccountLinkSection({
           onUnlink={() => unlink("nuvio")}
         />
 
-        {pairing === "nuvio" && nuvioCode && (
-          <div className="rounded-card border border-line bg-surface p-4">
-            <p className="text-[14px] text-muted">
-              Open{" "}
-              <a
-                href={nuvioCode.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-foreground underline underline-offset-2"
-              >
-                nuvio.tv/link
-              </a>{" "}
-              and enter this code:
-            </p>
-            <p className="ph-no-capture mt-2 rounded-control bg-background/70 px-3 py-2 text-center font-mono text-[24px] tracking-[0.3em] text-foreground">
-              {nuvioCode.code}
-            </p>
-            <WaitingRow onCancel={cancelLinking} />
-          </div>
-        )}
+        {pairing === "nuvio" && nuvioCode && <NuvioLinkCodePanel code={nuvioCode} onCancel={cancelLinking} />}
 
         <div className={ROW}>
           <div className="min-w-0">

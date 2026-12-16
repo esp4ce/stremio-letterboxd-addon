@@ -5,14 +5,19 @@ import SiteHeader from "../../components/SiteHeader";
 import Footer from "../../components/Footer";
 import TransitionLink from "../../components/TransitionLink";
 import { StremioLinkCodePanel } from "../../components/StremioLinkCodePanel";
+import { NuvioLinkCodePanel } from "../../components/NuvioLinkCodePanel";
 import { ConfigureSteps } from "../../configure/components/ConfigureSteps";
-import { requestStremioLinkCode, waitForStremioLink, type UnseenLinkCode } from "../../../lib/unseen-link";
+import {
+  requestNuvioLinkCode,
+  requestStremioLinkCode,
+  waitForNuvioLink,
+  waitForStremioLink,
+  type UnseenLinkCode,
+  type UnseenNuvioCode,
+} from "../../../lib/unseen-link";
 
 /** Unseen's setup, as on /unseen/setup: link, choose catalogs, settings, apply. */
-const UNSEEN_STEPS = ["Link Stremio", "Choose catalogs", "Settings", "Apply"] as const;
-
-// One line at link time saying what is kept (esp4ce/unseen-core#5), like PASSWORD_NOTE on /configure.
-const STORED_NOTE = "We keep your Stremio key encrypted on a separate service, never your password.";
+const UNSEEN_STEPS = ["Link", "Choose catalogs", "Settings", "Apply"] as const;
 
 /** What Unseen adds on top of Stremboxd (PRD esp4ce/unseen-core#1: Hide, Arrange, Badges & ratings). */
 const FEATURES = [
@@ -21,7 +26,9 @@ const FEATURES = [
   { title: "Arrange your home", text: "Order, rename and hide rows, free for everyone", supporter: false },
 ] as const;
 
-type Step = "idle" | "linking" | "linked";
+type Platform = "Stremio" | "Nuvio";
+type Step = "idle" | Platform | "linked";
+type PendingCode = { platform: "Stremio"; code: UnseenLinkCode } | { platform: "Nuvio"; code: UnseenNuvioCode };
 
 /** Same frame as /configure: header, step progress, a centred column, the shared footer. */
 function Frame({ children, step }: { children: ReactNode; step: number }) {
@@ -38,28 +45,36 @@ function Frame({ children, step }: { children: ReactNode; step: number }) {
 }
 
 /**
- * Unseen setup, step 1: link Stremio. Linking creates the member's Stremboxd
+ * Unseen setup, step 1: link Stremio or Nuvio. Linking creates the member's Stremboxd
  * Account (or signs them back in to it). The session token stays in this page's
  * memory, like a Letterboxd sign-in without "Stay signed in".
  */
 export default function UnseenSetup() {
   const [step, setStep] = useState<Step>("idle");
-  const [code, setCode] = useState<UnseenLinkCode | null>(null);
+  const [pending, setPending] = useState<PendingCode | null>(null);
+  const [linked, setLinked] = useState<Platform | null>(null);
   const [, setSession] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const linkStremio = async () => {
+  const link = async (platform: Platform) => {
     setError(null);
-    setStep("linking");
+    setStep(platform);
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const linkCode = await requestStremioLinkCode();
-      setCode(linkCode);
-      setSession(await waitForStremioLink(linkCode.ticket, controller.signal));
+      if (platform === "Stremio") {
+        const code = await requestStremioLinkCode();
+        setPending({ platform, code });
+        setSession(await waitForStremioLink(code.ticket, controller.signal));
+      } else {
+        const code = await requestNuvioLinkCode();
+        setPending({ platform, code });
+        setSession(await waitForNuvioLink(code.ticket, controller.signal, { intervalMs: code.pollIntervalMs }));
+      }
+      setLinked(platform);
       setStep("linked");
     } catch {
       setStep("idle");
@@ -68,10 +83,12 @@ export default function UnseenSetup() {
         setError("Linking failed or timed out. Request a new code and try again.");
       }
     } finally {
-      setCode(null);
+      setPending(null);
       abortRef.current = null;
     }
   };
+
+  const cancel = () => abortRef.current?.abort();
 
   if (step === "linked") {
     return (
@@ -84,7 +101,7 @@ export default function UnseenSetup() {
             </svg>
           </div>
           <h1 className="mt-6 text-center text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[48px]">
-            Stremio is linked.
+            {linked} is linked.
           </h1>
           <p className="mt-4 text-center text-[18px] text-muted" role="status">
             Your Stremboxd account is ready.
@@ -116,16 +133,24 @@ export default function UnseenSetup() {
           </p>
 
           <div className="mt-7">
-            {step === "linking" && code ? (
+            {pending ? (
               <div className="max-w-[520px]">
-                <StremioLinkCodePanel code={code} onCancel={() => abortRef.current?.abort()} />
+                {pending.platform === "Stremio" ? (
+                  <StremioLinkCodePanel code={pending.code} onCancel={cancel} />
+                ) : (
+                  <NuvioLinkCodePanel code={pending.code} onCancel={cancel} />
+                )}
               </div>
             ) : (
               <>
-                <button type="button" onClick={linkStremio} disabled={step === "linking"} className="btn btn-primary w-full sm:w-auto">
-                  {step === "linking" ? "Getting a code…" : "Link Stremio"}
-                </button>
-                <p className="mt-3 text-[14px] text-dim sm:whitespace-nowrap">{STORED_NOTE}</p>
+                <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-5">
+                  <button type="button" onClick={() => link("Stremio")} disabled={step !== "idle"} className="btn btn-primary w-full sm:w-auto">
+                    {step === "Stremio" ? "Getting a code…" : "Link Stremio"}
+                  </button>
+                  <button type="button" onClick={() => link("Nuvio")} disabled={step !== "idle"} className="link-quiet py-2 text-sm">
+                    {step === "Nuvio" ? "Getting a code…" : "Link Nuvio"}
+                  </button>
+                </div>
                 {error && (
                   <p className="mt-3 text-[14px] text-red-400" role="alert">
                     {error}

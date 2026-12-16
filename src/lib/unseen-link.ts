@@ -23,33 +23,61 @@ export async function requestStremioLinkCode(): Promise<UnseenLinkCode> {
   return { code, link, qrcode, ticket };
 }
 
-/**
- * Waits for the member to confirm the code in Stremio, then returns the session
- * of the Stremboxd Account it signed them in to. The Stremio key itself never
- * reaches the browser: the Unseen relay reads and keeps it.
- */
-export async function waitForStremioLink(
+type LinkAnswer = { status: "pending" } | { status: "expired" } | { status: "linked"; token: string };
+
+/** Polls a link until it is confirmed (the session token), expired or past its deadline. */
+async function waitForLink(
+  platform: "Stremio" | "Nuvio",
+  path: string,
   ticket: string,
   signal: AbortSignal,
-  options: PollOptions = {},
+  options: PollOptions,
 ): Promise<string> {
   const intervalMs = options.intervalMs ?? 2000;
   const timeoutMs = options.timeoutMs ?? 120000;
   const deadline = Date.now() + timeoutMs;
 
   for (;;) {
-    if (signal.aborted) throw new Error("Stremio linking aborted");
+    if (signal.aborted) throw new Error(`${platform} linking aborted`);
 
-    let answer: { status: "pending" } | { status: "linked"; token: string };
+    let answer: LinkAnswer;
     try {
-      answer = await post("/unseen/stremio/links", { ticket }, signal);
+      answer = await post(path, { ticket }, signal);
     } catch (error) {
-      if (signal.aborted) throw new Error("Stremio linking aborted");
+      if (signal.aborted) throw new Error(`${platform} linking aborted`);
       throw error;
     }
     if (answer.status === "linked") return answer.token;
+    if (answer.status === "expired") throw new Error(`${platform} linking expired`);
 
-    if (Date.now() >= deadline) throw new Error("Stremio linking timed out");
+    if (Date.now() >= deadline) throw new Error(`${platform} linking timed out`);
     await sleepOrAbort(intervalMs, signal);
   }
+}
+
+/**
+ * Waits for the member to confirm the code in Stremio, then returns the session
+ * of the Stremboxd Account it signed them in to. The Stremio key itself never
+ * reaches the browser: the Unseen relay reads and keeps it.
+ */
+export function waitForStremioLink(ticket: string, signal: AbortSignal, options: PollOptions = {}): Promise<string> {
+  return waitForLink("Stremio", "/unseen/stremio/links", ticket, signal, options);
+}
+
+/** A Nuvio pairing code handed out by Unseen, with the ticket that proves this page asked for it. */
+export interface UnseenNuvioCode {
+  code: string;
+  link: string;
+  pollIntervalMs: number;
+  ticket: string;
+}
+
+export async function requestNuvioLinkCode(): Promise<UnseenNuvioCode> {
+  const { code, link, pollIntervalMs, ticket } = await post<UnseenNuvioCode>("/unseen/nuvio/link-codes");
+  return { code, link, pollIntervalMs, ticket };
+}
+
+/** Same as waitForStremioLink for Nuvio: the relay keeps the Nuvio session, the page gets ours. */
+export function waitForNuvioLink(ticket: string, signal: AbortSignal, options: PollOptions = {}): Promise<string> {
+  return waitForLink("Nuvio", "/unseen/nuvio/links", ticket, signal, options);
 }

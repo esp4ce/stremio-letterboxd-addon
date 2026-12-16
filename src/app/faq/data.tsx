@@ -218,6 +218,10 @@ export const SECTIONS: { title: string; items: FAQItem[] }[] = [
         a: "No. This is an unofficial source-available addon, not affiliated with or endorsed by Letterboxd.",
       },
       {
+        q: "What does Unseen keep when I link Stremio or Nuvio?",
+        a: "Your Stremio or Nuvio account id, and your Stremio key or Nuvio session, encrypted on a separate service that only Unseen uses. Never your email or password.",
+      },
+      {
         q: "What data do you store?",
         a: "For logged-in users: username, display name, an encrypted session token, and preferences. For Supporters who use the Watched catalog, we also keep the list of films you've marked as watched, with the date and your rating, so it can be sorted and filtered quickly; it is deleted after 30 days without use. Nothing else. Anonymous use is fully stateless.",
       },
