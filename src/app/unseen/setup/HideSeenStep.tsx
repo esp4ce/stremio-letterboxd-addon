@@ -19,6 +19,7 @@ import { TRASH_PATH } from "../../configure/components/constants";
 import { allowanceOf, catalogsUsed, filterChoice, pausedCatalogs, withFirstChoices, type Allowance } from "../../../lib/unseen-allowance";
 import { BackupsPanel } from "./BackupsPanel";
 import { SeenSetSettingsPanel } from "./SeenSetSettingsPanel";
+import { AddonWatchPanel } from "./AddonWatchPanel";
 import InfoBubble from "../../components/InfoBubble";
 import { ToastStack, useToasts } from "../../components/Toasts";
 import { SupporterPlanCards, useSupporterCheckout } from "../../components/SupporterOffer";
@@ -337,6 +338,15 @@ export function HideSeenStep({ token }: { token: string }) {
       )}
 
       <SeenSetSettingsPanel token={token} notify={showToast} />
+      <AddonWatchPanel
+        token={token}
+        refreshKey={writes + reloads}
+        onChanged={() => {
+          setWrites((n) => n + 1);
+          setReloads((n) => n + 1);
+        }}
+        notify={showToast}
+      />
 
       <div className="mt-8">
         <button type="button" onClick={apply} disabled={busy} className="btn btn-primary w-full sm:w-auto">

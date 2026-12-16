@@ -143,7 +143,7 @@ export function applyChoices(stremioUserId: string, choices: ApplyChoices): Prom
 export interface AddonBackup {
   id: number;
   takenAt: string;
-  before: 'apply' | 'restore' | 'auto-sync';
+  before: 'apply' | 'restore' | 'auto-sync' | 'watcher' | 'restore-addon';
   addonCount: number;
 }
 
@@ -182,4 +182,30 @@ export function readSeenSetSettings(stremioUserId: string): Promise<SeenSetSetti
 /** Applied at the member's next catalog, with no write to their addons. */
 export function saveSeenSetSettings(stremioUserId: string, settings: SeenSetSettings): Promise<SeenSetSettings> {
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/seen-set-settings`, settings);
+}
+
+/** Why the relay changed, or stopped managing, one of the member's addons on its own. */
+export type AddonWatchReason = 'reinstalled' | 'reconfigured' | 'new-addon' | 'unmanaged';
+
+/** The Addon Watcher as the setup page shows it (esp4ce/unseen-core#13). */
+export interface AddonWatch {
+  /** "Filter new addons automatically". */
+  filterNewAddons: boolean;
+  /** Addons whose Wrapped Addon the member removed by hand: no longer managed, each restorable alone. */
+  unmanaged: Array<{ manifestId: string; name: string }>;
+  /** What the relay did on its own, newest first. */
+  journal: Array<{ at: string; manifestId: string; name: string; reason: AddonWatchReason }>;
+}
+
+export function readAddonWatch(stremioUserId: string): Promise<AddonWatch> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/addon-watch`, undefined, 'GET');
+}
+
+export function saveAddonWatchSettings(stremioUserId: string, settings: { filterNewAddons: boolean }): Promise<AddonWatch> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/addon-watch/settings`, settings);
+}
+
+/** Restore of one addon no longer managed, saved first by the relay; the others stay filtered. */
+export function restoreUnmanagedAddon(stremioUserId: string, manifestId: string): Promise<{ status: 'restored' }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/addon-watch/restore`, { manifestId });
 }

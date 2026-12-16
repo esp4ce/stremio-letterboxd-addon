@@ -17,7 +17,13 @@ const MESSAGES = {
 /** How long a message from this section stays on screen. */
 const NOTICE_MS = 6000;
 
-const BEFORE = { apply: "Before Apply", restore: "Before Restore", "auto-sync": "Before Auto-sync" } as const;
+const BEFORE = {
+  apply: "Before Apply",
+  restore: "Before Restore",
+  "auto-sync": "Before Auto-sync",
+  watcher: "Before Unseen kept your addons in step",
+  "restore-addon": "Before restoring one addon",
+} as const;
 
 /**
  * The copies of the member's addon list the relay saved before each write, with Undo (the last
