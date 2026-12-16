@@ -20,7 +20,7 @@ declare module 'fastify' {
  * Defence in depth against CSRF on cookie sessions: SameSite=Lax already keeps the cookie away
  * from cross-site requests, this rejects any write that claims a foreign origin.
  */
-function isForeignWrite(request: FastifyRequest): boolean {
+export function isForeignWrite(request: FastifyRequest): boolean {
   if (!MUTATING_METHODS.has(request.method)) return false;
   const origin = request.headers.origin;
   return Boolean(origin && !corsOrigins.includes(origin));
@@ -61,6 +61,16 @@ export async function authMiddleware(
  * revocation and Origin rules as sessionMiddleware.
  */
 export async function accountSessionMiddleware(request: FastifyRequest, reply: FastifyReply) {
+  await optionalAccountSessionMiddleware(request, reply);
+  if (reply.sent) return;
+  if (!request.accountUser) return reply.status(401).send({ error: 'Invalid or expired session', code: 'NO_SESSION' });
+}
+
+/**
+ * accountSessionMiddleware for a route that also serves a member not signed in to Unseen:
+ * `request.accountUser` stays unset without a valid session. A foreign-origin write is still refused.
+ */
+export async function optionalAccountSessionMiddleware(request: FastifyRequest, reply: FastifyReply) {
   const bearer = request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7) : null;
   if (!bearer && isForeignWrite(request)) return reply.status(403).send({ error: 'Forbidden origin' });
 
@@ -68,10 +78,20 @@ export async function accountSessionMiddleware(request: FastifyRequest, reply: F
   const session = token ? await accountOfToken(token) : null;
   if (!session) {
     if (!bearer && token) clearUnseenSessionCookie(reply);
-    return reply.status(401).send({ error: 'Invalid or expired session', code: 'NO_SESSION' });
+    return;
   }
   request.userPayload = session.payload;
   request.accountUser = session.user;
+}
+
+/**
+ * The Letterboxd account signed in on Stremboxd in this browser (its sb_session cookie), or null.
+ * Read only, never cleared: Unseen leaves the Stremboxd session as it is.
+ */
+export async function readStremboxdSessionMember(request: FastifyRequest): Promise<Member | null> {
+  const token = readSessionToken(request);
+  const session = token ? await accountOfToken(token) : null;
+  return session && isMember(session.user) ? session.user : null;
 }
 
 /**

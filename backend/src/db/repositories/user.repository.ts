@@ -143,6 +143,31 @@ export function createAccountWithIdentity(provider: Exclude<IdentityProvider, 'l
   })();
 }
 
+/**
+ * Links a Letterboxd account no Stremboxd Account holds yet to this account (born from Stremio or
+ * Nuvio): it keeps its id, so its Polar customer and its sessions stay as they are.
+ */
+export function attachLetterboxd(userId: string, input: CreateUserInput): Member {
+  const db = getDb();
+  return db.transaction(() => {
+    db.prepare(`
+      UPDATE users
+      SET letterboxd_id = ?, letterboxd_username = ?, letterboxd_display_name = ?, encrypted_refresh_token = ?,
+          token_expires_at = ?, tier = 2, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(
+      input.letterboxdId,
+      input.letterboxdUsername,
+      input.letterboxdDisplayName ?? null,
+      encrypt(input.refreshToken),
+      input.tokenExpiresAt?.toISOString() ?? null,
+      userId
+    );
+    linkIdentity(userId, 'letterboxd', input.letterboxdId);
+    return findMemberById(userId)!;
+  })();
+}
+
 export function updateUser(id: string, input: UpdateUserInput): User | null {
   const db = getDb();
   const updates: string[] = [];

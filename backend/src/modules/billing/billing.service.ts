@@ -11,6 +11,7 @@ import {
   type CheckoutOffer,
 } from '../../lib/polar.js';
 import { isSupporter } from '../../lib/entitlement.js';
+import { listAbsorbedIds } from '../../db/repositories/account-merge.repository.js';
 import { createCache } from '../../lib/cache.js';
 
 const logger = createChildLogger('billing-service');
@@ -110,6 +111,21 @@ export function clearEntitlementCache(): void {
   entitlementCache.clear();
 }
 
+/** Drops what is known of one account's access, after its Polar customers changed (account merge). */
+export function forgetEntitlement(userId: string): void {
+  entitlementCache.delete(userId);
+}
+
+/**
+ * Supporter access of the account, or of any account merged into it: Polar keeps each one's
+ * subscription under its own external id.
+ */
+async function isAnySupporter(userId: string): Promise<boolean> {
+  const ids = [userId, ...listAbsorbedIds(userId)];
+  const states = await Promise.all(ids.map((id) => getCustomerState(id)));
+  return states.some((state) => isSupporter(state));
+}
+
 /** Use wherever a negative answer triggers a destructive action; see getEntitlement() for the simple case. */
 export async function getEntitlementStatus(
   userId: string,
@@ -144,7 +160,7 @@ async function lookUpEntitlement(
   now: number
 ): Promise<EntitlementStatus> {
   try {
-    const entitled = isSupporter(await getCustomerState(userId));
+    const entitled = await isAnySupporter(userId);
     entitlementCache.set(userId, { entitled, trustworthy: true, fetchedAt: now, attemptedAt: now });
     return { entitled, trustworthy: true };
   } catch (err) {
