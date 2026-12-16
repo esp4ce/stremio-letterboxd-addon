@@ -1,0 +1,55 @@
+import { sleepOrAbort, type LinkCode, type PollOptions } from "./stremio-sync";
+
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001";
+
+/** A Stremio link code handed out by Unseen, with the ticket that proves this page asked for it. */
+export interface UnseenLinkCode extends LinkCode {
+  ticket: string;
+}
+
+async function post<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`${BACKEND_URL}${path}`, {
+    method: "POST",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok) throw new Error(`Unseen request failed with status ${response.status}`);
+  return (await response.json()) as T;
+}
+
+export async function requestStremioLinkCode(): Promise<UnseenLinkCode> {
+  const { code, link, qrcode, ticket } = await post<UnseenLinkCode>("/unseen/stremio/link-codes");
+  return { code, link, qrcode, ticket };
+}
+
+/**
+ * Waits for the member to confirm the code in Stremio, then returns the session
+ * of the Stremboxd Account it signed them in to. The Stremio key itself never
+ * reaches the browser: the Unseen relay reads and keeps it.
+ */
+export async function waitForStremioLink(
+  ticket: string,
+  signal: AbortSignal,
+  options: PollOptions = {},
+): Promise<string> {
+  const intervalMs = options.intervalMs ?? 2000;
+  const timeoutMs = options.timeoutMs ?? 120000;
+  const deadline = Date.now() + timeoutMs;
+
+  for (;;) {
+    if (signal.aborted) throw new Error("Stremio linking aborted");
+
+    let answer: { status: "pending" } | { status: "linked"; token: string };
+    try {
+      answer = await post("/unseen/stremio/links", { ticket }, signal);
+    } catch (error) {
+      if (signal.aborted) throw new Error("Stremio linking aborted");
+      throw error;
+    }
+    if (answer.status === "linked") return answer.token;
+
+    if (Date.now() >= deadline) throw new Error("Stremio linking timed out");
+    await sleepOrAbort(intervalMs, signal);
+  }
+}
