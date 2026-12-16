@@ -7,12 +7,15 @@ import { createAccountWithIdentity, findUserById, updateLastLogin, type User } f
 import {
   applyHideSeen,
   createStremioLinkCode,
+  listAddonBackups,
   listStremioAddons,
   readNuvioLink,
   readStremioLink,
   RelayRejectedError,
   RelayUnavailableError,
+  restoreAddons,
   startNuvioPairing,
+  undoLastWrite,
 } from './relay-client.js';
 
 /** A ticket binds a link code to the browser that asked for it (see codeFromTicket). */
@@ -87,6 +90,10 @@ function sendNoStremio(reply: FastifyReply) {
 
 /** Relay failures as the setup page understands them. */
 function sendRelayError(reply: FastifyReply, error: unknown) {
+  if (error instanceof RelayRejectedError && error.status === 409) {
+    const code = error.reason === 'Addons changed since' ? 'ADDONS_CHANGED' : 'NOTHING_TO_UNDO';
+    return reply.status(409).send({ error: error.reason ?? 'Conflict', code });
+  }
   if (error instanceof RelayRejectedError) {
     // 404: the relay no longer holds this member's Stremio key; linking again restores it.
     return error.status === 404 ? sendNoStremio(reply) : reply.status(400).send({ error: 'Invalid choice', code: 'INVALID_CHOICE' });
@@ -96,19 +103,28 @@ function sendRelayError(reply: FastifyReply, error: unknown) {
 }
 
 export async function unseenRoutes(app: FastifyInstance) {
-  app.get(
-    '/unseen/stremio/addons',
-    { preHandler: accountSessionMiddleware, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
-    async (request, reply) => {
-      const stremioUserId = stremioUserIdOf(request.userPayload!.sub);
-      if (!stremioUserId) return sendNoStremio(reply);
-      try {
-        return await listStremioAddons(stremioUserId);
-      } catch (error) {
-        return sendRelayError(reply, error);
-      }
-    },
-  );
+  /** A signed-in member's request carried to the relay, for their linked Stremio account. */
+  const memberRoute = (method: 'GET' | 'POST', url: string, max: number, call: (stremioUserId: string) => Promise<unknown>) =>
+    app.route({
+      method,
+      url,
+      preHandler: accountSessionMiddleware,
+      config: { rateLimit: { max, timeWindow: '1 minute' } },
+      handler: async (request, reply) => {
+        const stremioUserId = stremioUserIdOf(request.userPayload!.sub);
+        if (!stremioUserId) return sendNoStremio(reply);
+        try {
+          return await call(stremioUserId);
+        } catch (error) {
+          return sendRelayError(reply, error);
+        }
+      },
+    });
+
+  memberRoute('GET', '/unseen/stremio/addons', 30, listStremioAddons);
+  memberRoute('GET', '/unseen/stremio/backups', 30, listAddonBackups);
+  memberRoute('POST', '/unseen/stremio/undo', 10, undoLastWrite);
+  memberRoute('POST', '/unseen/stremio/restore', 10, restoreAddons);
 
   app.post(
     '/unseen/stremio/apply',

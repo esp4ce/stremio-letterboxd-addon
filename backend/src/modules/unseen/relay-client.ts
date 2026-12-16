@@ -11,9 +11,15 @@ export class RelayUnavailableError extends Error {
   }
 }
 
-/** The relay refused the request itself (400 invalid choice, 404 Stremio not linked there). */
+/**
+ * The relay refused the request itself: 400 invalid choice, 404 Stremio not linked there,
+ * 409 a write it will not make now (`reason` says which).
+ */
 export class RelayRejectedError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly reason: string | null = null,
+  ) {
     super(`Unseen relay refused the request (${status})`);
     this.name = 'RelayRejectedError';
   }
@@ -37,7 +43,10 @@ async function callRelay<T>(path: string, body?: unknown, method: 'GET' | 'POST'
   } catch {
     throw new RelayUnavailableError();
   }
-  if (response.status === 400 || response.status === 404) throw new RelayRejectedError(response.status);
+  if (response.status === 400 || response.status === 404 || response.status === 409) {
+    const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
+    throw new RelayRejectedError(response.status, typeof body?.error === 'string' ? body.error : null);
+  }
   if (!response.ok) throw new RelayUnavailableError();
   return (await response.json()) as T;
 }
@@ -102,4 +111,26 @@ export interface HideSeenChoices {
 
 export function applyHideSeen(stremioUserId: string, choices: HideSeenChoices): Promise<{ status: 'applied' }> {
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/apply`, choices);
+}
+
+/** A copy of the member's addon list the relay took before a write; nothing from the addons themselves. */
+export interface AddonBackup {
+  id: number;
+  takenAt: string;
+  before: 'apply' | 'restore';
+  addonCount: number;
+}
+
+export function listAddonBackups(stremioUserId: string): Promise<{ backups: AddonBackup[] }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/backups`, undefined, 'GET');
+}
+
+/** Puts back the list saved before the last write; refused once the member changed their addons since. */
+export function undoLastWrite(stremioUserId: string): Promise<{ status: 'undone' }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/undo`);
+}
+
+/** Restore: every Wrapped Addon points at its origin again, in place, after a backup. */
+export function restoreAddons(stremioUserId: string): Promise<{ status: 'restored' | 'nothing-to-restore' }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/restore`);
 }
