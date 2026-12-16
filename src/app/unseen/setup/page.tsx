@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import SiteHeader from "../../components/SiteHeader";
 import Footer from "../../components/Footer";
-import TransitionLink from "../../components/TransitionLink";
 import { StremioLinkCodePanel } from "../../components/StremioLinkCodePanel";
 import { NuvioLinkCodePanel } from "../../components/NuvioLinkCodePanel";
 import { ConfigureSteps } from "../../configure/components/ConfigureSteps";
 import { HideSeenStep } from "./HideSeenStep";
+import { SITE_URL } from "../../../lib/seo";
 import {
   requestNuvioLinkCode,
   requestStremioLinkCode,
@@ -116,9 +116,10 @@ export default function UnseenSetup() {
             Your Stremboxd account is ready.
           </p>
           <p className="mt-8 text-center">
-            <TransitionLink href="/" className="link-quiet py-2 text-[14px]">
+            {/* Unseen has its own address: Stremboxd's pages are on the main site. */}
+            <a href={SITE_URL} className="link-quiet py-2 text-[14px]">
               Back to Stremboxd
-            </TransitionLink>
+            </a>
           </p>
         </div>
       </Frame>
@@ -159,9 +160,9 @@ export default function UnseenSetup() {
                   <button type="button" onClick={() => link("Nuvio")} disabled={step !== "idle"} className="btn btn-primary w-full sm:w-auto">
                     {step === "Nuvio" ? "Getting a code…" : "Link Nuvio"}
                   </button>
-                  <TransitionLink href="/#supporter" className="link-quiet py-2 text-sm">
+                  <a href={`${SITE_URL}/#supporter`} className="link-quiet py-2 text-sm">
                     See what Supporter adds
-                  </TransitionLink>
+                  </a>
                 </div>
                 {error && (
                   <p className="mt-3 text-[14px] text-red-400" role="alert">
