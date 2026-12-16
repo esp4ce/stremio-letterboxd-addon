@@ -112,7 +112,7 @@ export async function undoLastWrite(token: string): Promise<UndoOutcome> {
 export interface AddonBackup {
   id: number;
   takenAt: string;
-  before: "apply" | "restore" | "auto-sync";
+  before: "apply" | "restore" | "auto-sync" | "watcher" | "restore-addon";
   addonCount: number;
 }
 
@@ -142,4 +142,30 @@ export async function readSeenSetSettings(token: string): Promise<SeenSetSetting
 /** Saved on the relay; the member's catalogs follow from the next one Stremio loads, with no write to their addons. */
 export async function saveSeenSetSettings(token: string, settings: SeenSetSettings): Promise<SeenSetSettings> {
   return call<SeenSetSettings>(token, "POST", "/unseen/stremio/seen-set-settings", settings);
+}
+
+/** Why Unseen changed, or stopped managing, one of the member's addons on its own. */
+export type AddonWatchReason = "reinstalled" | "reconfigured" | "new-addon" | "unmanaged";
+
+/** Unseen keeping the member's addons in step (esp4ce/unseen-core#13). */
+export interface AddonWatch {
+  /** "Filter new addons automatically": a new catalog addon is filtered on its own, within the free allowance. */
+  filterNewAddons: boolean;
+  /** Addons whose Unseen version the member removed in Stremio: no longer managed, each restorable alone. */
+  unmanaged: Array<{ manifestId: string; name: string }>;
+  /** What Unseen did on its own, newest first. */
+  journal: Array<{ at: string; manifestId: string; name: string; reason: AddonWatchReason }>;
+}
+
+export async function readAddonWatch(token: string): Promise<AddonWatch> {
+  return call<AddonWatch>(token, "GET", "/unseen/stremio/addon-watch");
+}
+
+export async function saveAddonWatchSettings(token: string, filterNewAddons: boolean): Promise<AddonWatch> {
+  return call<AddonWatch>(token, "POST", "/unseen/stremio/addon-watch/settings", { filterNewAddons });
+}
+
+/** Puts one addon no longer managed back as it was before Unseen, after a backup; the others stay filtered. */
+export async function restoreUnmanagedAddon(token: string, manifestId: string): Promise<void> {
+  await call(token, "POST", "/unseen/stremio/addon-watch/restore", { manifestId });
 }
