@@ -109,3 +109,6 @@ skills-lock.json
 /tests/
 /.tests-git/
 /.private-tests/
+
+# Railway IaC migration snapshot (holds project/service IDs)
+.railway/.cac-migration.json
