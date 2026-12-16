@@ -10,6 +10,8 @@ import {
 import {
   upsertUser,
   getUserPreferences,
+  type CreateUserInput,
+  type Member,
   type UserPreferences,
 } from '../../db/repositories/user.repository.js';
 import { signUserToken } from '../../lib/jwt.js';
@@ -144,12 +146,17 @@ export function sendUpstreamFailure(reply: FastifyReply, error: unknown): boolea
   return true;
 }
 
-export async function loginUser(
-  username: string,
-  password: string,
-  totp?: string,
-  rememberMe = true
-): Promise<AuthResult> {
+/** A Letterboxd account the member proved they hold, with the tokens its password gave. */
+export interface LetterboxdSignIn {
+  member: { id: string; username: string; displayName: string | null };
+  tokens: { access_token: string; refresh_token: string; expires_in: number };
+}
+
+/**
+ * Checks a Letterboxd username and password (and 2FA code), and reads the account they open.
+ * Throws AuthenticationError with the member-facing code. Writes nothing.
+ */
+export async function authenticateLetterboxd(username: string, password: string, totp?: string): Promise<LetterboxdSignIn> {
   logger.info({ username, has2fa: !!totp }, 'Login attempt');
 
   let tokens;
@@ -197,14 +204,44 @@ export async function loginUser(
     );
   }
 
-  const user = upsertUser({
-    letterboxdId: letterboxdUser.member.id,
-    letterboxdUsername: letterboxdUser.member.username,
-    letterboxdDisplayName: letterboxdUser.member.displayName,
+  return {
+    member: {
+      id: letterboxdUser.member.id,
+      username: letterboxdUser.member.username,
+      displayName: letterboxdUser.member.displayName ?? null,
+    },
+    tokens,
+  };
+}
+
+/** The Letterboxd profile and refresh token a sign-in stores on the account. */
+export function letterboxdInputOf({ member, tokens }: LetterboxdSignIn): CreateUserInput {
+  return {
+    letterboxdId: member.id,
+    letterboxdUsername: member.username,
+    letterboxdDisplayName: member.displayName ?? undefined,
     refreshToken: tokens.refresh_token,
     tokenExpiresAt: new Date(Date.now() + tokens.expires_in * 1000),
-  });
+  };
+}
+
+/** Signs the member in to the Stremboxd Account of this Letterboxd account, created on first sign-in. */
+export function recordLetterboxdSignIn(signIn: LetterboxdSignIn): Member {
+  const user = upsertUser(letterboxdInputOf(signIn));
   resumeWatchedLibrary(user.id);
+  return user;
+}
+
+export async function loginUser(
+  username: string,
+  password: string,
+  totp?: string,
+  rememberMe = true
+): Promise<AuthResult> {
+  const signIn = await authenticateLetterboxd(username, password, totp);
+  const { tokens } = signIn;
+  const letterboxdUser = { member: signIn.member };
+  const user = recordLetterboxdSignIn(signIn);
 
   // A login is rare and decides the cookie TTL, so always ask Polar.
   const entitled = await getEntitlement(user.id, { fresh: true });
