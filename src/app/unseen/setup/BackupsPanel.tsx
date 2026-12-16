@@ -23,8 +23,11 @@ const BEFORE = { apply: "Before Hide seen", restore: "Before Restore" } as const
 export function BackupsPanel({ token, refreshKey, onChanged }: { token: string; refreshKey: number; onChanged: () => void }) {
   const [backups, setBackups] = useState<AddonBackup[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirmingRestore, setConfirmingRestore] = useState(false);
-  const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
+  // Both are tied to the refreshKey they were set under: a write made elsewhere on the page makes them out of date.
+  const [confirmingAt, setConfirmingAt] = useState<number | null>(null);
+  const [shown, setMessage] = useState<{ text: string; failed: boolean; at: number } | null>(null);
+  const message = shown?.at === refreshKey ? shown : null;
+  const confirmingRestore = confirmingAt === refreshKey;
   const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
@@ -37,16 +40,17 @@ export function BackupsPanel({ token, refreshKey, onChanged }: { token: string; 
     };
   }, [token, refreshKey, reloads]);
 
+
   const run = async (action: () => Promise<keyof typeof MESSAGES>) => {
     setBusy(true);
     setMessage(null);
-    setConfirmingRestore(false);
+    setConfirmingAt(null);
     try {
       const outcome = await action();
-      setMessage({ text: MESSAGES[outcome], failed: outcome === "addons-changed" });
+      setMessage({ text: MESSAGES[outcome], failed: outcome === "addons-changed", at: refreshKey });
       if (outcome === "undone" || outcome === "restored") onChanged();
     } catch {
-      setMessage({ text: "Your addons could not be updated. Nothing was changed; try again.", failed: true });
+      setMessage({ text: "Your addons could not be updated. Nothing was changed; try again.", failed: true, at: refreshKey });
     } finally {
       setBusy(false);
       setReloads((n) => n + 1);
@@ -90,7 +94,7 @@ export function BackupsPanel({ token, refreshKey, onChanged }: { token: string; 
             Put every addon back as before Unseen
           </button>
         ) : (
-          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmingRestore(true)}>
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmingAt(refreshKey)}>
             Restore
           </button>
         )}
