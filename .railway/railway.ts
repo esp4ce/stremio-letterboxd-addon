@@ -5,7 +5,7 @@ import { defineRailway, github, project, service, volume } from "railway/iac";
 export const partial = "stremio-letterboxd-addons";
 export default defineRailway(() => {
   // SQLite database. Declared here so no plan ever detaches it.
-  const database = volume("stremio-letterboxd-addons-volume", { region: "us-west2", sizeMB: 5000 });
+  const database = volume("stremio-letterboxd-addons-volume", { region: "us-west2", sizeMB: 20000 });
 
   const stremioLetterboxdAddons = service("stremio-letterboxd-addons", {
     source: github("esp4ce/stremio-letterboxd-addon", { branch: "main", checkSuites: false, rootDirectory: "/backend" }),

@@ -389,17 +389,24 @@ export const CONFIGURE_PAGE_URL = 'https://stremboxd.com/configure';
 
 /**
  * A 200 page that sends the visitor on to `url`. Used where a plain 3xx is refused:
- * Stremio's catalog publisher fetches an addon's /configure and accepts only a 200.
+ * Stremio's catalog publisher fetches an addon's /configure and accepts only a 200,
+ * and it also rejects the addon (error 9903) when the body contains `http-equiv=`,
+ * so the redirect is done with an inline script, never a meta refresh.
  */
 export function buildRedirectPage(url: string): string {
   const safeUrl = escapeHtml(url);
+  // JSON-encode for the script, and escape `<`, `>` and `&` so the value cannot close the tag.
+  const scriptUrl = JSON.stringify(url)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
   return `<!DOCTYPE html>
 <html>
   <head>
     <meta charset="UTF-8">
     <title>Stremboxd</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="refresh" content="0; url=${safeUrl}">
+    <script>location.replace(${scriptUrl});</script>
   </head>
   <body style="${BASE_BODY_STYLE}">
     <a href="${safeUrl}" style="color: #a1a1aa; font-size: 0.875rem;">Continue to Stremboxd</a>
