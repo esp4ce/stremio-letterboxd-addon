@@ -85,3 +85,8 @@ export const tmdbConfig = {
 export const serverConfig = {
   publicUrl: config.PUBLIC_URL,
 } as const;
+
+export const relayConfig = {
+  url: config.RELAY_URL,
+  serviceSecret: config.RELAY_SERVICE_SECRET,
+} as const;

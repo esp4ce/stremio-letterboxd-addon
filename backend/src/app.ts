@@ -16,6 +16,7 @@ import { stremioRoutes } from './modules/stremio/stremio.routes.js';
 import { dashboardRoutes } from './modules/dashboard/dashboard.routes.js';
 import { billingRoutes } from './modules/billing/billing.routes.js';
 import { nativeSyncRoutes } from './modules/native-sync/native-sync.routes.js';
+import { unseenRoutes } from './modules/unseen/unseen.routes.js';
 import { generateBaseManifest } from './modules/stremio/stremio.service.js';
 import { sendHtml, buildRedirectPage, CONFIGURE_PAGE_URL } from './modules/stremio/action/action-html.js';
 import { startMemoryGuard } from './lib/memory-guard.js';
@@ -151,6 +152,7 @@ export async function buildApp(httpsOptions?: ServerOptions) {
   await app.register(dashboardRoutes);
   await app.register(billingRoutes);
   await app.register(nativeSyncRoutes);
+  await app.register(unseenRoutes);
 
   // Each request runs in its own upstream context, reported on its completion line.
   const upstreamContexts = new WeakMap<object, RequestUpstreamContext>();

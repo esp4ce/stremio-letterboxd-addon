@@ -58,6 +58,11 @@ export const envSchema = z.object({
 
   TMDB_API_KEY: z.string().min(1).optional(),
 
+  // Unseen relay (esp4ce/unseen-core), reached over Railway's private network.
+  // Optional: unset means the /unseen routes answer 503.
+  RELAY_URL: z.string().url().optional(),
+  RELAY_SERVICE_SECRET: z.string().min(32, 'RELAY_SERVICE_SECRET must be at least 32 characters').optional(),
+
   POSTHOG_API_KEY: z.string().min(1).optional(),
   POSTHOG_HOST: z.string().url().default('https://us.i.posthog.com'),
 
