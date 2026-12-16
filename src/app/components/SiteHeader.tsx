@@ -41,7 +41,8 @@ export default function SiteHeader({ children }: { children?: ReactNode }) {
         ? "faq"
         : null;
 
-  const onConfigure = pathname.startsWith("/configure");
+  // Inside a setup flow (the addon's or Unseen's), the install call to action would pull the member out of it.
+  const inSetupFlow = pathname.startsWith("/configure") || pathname.startsWith("/unseen/setup");
 
   return (
     <header className="relative z-10 mx-auto w-full max-w-[1600px] px-4 pb-4 pt-3.5 sm:px-6 lg:px-8">
@@ -95,7 +96,7 @@ export default function SiteHeader({ children }: { children?: ReactNode }) {
         <div className="order-2 ml-auto flex items-center gap-3 sm:order-3 sm:ml-0 sm:flex-1 sm:justify-end sm:gap-4">
           {children}
           <ThemeToggle />
-          {!onConfigure && (
+          {!inSetupFlow && (
             <TransitionLink
               href="/configure"
               trackTarget="configure"
