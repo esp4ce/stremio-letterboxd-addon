@@ -1,8 +1,8 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { verifyUserToken, type UserTokenPayload } from '../lib/jwt.js';
-import { clearSessionCookie, readSessionToken } from '../lib/session-cookie.js';
+import { clearSessionCookie, clearUnseenSessionCookie, readSessionToken, readUnseenSessionToken } from '../lib/session-cookie.js';
 import { corsOrigins } from '../config/index.js';
-import { findUserById, isMember, type Member } from '../db/repositories/user.repository.js';
+import { findUserById, isMember, type Member, type User } from '../db/repositories/user.repository.js';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -11,7 +11,28 @@ declare module 'fastify' {
     userPayload?: UserTokenPayload;
     /** Set by sessionMiddleware: always an account with a Letterboxd identity. */
     sessionUser?: Member;
+    /** Set by accountSessionMiddleware: any Stremboxd Account, with or without Letterboxd. */
+    accountUser?: User;
   }
+}
+
+/**
+ * Defence in depth against CSRF on cookie sessions: SameSite=Lax already keeps the cookie away
+ * from cross-site requests, this rejects any write that claims a foreign origin.
+ */
+function isForeignWrite(request: FastifyRequest): boolean {
+  if (!MUTATING_METHODS.has(request.method)) return false;
+  const origin = request.headers.origin;
+  return Boolean(origin && !corsOrigins.includes(origin));
+}
+
+/** The account a session token signs in to, while the token was issued after its last sign-out. */
+async function accountOfToken(token: string): Promise<{ payload: UserTokenPayload; user: User } | null> {
+  const payload = await verifyUserToken(token);
+  const user = payload ? findUserById(payload.sub) : null;
+  // iat has second resolution: a token minted in the revocation's second is rejected too.
+  if (!payload || !user || (payload.iat ?? 0) <= user.session_epoch) return null;
+  return { payload, user };
 }
 
 export async function authMiddleware(
@@ -35,17 +56,22 @@ export async function authMiddleware(
 }
 
 /**
- * Authenticates any Stremboxd Account, with or without Letterboxd, from the Bearer session
- * the /unseen pages hold in memory. Same revocation rule as sessionMiddleware.
+ * Authenticates any Stremboxd Account, with or without Letterboxd, for the /unseen pages: from
+ * the Unseen session cookie, or from a Bearer token (pages that still hold it in memory). Same
+ * revocation and Origin rules as sessionMiddleware.
  */
 export async function accountSessionMiddleware(request: FastifyRequest, reply: FastifyReply) {
-  const token = request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7) : null;
-  const payload = token ? await verifyUserToken(token) : null;
-  const user = payload ? findUserById(payload.sub) : null;
-  if (!payload || !user || (payload.iat ?? 0) <= user.session_epoch) {
+  const bearer = request.headers.authorization?.startsWith('Bearer ') ? request.headers.authorization.slice(7) : null;
+  if (!bearer && isForeignWrite(request)) return reply.status(403).send({ error: 'Forbidden origin' });
+
+  const token = bearer ?? readUnseenSessionToken(request);
+  const session = token ? await accountOfToken(token) : null;
+  if (!session) {
+    if (!bearer && token) clearUnseenSessionCookie(reply);
     return reply.status(401).send({ error: 'Invalid or expired session', code: 'NO_SESSION' });
   }
-  request.userPayload = payload;
+  request.userPayload = session.payload;
+  request.accountUser = session.user;
 }
 
 /**
@@ -88,13 +114,8 @@ export async function sessionMiddleware(
     return;
   }
 
-  // Defence in depth against CSRF: SameSite=Lax already keeps the cookie away
-  // from cross-site requests, this rejects anything that claims a foreign origin.
-  if (MUTATING_METHODS.has(request.method)) {
-    const origin = request.headers.origin;
-    if (origin && !corsOrigins.includes(origin)) {
-      return reply.status(403).send({ error: 'Forbidden origin' });
-    }
+  if (isForeignWrite(request)) {
+    return reply.status(403).send({ error: 'Forbidden origin' });
   }
 
   const token = readSessionToken(request);

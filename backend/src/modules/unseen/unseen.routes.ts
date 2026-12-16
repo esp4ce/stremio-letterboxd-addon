@@ -1,11 +1,19 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { signJwtToken, signUserToken, verifyJwtToken } from '../../lib/jwt.js';
-import { findIdentity, findIdentityOfUser, type IdentityProvider } from '../../db/repositories/identity.repository.js';
+import { findIdentity, findIdentityOfUser, listIdentitiesOfUser, type IdentityProvider } from '../../db/repositories/identity.repository.js';
 import { accountSessionMiddleware, sessionMiddleware } from '../../middleware/auth.middleware.js';
 import { serverConfig } from '../../config/index.js';
-import { getEntitlement } from '../billing/billing.service.js';
-import { createAccountWithIdentity, findUserById, updateLastLogin, type User } from '../../db/repositories/user.repository.js';
+import { getEntitlement, getEntitlementStatus } from '../billing/billing.service.js';
+import { ENTITLED_SESSION_TTL_SECONDS } from '../../lib/entitlement.js';
+import { clearUnseenSessionCookie, setUnseenSessionCookie } from '../../lib/session-cookie.js';
+import {
+  createAccountWithIdentity,
+  findUserById,
+  revokeUserSessions,
+  updateLastLogin,
+  type User,
+} from '../../db/repositories/user.repository.js';
 import {
   applyChoices,
   autoSyncStremboxd,
@@ -67,9 +75,26 @@ function signInWith(provider: Exclude<IdentityProvider, 'letterboxd'>, providerU
   return createAccountWithIdentity(provider, providerUserId);
 }
 
-/** Like a Letterboxd sign-in without a persisted session, the token is held in the page's memory only (see /auth/login). */
-function signUser(user: User): Promise<string> {
-  return signUserToken({ userId: user.id, letterboxdId: user.letterboxd_id, username: user.letterboxd_username });
+/**
+ * Signs the member in to Unseen: the same token and lifetime as a persistent Stremboxd session,
+ * in the Unseen session cookie. The token is also returned for pages that still hold it in memory.
+ */
+async function startUnseenSession(reply: FastifyReply, user: User): Promise<string> {
+  const token = await signUserToken(
+    { userId: user.id, letterboxdId: user.letterboxd_id, username: user.letterboxd_username },
+    ENTITLED_SESSION_TTL_SECONDS,
+  );
+  setUnseenSessionCookie(reply, token);
+  return token;
+}
+
+/** Who is signed in to Unseen, as the setup page shows it: providers only, never an account id. */
+async function sessionView(user: User, options: { fresh?: boolean } = {}) {
+  const identities = listIdentitiesOfUser(user.id).map(({ provider }) =>
+    provider === 'letterboxd' && user.letterboxd_username ? { provider, username: user.letterboxd_username } : { provider },
+  );
+  const { entitled } = await getEntitlementStatus(user.id, options);
+  return { identities, supporter: entitled };
 }
 
 function sendRelayUnavailable(reply: FastifyReply) {
@@ -149,6 +174,27 @@ const autoSyncBodySchema = z.object({ manifestUrl: z.string().min(1).max(2048) }
 const installUrlOf = (userId: string) => `${serverConfig.publicUrl}/stremio/${userId}/manifest.json`;
 
 export async function unseenRoutes(app: FastifyInstance) {
+  /**
+   * Restores the Unseen session on reload, and slides it: an active member never reaches its end.
+   * `?fresh=1` asks billing again, right after a checkout.
+   */
+  app.get(
+    '/unseen/session',
+    { preHandler: accountSessionMiddleware, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request: FastifyRequest<{ Querystring: { fresh?: string } }>, reply) => {
+      const user = request.accountUser!;
+      await startUnseenSession(reply, user);
+      return sessionView(user, { fresh: request.query.fresh === '1' });
+    },
+  );
+
+  /** Signs out everywhere, like /auth/logout: a stolen copy of the token stops working too. */
+  app.post('/unseen/logout', { preHandler: accountSessionMiddleware }, async (request, reply) => {
+    revokeUserSessions(request.accountUser!.id);
+    clearUnseenSessionCookie(reply);
+    return { success: true };
+  });
+
   /** A signed-in member's request carried to the relay, for their linked Stremio account. */
   const memberRoute = (method: 'GET' | 'POST', url: string, max: number, call: (stremioUserId: string) => Promise<unknown>) =>
     app.route({
@@ -282,7 +328,7 @@ export async function unseenRoutes(app: FastifyInstance) {
         const link = await readStremioLink(code);
         if (link.status === 'pending') return { status: 'pending' };
 
-        return { status: 'linked', token: await signUser(signInWith('stremio', link.stremioUserId)) };
+        return { status: 'linked', token: await startUnseenSession(reply, signInWith('stremio', link.stremioUserId)) };
       } catch (error) {
         if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
         throw error;
@@ -316,7 +362,7 @@ export async function unseenRoutes(app: FastifyInstance) {
       try {
         const link = await readNuvioLink(pairing.deviceCode, pairing.nonce);
         if (link.status !== 'linked') return { status: link.status };
-        return { status: 'linked', token: await signUser(signInWith('nuvio', link.nuvioUserId)) };
+        return { status: 'linked', token: await startUnseenSession(reply, signInWith('nuvio', link.nuvioUserId)) };
       } catch (error) {
         if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
         throw error;
