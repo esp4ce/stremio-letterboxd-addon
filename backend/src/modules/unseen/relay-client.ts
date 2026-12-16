@@ -96,6 +96,10 @@ export interface UnseenCatalog {
   filtered: boolean;
   hidable: boolean;
   hidden: boolean;
+  /** Filtered past a free member's allowance: served unfiltered until supporter access is back. */
+  paused: boolean;
+  /** Where the member's first choice of it falls among the catalogs they filter (1 = first); null when not filtered. */
+  chosenRank: number | null;
 }
 
 export interface UnseenAddon {
@@ -103,10 +107,19 @@ export interface UnseenAddon {
   name: string;
   wrappable: boolean;
   removable: boolean;
+  /** Whether its filtered catalogs count toward the free allowance: every addon's but Stremboxd's. */
+  countsTowardAllowance: boolean;
   catalogs: UnseenCatalog[];
 }
 
-export function listStremioAddons(stremioUserId: string): Promise<{ addons: UnseenAddon[] }> {
+/** The member's addons, with their supporter access as the relay knows it (null: unknown) and the free allowance. */
+export interface UnseenAddons {
+  addons: UnseenAddon[];
+  supporter: boolean | null;
+  freeCatalogs: number;
+}
+
+export function listStremioAddons(stremioUserId: string): Promise<UnseenAddons> {
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/addons`, undefined, 'GET');
 }
 

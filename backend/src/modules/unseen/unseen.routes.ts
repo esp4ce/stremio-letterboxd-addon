@@ -107,6 +107,15 @@ function sendNoStremio(reply: FastifyReply) {
 
 /** Relay failures as the setup page understands them. */
 function sendRelayError(reply: FastifyReply, error: unknown) {
+  if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Supporter access unknown') {
+    return reply
+      .status(503)
+      .header('Retry-After', '30')
+      .send({ error: 'Your supporter access could not be checked, try again shortly', code: 'SUPPORTER_ACCESS_UNKNOWN' });
+  }
+  if (error instanceof RelayRejectedError && error.status === 400 && error.reason === 'Free allowance exceeded') {
+    return reply.status(400).send({ error: 'Free allowance exceeded', code: 'FREE_ALLOWANCE_EXCEEDED' });
+  }
   if (error instanceof RelayRejectedError && error.status === 409) {
     const code = error.reason === 'Addons changed since' ? 'ADDONS_CHANGED' : 'NOTHING_TO_UNDO';
     return reply.status(409).send({ error: error.reason ?? 'Conflict', code });
