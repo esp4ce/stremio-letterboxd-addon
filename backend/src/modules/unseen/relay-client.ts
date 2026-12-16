@@ -85,19 +85,24 @@ export function readNuvioLink(deviceCode: string, nonce: string): Promise<NuvioL
   return callRelay<NuvioLinkStatus>('/nuvio/links', { deviceCode, nonce });
 }
 
-/** A catalog of a member's addon, and whether "Hide seen" can be or is ticked on it. */
+/** A catalog of a member's addon: its names, Hide seen, and whether its row is hidden from the home screen. */
 export interface UnseenCatalog {
   type: string;
   id: string;
+  /** The member's name for it, or its own. */
   name: string;
+  defaultName: string;
   filterable: boolean;
   filtered: boolean;
+  hidable: boolean;
+  hidden: boolean;
 }
 
 export interface UnseenAddon {
   manifestId: string;
   name: string;
   wrappable: boolean;
+  removable: boolean;
   catalogs: UnseenCatalog[];
 }
 
@@ -105,11 +110,19 @@ export function listStremioAddons(stremioUserId: string): Promise<{ addons: Unse
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/addons`, undefined, 'GET');
 }
 
-export interface HideSeenChoices {
-  addons: Array<{ manifestId: string; catalogs: Array<[type: string, id: string]> }>;
+/** Hide seen and the Arrangement: one Apply, one write, saved first. */
+export interface ApplyChoices {
+  addons: Array<{
+    manifestId: string;
+    catalogs: Array<[type: string, id: string]>;
+    names?: Array<[type: string, id: string, name: string]>;
+    hidden?: Array<[type: string, id: string]>;
+  }>;
+  order?: string[];
+  removed?: string[];
 }
 
-export function applyHideSeen(stremioUserId: string, choices: HideSeenChoices): Promise<{ status: 'applied' }> {
+export function applyChoices(stremioUserId: string, choices: ApplyChoices): Promise<{ status: 'applied' }> {
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/apply`, choices);
 }
 
