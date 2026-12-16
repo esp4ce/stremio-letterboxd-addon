@@ -13,7 +13,7 @@ const MESSAGES = {
   "nothing-to-restore": "No addon is filtered by Unseen: nothing to restore.",
 } as const;
 
-const BEFORE = { apply: "Before Hide seen", restore: "Before Restore", "auto-sync": "Before Auto-sync" } as const;
+const BEFORE = { apply: "Before Apply", restore: "Before Restore", "auto-sync": "Before Auto-sync" } as const;
 
 /**
  * The copies of the member's addon list the relay saved before each write, with Undo (the last
