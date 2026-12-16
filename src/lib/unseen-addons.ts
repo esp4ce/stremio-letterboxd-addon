@@ -67,7 +67,7 @@ export async function undoLastWrite(token: string): Promise<UndoOutcome> {
 export interface AddonBackup {
   id: number;
   takenAt: string;
-  before: "apply" | "restore";
+  before: "apply" | "restore" | "auto-sync";
   addonCount: number;
 }
 

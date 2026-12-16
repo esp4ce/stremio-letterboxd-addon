@@ -12,7 +12,8 @@ import { LoginSkeleton } from "./components/LoginSkeleton";
 import ConfigurationModal from "./ConfigurationModal";
 import { Toggle } from "./components/primitives";
 import type { UserPreferences } from "../../types/preferences";
-import { getStremioAccountLocale, readAuthKey, syncAddon, type SyncResult } from "../../lib/stremio-sync";
+import { getStremioAccountLocale, readAuthKey } from "../../lib/stremio-sync";
+import { autoSyncStremio } from "../../lib/stremio-auto-sync";
 import { suggestMetadataLanguage, suggestMetadataLanguageFrom, type MetadataLanguage } from "../../lib/metadata-language";
 import { readSession as readNuvioSession, syncAddon as syncNuvioAddon } from "../../lib/nuvio-sync";
 import { track } from "../../lib/analytics";
@@ -285,7 +286,7 @@ function ConfigureInner() {
   const [isSavingPrefs, setIsSavingPrefs] = useState(false);
   const [isStremioLinked, setIsStremioLinked] = useState(false);
   const [isNuvioLinked, setIsNuvioLinked] = useState(false);
-  const [syncOutcome, setSyncOutcome] = useState<SyncResult | null>(null);
+  const [syncOutcome, setSyncOutcome] = useState<"synced" | "not-installed" | null>(null);
   const [entitled, setEntitled] = useState(false);
   const [suggestedMetadataLanguage, setSuggestedMetadataLanguage] = useState<MetadataLanguage | null>(null);
 
@@ -383,6 +384,25 @@ function ConfigureInner() {
     setTimeout(() => dismissToast(id), durationMs);
   };
 
+
+  // Stremboxd is wrapped by Unseen in Stremio: the browser leaves it alone (ADR 0005).
+  const showManagedByUnseenToast = () => {
+    const id = ++toastIdRef.current;
+    const message = (
+      <>
+        Preferences saved. Your Stremboxd addon in Stremio is managed by Unseen, so it wasn&apos;t changed here. Link this
+        Stremio account on Unseen to keep it in sync.{" "}
+        <TransitionLink
+          href="/unseen/setup"
+          className="whitespace-nowrap text-muted underline decoration-line-strong underline-offset-2 transition-colors hover:text-foreground"
+        >
+          Open Unseen →
+        </TransitionLink>
+      </>
+    );
+    setToasts((prev) => [...prev, { id, message, tone: "upsell" }]);
+    setTimeout(() => dismissToast(id), 8000);
+  };
 
   const formatListResolveError = (message: string) => {
     const normalized = message.replace(/\s+/g, " ").trim();
@@ -877,7 +897,7 @@ function ConfigureInner() {
 
       const authKey = readAuthKey();
       const nuvioSession = readNuvioSession();
-      if ((!authKey && !nuvioSession) || !result.manifestUrl) {
+      if (!result.manifestUrl) {
         setShowConfig(false);
         return;
       }
@@ -885,25 +905,26 @@ function ConfigureInner() {
       if (!entitled) {
         setSyncOutcome(null);
         setShowConfig(false);
-        showUpsellToast(
-          "Preferences saved. Auto-sync to Stremio/Nuvio requires a Stremboxd supporter subscription — reinstall the addon manually to pick up changes, or subscribe for automatic sync.",
-          6000
-        );
+        if (authKey || nuvioSession) {
+          showUpsellToast(
+            "Preferences saved. Auto-sync to Stremio/Nuvio requires a Stremboxd supporter subscription — reinstall the addon manually to pick up changes, or subscribe for automatic sync.",
+            6000
+          );
+        }
         return;
       }
 
-      if (authKey) {
-        try {
-          const outcome = await syncAddon(authKey, result.manifestUrl);
-          if (outcome === "unauthorized") {
-            setIsStremioLinked(false);
-            showErrorToast("Your Stremio session expired. Link your account again to keep syncing.");
-          } else {
-            setSyncOutcome(outcome);
-          }
-        } catch {
-          showErrorToast("Preferences saved, but syncing to Stremio failed. Try again later.");
-        }
+      // Through Unseen when Stremio is linked there, else from this browser as before.
+      const outcome = await autoSyncStremio(result.manifestUrl, authKey);
+      if (outcome === "unauthorized") {
+        setIsStremioLinked(false);
+        showErrorToast("Your Stremio session expired. Link your account again to keep syncing.");
+      } else if (outcome === "managed-by-unseen") {
+        showManagedByUnseenToast();
+      } else if (outcome === "failed") {
+        showErrorToast("Preferences saved, but syncing to Stremio failed. Try again later.");
+      } else if (outcome !== "no-account") {
+        setSyncOutcome(outcome);
       }
 
       if (nuvioSession) {

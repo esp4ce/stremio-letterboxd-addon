@@ -2,10 +2,13 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { signJwtToken, signUserToken, verifyJwtToken } from '../../lib/jwt.js';
 import { findIdentity, findIdentityOfUser, type IdentityProvider } from '../../db/repositories/identity.repository.js';
-import { accountSessionMiddleware } from '../../middleware/auth.middleware.js';
+import { accountSessionMiddleware, sessionMiddleware } from '../../middleware/auth.middleware.js';
+import { serverConfig } from '../../config/index.js';
+import { getEntitlement } from '../billing/billing.service.js';
 import { createAccountWithIdentity, findUserById, updateLastLogin, type User } from '../../db/repositories/user.repository.js';
 import {
   applyHideSeen,
+  autoSyncStremboxd,
   createStremioLinkCode,
   listAddonBackups,
   listStremioAddons,
@@ -102,6 +105,11 @@ function sendRelayError(reply: FastifyReply, error: unknown) {
   throw error;
 }
 
+const autoSyncBodySchema = z.object({ manifestUrl: z.string().min(1).max(2048) });
+
+/** The install URL /configure gives this member (see auth.service.ts): the only one Auto-Sync takes. */
+const installUrlOf = (userId: string) => `${serverConfig.publicUrl}/stremio/${userId}/manifest.json`;
+
 export async function unseenRoutes(app: FastifyInstance) {
   /** A signed-in member's request carried to the relay, for their linked Stremio account. */
   const memberRoute = (method: 'GET' | 'POST', url: string, max: number, call: (stremioUserId: string) => Promise<unknown>) =>
@@ -138,6 +146,36 @@ export async function unseenRoutes(app: FastifyInstance) {
         return await applyHideSeen(stremioUserId, body.data);
       } catch (error) {
         return sendRelayError(reply, error);
+      }
+    },
+  );
+
+  /**
+   * Auto-Sync from /configure (ADR 0005): for a member whose Stremio is linked server-side, the
+   * relay updates Stremboxd and keeps its wrap. `not-linked` tells the page to sync from the
+   * browser as before.
+   */
+  app.post(
+    '/unseen/stremio/auto-sync',
+    { preHandler: sessionMiddleware, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const userId = request.userPayload!.sub;
+      const body = autoSyncBodySchema.safeParse(request.body);
+      if (!body.success || body.data.manifestUrl !== installUrlOf(userId)) {
+        return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+      }
+      if (!(await getEntitlement(userId))) {
+        return reply.status(403).send({ error: 'Auto-sync requires a supporter subscription', code: 'NOT_ENTITLED' });
+      }
+      const stremioUserId = stremioUserIdOf(userId);
+      if (!stremioUserId) return { status: 'not-linked' };
+      try {
+        return await autoSyncStremboxd(stremioUserId, body.data.manifestUrl);
+      } catch (error) {
+        // The relay no longer holds this member's Stremio key.
+        if (error instanceof RelayRejectedError && error.status === 404) return { status: 'not-linked' };
+        if (error instanceof RelayRejectedError || error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
+        throw error;
       }
     },
   );
