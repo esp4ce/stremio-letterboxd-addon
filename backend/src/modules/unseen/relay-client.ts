@@ -117,7 +117,7 @@ export function applyHideSeen(stremioUserId: string, choices: HideSeenChoices): 
 export interface AddonBackup {
   id: number;
   takenAt: string;
-  before: 'apply' | 'restore';
+  before: 'apply' | 'restore' | 'auto-sync';
   addonCount: number;
 }
 
@@ -133,4 +133,12 @@ export function undoLastWrite(stremioUserId: string): Promise<{ status: 'undone'
 /** Restore: every Wrapped Addon points at its origin again, in place, after a backup. */
 export function restoreAddons(stremioUserId: string): Promise<{ status: 'restored' | 'nothing-to-restore' }> {
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/restore`);
+}
+
+/**
+ * Auto-Sync through the relay: the Stremboxd addon installed from `manifestUrl` gets its current
+ * manifest, and keeps its single-entry wrap when Unseen holds one.
+ */
+export function autoSyncStremboxd(stremioUserId: string, manifestUrl: string): Promise<{ status: 'synced' | 'not-installed' }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/auto-sync`, { manifestUrl });
 }
