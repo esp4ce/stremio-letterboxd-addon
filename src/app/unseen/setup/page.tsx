@@ -7,6 +7,7 @@ import TransitionLink from "../../components/TransitionLink";
 import { StremioLinkCodePanel } from "../../components/StremioLinkCodePanel";
 import { NuvioLinkCodePanel } from "../../components/NuvioLinkCodePanel";
 import { ConfigureSteps } from "../../configure/components/ConfigureSteps";
+import { HideSeenStep } from "./HideSeenStep";
 import {
   requestNuvioLinkCode,
   requestStremioLinkCode,
@@ -53,7 +54,7 @@ export default function UnseenSetup() {
   const [step, setStep] = useState<Step>("idle");
   const [pending, setPending] = useState<PendingCode | null>(null);
   const [linked, setLinked] = useState<Platform | null>(null);
-  const [, setSession] = useState<string | null>(null);
+  const [session, setSession] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -89,6 +90,14 @@ export default function UnseenSetup() {
   };
 
   const cancel = () => abortRef.current?.abort();
+
+  if (step === "linked" && linked === "Stremio" && session) {
+    return (
+      <Frame step={2}>
+        <HideSeenStep token={session} />
+      </Frame>
+    );
+  }
 
   if (step === "linked") {
     return (
