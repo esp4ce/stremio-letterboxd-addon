@@ -1,12 +1,13 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { signJwtToken, signUserToken, verifyJwtToken } from '../../lib/jwt.js';
-import { findIdentity } from '../../db/repositories/identity.repository.js';
+import { findIdentity, type IdentityProvider } from '../../db/repositories/identity.repository.js';
 import { createAccountWithIdentity, findUserById, updateLastLogin, type User } from '../../db/repositories/user.repository.js';
-import { createStremioLinkCode, readStremioLink, RelayUnavailableError } from './relay-client.js';
+import { createStremioLinkCode, readNuvioLink, readStremioLink, RelayUnavailableError, startNuvioPairing } from './relay-client.js';
 
-/** A ticket binds a link code to the browser that asked for it (see linkStremio). */
+/** A ticket binds a link code to the browser that asked for it (see codeFromTicket). */
 const LINK_TICKET_PURPOSE = 'stremio-link';
+const NUVIO_TICKET_PURPOSE = 'nuvio-link';
 const LINK_TICKET_TTL = '10m';
 
 const linkBodySchema = z.object({ ticket: z.string().min(1).max(2048) });
@@ -23,15 +24,31 @@ async function codeFromTicket(ticket: string): Promise<string | null> {
   return typeof code === 'string' && code.length > 0 ? code : null;
 }
 
-/** The Stremboxd Account this Stremio account signs in to, created on first link. */
-function signInWithStremio(stremioUserId: string): User {
-  const identity = findIdentity('stremio', stremioUserId);
+/**
+ * The Nuvio pairing a ticket was issued for, or null. The device code and nonce
+ * stay with the backend's signature, so a page can only poll a pairing it started.
+ */
+async function pairingFromTicket(ticket: string): Promise<{ deviceCode: string; nonce: string } | null> {
+  const payload = await verifyJwtToken(ticket);
+  if (payload?.['purpose'] !== NUVIO_TICKET_PURPOSE) return null;
+  const { deviceCode, nonce } = payload as { deviceCode?: unknown; nonce?: unknown };
+  return typeof deviceCode === 'string' && deviceCode && typeof nonce === 'string' && nonce ? { deviceCode, nonce } : null;
+}
+
+/** The Stremboxd Account this Stremio or Nuvio account signs in to, created on first link. */
+function signInWith(provider: Exclude<IdentityProvider, 'letterboxd'>, providerUserId: string): User {
+  const identity = findIdentity(provider, providerUserId);
   const existing = identity ? findUserById(identity.userId) : null;
   if (existing) {
     updateLastLogin(existing.id);
     return existing;
   }
-  return createAccountWithIdentity('stremio', stremioUserId);
+  return createAccountWithIdentity(provider, providerUserId);
+}
+
+/** Like a Letterboxd sign-in without a persisted session, the token is held in the page's memory only (see /auth/login). */
+function signUser(user: User): Promise<string> {
+  return signUserToken({ userId: user.id, letterboxdId: user.letterboxd_id, username: user.letterboxd_username });
 }
 
 function sendRelayUnavailable(reply: FastifyReply) {
@@ -66,11 +83,41 @@ export async function unseenRoutes(app: FastifyInstance) {
         const link = await readStremioLink(code);
         if (link.status === 'pending') return { status: 'pending' };
 
-        const user = signInWithStremio(link.stremioUserId);
-        // Like a Letterboxd sign-in without a persisted session, the token is held
-        // in the page's memory only (see /auth/login).
-        const token = await signUserToken({ userId: user.id, letterboxdId: user.letterboxd_id, username: user.letterboxd_username });
-        return { status: 'linked', token };
+        return { status: 'linked', token: await signUser(signInWith('stremio', link.stremioUserId)) };
+      } catch (error) {
+        if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
+        throw error;
+      }
+    },
+  );
+
+  app.post(
+    '/unseen/nuvio/link-codes',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (_request, reply) => {
+      try {
+        const { deviceCode, nonce, ...shown } = await startNuvioPairing();
+        const ticket = await signJwtToken({ purpose: NUVIO_TICKET_PURPOSE, deviceCode, nonce }, LINK_TICKET_TTL);
+        return { ...shown, ticket };
+      } catch (error) {
+        if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
+        throw error;
+      }
+    },
+  );
+
+  app.post(
+    '/unseen/nuvio/links',
+    { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = linkBodySchema.safeParse(request.body);
+      const pairing = body.success ? await pairingFromTicket(body.data.ticket) : null;
+      if (!pairing) return reply.status(400).send({ error: 'Invalid or expired link ticket', code: 'INVALID_TICKET' });
+
+      try {
+        const link = await readNuvioLink(pairing.deviceCode, pairing.nonce);
+        if (link.status !== 'linked') return { status: link.status };
+        return { status: 'linked', token: await signUser(signInWith('nuvio', link.nuvioUserId)) };
       } catch (error) {
         if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
         throw error;
