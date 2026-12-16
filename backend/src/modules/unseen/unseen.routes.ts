@@ -12,12 +12,15 @@ import {
   createStremioLinkCode,
   listAddonBackups,
   listStremioAddons,
+  readAddonWatch,
   readNuvioLink,
   readSeenSetSettings,
   readStremioLink,
   RelayRejectedError,
   RelayUnavailableError,
   restoreAddons,
+  restoreUnmanagedAddon,
+  saveAddonWatchSettings,
   saveSeenSetSettings,
   startNuvioPairing,
   undoLastWrite,
@@ -118,6 +121,9 @@ function sendRelayError(reply: FastifyReply, error: unknown) {
   if (error instanceof RelayRejectedError && error.status === 400 && error.reason === 'Free allowance exceeded') {
     return reply.status(400).send({ error: 'Free allowance exceeded', code: 'FREE_ALLOWANCE_EXCEEDED' });
   }
+  if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Addon not unmanaged') {
+    return reply.status(409).send({ error: 'This addon is no longer waiting for a Restore', code: 'NOT_UNMANAGED' });
+  }
   if (error instanceof RelayRejectedError && error.status === 409) {
     const code = error.reason === 'Addons changed since' ? 'ADDONS_CHANGED' : 'NOTHING_TO_UNDO';
     return reply.status(409).send({ error: error.reason ?? 'Conflict', code });
@@ -132,6 +138,10 @@ function sendRelayError(reply: FastifyReply, error: unknown) {
 
 /** "Also hide started films" and "hide a series once finished / once started" (esp4ce/unseen-core#11). */
 const seenSetSettingsSchema = z.object({ hideStartedFilms: z.boolean(), hideSeries: z.enum(['finished', 'started']) });
+
+/** "Filter new addons automatically" (esp4ce/unseen-core#13). */
+const addonWatchSettingsSchema = z.object({ filterNewAddons: z.boolean() });
+const restoreAddonBodySchema = z.object({ manifestId });
 
 const autoSyncBodySchema = z.object({ manifestUrl: z.string().min(1).max(2048) });
 
@@ -162,6 +172,26 @@ export async function unseenRoutes(app: FastifyInstance) {
   memberRoute('POST', '/unseen/stremio/undo', 10, undoLastWrite);
   memberRoute('POST', '/unseen/stremio/restore', 10, restoreAddons);
   memberRoute('GET', '/unseen/stremio/seen-set-settings', 30, readSeenSetSettings);
+  memberRoute('GET', '/unseen/stremio/addon-watch', 30, readAddonWatch);
+
+  /** A signed-in member's request with a body checked here first, carried to the relay. */
+  const memberBodyRoute = <T>(url: string, max: number, schema: z.ZodType<T>, call: (stremioUserId: string, body: T) => Promise<unknown>) =>
+    app.post(url, { preHandler: accountSessionMiddleware, config: { rateLimit: { max, timeWindow: '1 minute' } } }, async (request, reply) => {
+      const body = schema.safeParse(request.body);
+      if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+      const stremioUserId = stremioUserIdOf(request.userPayload!.sub);
+      if (!stremioUserId) return sendNoStremio(reply);
+      try {
+        return await call(stremioUserId, body.data);
+      } catch (error) {
+        return sendRelayError(reply, error);
+      }
+    });
+
+  memberBodyRoute('/unseen/stremio/addon-watch/settings', 30, addonWatchSettingsSchema, saveAddonWatchSettings);
+  memberBodyRoute('/unseen/stremio/addon-watch/restore', 10, restoreAddonBodySchema, (stremioUserId, { manifestId }) =>
+    restoreUnmanagedAddon(stremioUserId, manifestId),
+  );
 
   app.post(
     '/unseen/stremio/seen-set-settings',
