@@ -1,7 +1,7 @@
 import { getDb } from '../index.js';
 
 /** A platform whose account can sign a member in to their Stremboxd Account. */
-export type IdentityProvider = 'letterboxd';
+export type IdentityProvider = 'letterboxd' | 'stremio';
 
 /** An account on another platform attached to a Stremboxd Account (ADR 0006). */
 export interface Identity {

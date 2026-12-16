@@ -2,14 +2,15 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { verifyUserToken, type UserTokenPayload } from '../lib/jwt.js';
 import { clearSessionCookie, readSessionToken } from '../lib/session-cookie.js';
 import { corsOrigins } from '../config/index.js';
-import { findUserById, type User } from '../db/repositories/user.repository.js';
+import { findUserById, isMember, type Member } from '../db/repositories/user.repository.js';
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 declare module 'fastify' {
   interface FastifyRequest {
     userPayload?: UserTokenPayload;
-    sessionUser?: User;
+    /** Set by sessionMiddleware: always an account with a Letterboxd identity. */
+    sessionUser?: Member;
   }
 }
 
@@ -31,6 +32,14 @@ export async function authMiddleware(
   }
 
   request.userPayload = payload;
+}
+
+/**
+ * A Stremboxd Account created from Stremio or Nuvio gets no Letterboxd feature
+ * until a Letterboxd identity is linked. The session stays valid: it is not cleared.
+ */
+function sendNoLetterboxd(reply: FastifyReply) {
+  return reply.status(401).send({ error: 'This account has no Letterboxd identity', code: 'NO_LETTERBOXD' });
 }
 
 /**
@@ -59,6 +68,7 @@ export async function sessionMiddleware(
       return reply.status(401).send({ error: 'Invalid or expired session', code: 'NO_SESSION' });
     }
 
+    if (!isMember(user)) return sendNoLetterboxd(reply);
     request.userPayload = payload;
     request.sessionUser = user;
     return;
@@ -101,6 +111,7 @@ export async function sessionMiddleware(
       .send({ error: 'Invalid or expired session', code: 'NO_SESSION' });
   }
 
+  if (!isMember(user)) return sendNoLetterboxd(reply);
   request.userPayload = payload;
   request.sessionUser = user;
 }

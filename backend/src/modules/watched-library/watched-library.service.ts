@@ -1,5 +1,5 @@
 import { GENRE_MAP, type WatchlistFilm } from '../letterboxd/letterboxd.client.js';
-import { findUserById, type User } from '../../db/repositories/user.repository.js';
+import { findMemberById, type Member } from '../../db/repositories/user.repository.js';
 import {
   addWatchedFilm,
   deleteFilmsNotSyncedSince,
@@ -70,7 +70,7 @@ async function toLibraryFilm(item: WatchedItem): Promise<LibraryFilm | null> {
 
 type MemberClient = Awaited<ReturnType<typeof createClientForUser>>;
 
-async function fetchWatchedPage(client: MemberClient, user: User, cursor: string | undefined) {
+async function fetchWatchedPage(client: MemberClient, user: Member, cursor: string | undefined) {
   const page = await client.getFilms({
     member: user.letterboxd_id,
     memberRelationship: 'Watched',
@@ -86,7 +86,7 @@ async function toLibraryFilms(items: WatchedItem[]): Promise<LibraryFilm[]> {
 }
 
 /** Upstream lists films newest Watch Flag first: stop at the first one not newer than the watermark. */
-async function headSync(user: User): Promise<void> {
+async function headSync(user: Member): Promise<void> {
   const previous = findLibraryState(user.id);
   const watermark = previous?.watermark ?? 0;
   const maxPages = previous ? HEAD_SYNC_MAX_PAGES : 1;
@@ -127,7 +127,7 @@ async function headSync(user: User): Promise<void> {
 
 const syncsInFlight = new Map<string, Promise<void>>();
 
-function startHeadSync(user: User): Promise<void> {
+function startHeadSync(user: Member): Promise<void> {
   let sync = syncsInFlight.get(user.id);
   if (!sync) {
     sync = headSync(user)
@@ -164,7 +164,7 @@ function stepFailed(userId: string, err: unknown, message: string): void {
 const FULL_LOAD_FROM_TOP = '';
 
 /** Any read, home row included, queues the Full Load of an incomplete library; the worker paces it. */
-export async function readWatchedLibrary(user: User): Promise<{ films: LibraryFilm[]; complete: boolean }> {
+export async function readWatchedLibrary(user: Member): Promise<{ films: LibraryFilm[]; complete: boolean }> {
   let state = findLibraryState(user.id);
   if (state) markLibraryRead(user.id, Date.now());
   if (state?.sessionExpired) return { films: findWatchedFilms(user.id), complete: state.complete };
@@ -187,7 +187,7 @@ export async function readWatchedLibrary(user: User): Promise<{ films: LibraryFi
 export async function runFullLoadStep(): Promise<boolean> {
   const userId = findNextFullLoad(Date.now() - SYNC_IF_READ_WITHIN_MS, Date.now());
   if (!userId) return false;
-  const user = findUserById(userId);
+  const user = findMemberById(userId);
   const state = findLibraryState(userId);
   if (!user || !state || state.fullCursor === null) return false;
 
@@ -226,7 +226,7 @@ export async function runReconciliationStep(): Promise<boolean> {
   if (hour < RECONCILE_FROM_HOUR_UTC || hour >= RECONCILE_TO_HOUR_UTC) return false;
   const userId = findNextReconciliation(now, RECONCILE_INTERVAL_MS, now - SYNC_IF_READ_WITHIN_MS);
   if (!userId) return false;
-  const user = findUserById(userId);
+  const user = findMemberById(userId);
   const state = findLibraryState(userId);
   if (!user || !state) return false;
   const startedAt = state.reconcileCursor === null ? now : (state.reconcileStartedAt ?? now);

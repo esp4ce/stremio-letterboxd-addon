@@ -1,5 +1,5 @@
 import { applyWatchFlag } from '../watched-library/watched-library.service.js';
-import { findUserById, getUserPreferences } from '../../db/repositories/user.repository.js';
+import { findMemberById, getUserPreferences } from '../../db/repositories/user.repository.js';
 import {
   claimNextJob,
   deleteJob,
@@ -55,7 +55,7 @@ function classify(err: unknown): TerminalError | RetryableError {
 }
 
 async function runJob(job: NativeSyncJob): Promise<'done' | 'dropped'> {
-  const user = findUserById(job.userId);
+  const user = findMemberById(job.userId);
   if (!user?.encrypted_refresh_token) return 'dropped';
   if (getUserPreferences(user)?.nativeSync !== true) return 'dropped';
 

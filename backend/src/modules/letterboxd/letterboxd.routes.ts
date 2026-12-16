@@ -5,7 +5,7 @@ import { resolveFilm, getFilmRating, parseLetterboxdListUrl, resolveExternalList
 import { verifyUserToken } from '../../lib/jwt.js';
 import { sessionMiddleware } from '../../middleware/auth.middleware.js';
 import {
-  findUserById,
+  findMemberById,
   getDecryptedRefreshToken,
 } from '../../db/repositories/user.repository.js';
 import {
@@ -24,7 +24,7 @@ async function getClientFromToken(userToken: string) {
     return null;
   }
 
-  const user = findUserById(payload.sub);
+  const user = findMemberById(payload.sub);
   // A token is only good while it was issued after the user's revocation
   // cut-off — see sessionMiddleware, which enforces the same check.
   if (!user || (payload.iat ?? 0) <= user.session_epoch) {
@@ -35,7 +35,7 @@ async function getClientFromToken(userToken: string) {
 }
 
 async function getClientForUserId(userId: string) {
-  const user = findUserById(userId);
+  const user = findMemberById(userId);
   if (!user) {
     return null;
   }

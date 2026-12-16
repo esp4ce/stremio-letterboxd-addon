@@ -1,6 +1,6 @@
 import { getDb } from '../index.js';
 import { encrypt, decrypt } from '../../lib/crypto.js';
-import { linkIdentity } from './identity.repository.js';
+import { linkIdentity, type IdentityProvider } from './identity.repository.js';
 
 export interface UserPreferences {
   catalogs: { watchlist: boolean; diary: boolean; friends: boolean; popular: boolean; top250: boolean; likedFilms: boolean; recommended: boolean; watched?: boolean };
@@ -31,8 +31,9 @@ export interface UserPreferences {
 
 export interface User {
   id: string;
-  letterboxd_id: string;
-  letterboxd_username: string;
+  /** null for a Stremboxd Account created from another Linked Identity (ADR 0006). */
+  letterboxd_id: string | null;
+  letterboxd_username: string | null;
   letterboxd_display_name: string | null;
   encrypted_refresh_token: string | null;
   tier: number;
@@ -43,6 +44,13 @@ export interface User {
   preferences: string | null;
   session_epoch: number;
   installed_at: string | null;
+}
+
+/** A Stremboxd Account with a Letterboxd identity: the only kind Letterboxd features serve. */
+export type Member = User & { letterboxd_id: string; letterboxd_username: string };
+
+export function isMember(user: User): user is Member {
+  return user.letterboxd_id !== null && user.letterboxd_username !== null;
 }
 
 export interface CreateUserInput {
@@ -66,18 +74,24 @@ export function findUserById(id: string): User | null {
   return (stmt.get(id) as User) ?? null;
 }
 
-export function findUserByLetterboxdId(letterboxdId: string): User | null {
+/** The account, only if it has a Letterboxd identity; null otherwise. */
+export function findMemberById(id: string): Member | null {
+  const user = findUserById(id);
+  return user && isMember(user) ? user : null;
+}
+
+export function findUserByLetterboxdId(letterboxdId: string): Member | null {
   const db = getDb();
   const stmt = db.prepare('SELECT * FROM users WHERE letterboxd_id = ?');
-  return (stmt.get(letterboxdId) as User) ?? null;
+  return (stmt.get(letterboxdId) as Member) ?? null;
 }
 
-export function findUserByLetterboxdUsername(username: string): User | null {
+export function findUserByLetterboxdUsername(username: string): Member | null {
   const db = getDb();
-  return (db.prepare('SELECT * FROM users WHERE letterboxd_username = ?').get(username) as User) ?? null;
+  return (db.prepare('SELECT * FROM users WHERE letterboxd_username = ?').get(username) as Member) ?? null;
 }
 
-export function createUser(input: CreateUserInput): User {
+export function createUser(input: CreateUserInput): Member {
   const db = getDb();
   const encryptedToken = encrypt(input.refreshToken);
 
@@ -99,8 +113,21 @@ export function createUser(input: CreateUserInput): User {
       input.letterboxdDisplayName ?? null,
       encryptedToken,
       input.tokenExpiresAt?.toISOString() ?? null
-    ) as User;
+    ) as Member;
     linkIdentity(user.id, 'letterboxd', input.letterboxdId);
+    return user;
+  })();
+}
+
+/**
+ * Creates a Stremboxd Account from a Linked Identity other than Letterboxd: the
+ * account has no Letterboxd id, and gets no Letterboxd feature until one is linked.
+ */
+export function createAccountWithIdentity(provider: Exclude<IdentityProvider, 'letterboxd'>, providerUserId: string): User {
+  const db = getDb();
+  return db.transaction(() => {
+    const user = db.prepare('INSERT INTO users DEFAULT VALUES RETURNING *').get() as User;
+    linkIdentity(user.id, provider, providerUserId);
     return user;
   })();
 }
@@ -161,7 +188,7 @@ export function getDecryptedRefreshToken(user: User): string {
   return decrypt(user.encrypted_refresh_token);
 }
 
-export function upsertTier1User(letterboxdId: string, username: string, displayName?: string): User {
+export function upsertTier1User(letterboxdId: string, username: string, displayName?: string): Member {
   const db = getDb();
   const existing = findUserByLetterboxdId(letterboxdId);
   if (existing) {
@@ -170,20 +197,20 @@ export function upsertTier1User(letterboxdId: string, username: string, displayN
       db.prepare("UPDATE users SET letterboxd_display_name = ?, updated_at = datetime('now') WHERE id = ?")
         .run(displayName ?? null, existing.id);
     }
-    return findUserById(existing.id) ?? existing;
+    return findMemberById(existing.id) ?? existing;
   }
   return db.transaction(() => {
     const user = db.prepare(`
       INSERT INTO users (letterboxd_id, letterboxd_username, letterboxd_display_name, encrypted_refresh_token, tier)
       VALUES (?, ?, ?, NULL, 1)
       RETURNING *
-    `).get(letterboxdId, username, displayName ?? null) as User;
+    `).get(letterboxdId, username, displayName ?? null) as Member;
     linkIdentity(user.id, 'letterboxd', letterboxdId);
     return user;
   })();
 }
 
-export function upsertUser(input: CreateUserInput): User {
+export function upsertUser(input: CreateUserInput): Member {
   const db = getDb();
   const existing = findUserByLetterboxdId(input.letterboxdId);
 
@@ -198,7 +225,7 @@ export function upsertUser(input: CreateUserInput): User {
       tokenExpiresAt: input.tokenExpiresAt,
       letterboxdDisplayName: input.letterboxdDisplayName,
     });
-    return updated ?? existing;
+    return updated && isMember(updated) ? updated : existing;
   }
 
   return createUser(input);

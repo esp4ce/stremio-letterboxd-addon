@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { findUserById, getUserPreferences } from '../../db/repositories/user.repository.js';
+import { findMemberById, getUserPreferences } from '../../db/repositories/user.repository.js';
 import { countDiaryJobsForDay, enqueueJob, hasRecentDiaryJob } from '../../db/repositories/native-sync-job.repository.js';
 import { clientIp } from '../../lib/client-ip.js';
 import { createChildLogger } from '../../lib/logger.js';
@@ -42,7 +42,7 @@ function handler(resource: 'player' | 'library') {
     try {
       if (type !== 'movie' || !IMDB_ID.test(id)) return OK;
 
-      const user = findUserById(userId);
+      const user = findMemberById(userId);
       if (!user?.encrypted_refresh_token) return OK;
 
       const preferences = getUserPreferences(user);
