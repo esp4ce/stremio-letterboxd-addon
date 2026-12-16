@@ -6,6 +6,7 @@ import TransitionLink from "../components/TransitionLink";
 import PasswordInput from "../components/PasswordInput";
 import Footer from "../components/Footer";
 import SiteHeader from "../components/SiteHeader";
+import { ToastStack, useToasts } from "../components/Toasts";
 import { OtpInput } from "./components/OtpInput";
 import { ConfigureSteps } from "./components/ConfigureSteps";
 import { LoginSkeleton } from "./components/LoginSkeleton";
@@ -83,12 +84,6 @@ interface PublicConfig {
   h?: boolean;
   nh?: boolean;
   q?: boolean;
-}
-
-interface ToastItem {
-  id: number;
-  message: ReactNode;
-  tone: "error" | "upsell" | "success";
 }
 
 interface ResolvedList {
@@ -275,7 +270,7 @@ function ConfigureInner() {
   const [autoLogState, setAutoLogState] = useState<"idle" | "saving" | "done" | "error">("idle");
   const [reasonAnswered, setReasonAnswered] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const { toasts, show: showToast, dismiss: dismissToast, clear: clearToasts } = useToasts();
   const [copied, setCopied] = useState(false);
   const [forceMainForm, setForceMainForm] = useState(false);
 
@@ -348,7 +343,6 @@ function ConfigureInner() {
   const credentialsRef = useRef<{ username: string; password: string }>({ username: "", password: "" });
   // Bumped after a rejected code so the digit fields come back empty and focused.
   const [otpKey, setOtpKey] = useState(0);
-  const toastIdRef = useRef(0);
   const [passwordPreview, setPasswordPreview] = useState("");
   const hasPassword = passwordPreview.trim().length > 0;
   // Default on: matches the pre-existing always-persist behavior for
@@ -357,18 +351,11 @@ function ConfigureInner() {
   // Explicit choice between the two ways to use the addon; the password field only exists in full access.
   const [fullAccess, setFullAccess] = useState(true);
 
-  const dismissToast = (id: number) => {
-    setToasts((prev) => prev.filter((toast) => toast.id !== id));
-  };
-
   const showErrorToast = (message: string) => {
-    const id = ++toastIdRef.current;
-    setToasts((prev) => [...prev, { id, message, tone: "error" }]);
-    setTimeout(() => dismissToast(id), TOAST_DURATION);
+    showToast(message, "error", TOAST_DURATION);
   };
 
   const showUpsellToast = (message: ReactNode, durationMs = TOAST_DURATION) => {
-    const id = ++toastIdRef.current;
     const withLink = (
       <>
         {message}{" "}
@@ -380,14 +367,12 @@ function ConfigureInner() {
         </TransitionLink>
       </>
     );
-    setToasts((prev) => [...prev, { id, message: withLink, tone: "upsell" }]);
-    setTimeout(() => dismissToast(id), durationMs);
+    showToast(withLink, "upsell", durationMs);
   };
 
 
   // Stremboxd is wrapped by Unseen in Stremio: the browser leaves it alone (ADR 0005).
   const showManagedByUnseenToast = () => {
-    const id = ++toastIdRef.current;
     const message = (
       <>
         Preferences saved. Your Stremboxd addon in Stremio is managed by Unseen, so it wasn&apos;t changed here. Link this
@@ -400,8 +385,7 @@ function ConfigureInner() {
         </TransitionLink>
       </>
     );
-    setToasts((prev) => [...prev, { id, message, tone: "upsell" }]);
-    setTimeout(() => dismissToast(id), 8000);
+    showToast(message, "upsell", 8000);
   };
 
   const formatListResolveError = (message: string) => {
@@ -471,47 +455,7 @@ function ConfigureInner() {
     return data as ResolvedList;
   };
 
-  // A render helper, not a component: a component declared here would be a new type on every render.
-  const renderErrorToastStack = () => {
-    if (toasts.length === 0) return null;
-
-    return (
-      <div className="pointer-events-none fixed inset-x-4 top-4 z-[90] flex flex-col gap-2.5 sm:left-auto sm:right-6 sm:top-6 sm:w-[360px]">
-        {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            className="pointer-events-auto animate-fade-in relative overflow-hidden rounded-card border border-line-strong bg-background px-4 py-3.5 shadow-2xl"
-          >
-            <span
-              className={`absolute inset-y-0 left-0 w-0.5 ${
-                toast.tone === "upsell"
-                  ? "bg-amber-500/80"
-                  : toast.tone === "success"
-                    ? "bg-emerald-500/80"
-                    : "bg-red-500/80"
-              }`}
-            />
-            <div className="min-w-0 flex-1 pl-2 pr-8">
-              <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-dim">
-                {toast.tone === "upsell" ? "Heads up" : toast.tone === "success" ? "Success" : "Error"}
-              </p>
-              <p className="mt-1 text-sm leading-relaxed text-foreground">{toast.message}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => dismissToast(toast.id)}
-              className="absolute right-2.5 top-2.5 text-dim transition-colors hover:text-foreground"
-              aria-label="Dismiss error notification"
-            >
-              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-        ))}
-      </div>
-    );
-  };
+  const renderErrorToastStack = () => <ToastStack toasts={toasts} onDismiss={dismissToast} />;
 
   const applyLoginResult = (loginResult: LoginResponse, warnIfRememberMeIneffective = false) => {
     setInMemorySessionToken(
@@ -1218,7 +1162,7 @@ function ConfigureInner() {
   };
 
   const handleReset = () => {
-    setToasts([]);
+    clearToasts();
     setForceMainForm(false);
     resetSessionResults();
     setPasswordPreview("");

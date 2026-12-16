@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { ToastItem } from "../../components/Toasts";
 import { listAddonBackups, restoreAddons, undoLastWrite, type AddonBackup } from "../../../lib/unseen-addons";
 
 const REFRESH_HINT = "restart Stremio or refresh its home";
@@ -13,20 +14,32 @@ const MESSAGES = {
   "nothing-to-restore": "No addon is filtered by Unseen: nothing to restore.",
 } as const;
 
+/** How long a message from this section stays on screen. */
+const NOTICE_MS = 6000;
+
 const BEFORE = { apply: "Before Apply", restore: "Before Restore", "auto-sync": "Before Auto-sync" } as const;
 
 /**
  * The copies of the member's addon list the relay saved before each write, with Undo (the last
  * write) and Restore (everything back as before Unseen, addons installed since kept).
  * `refreshKey` changes whenever Unseen wrote elsewhere on the page; `onChanged` runs after a write here.
+ * Outcomes are shown as the page's toasts, through `notify`.
  */
-export function BackupsPanel({ token, refreshKey, onChanged }: { token: string; refreshKey: number; onChanged: () => void }) {
+export function BackupsPanel({
+  token,
+  refreshKey,
+  onChanged,
+  notify,
+}: {
+  token: string;
+  refreshKey: number;
+  onChanged: () => void;
+  notify: (message: string, tone: ToastItem["tone"], durationMs: number) => void;
+}) {
   const [backups, setBackups] = useState<AddonBackup[] | null>(null);
   const [busy, setBusy] = useState(false);
-  // Both are tied to the refreshKey they were set under: a write made elsewhere on the page makes them out of date.
+  // Tied to the refreshKey it was set under: a write made elsewhere on the page makes it out of date.
   const [confirmingAt, setConfirmingAt] = useState<number | null>(null);
-  const [shown, setMessage] = useState<{ text: string; failed: boolean; at: number } | null>(null);
-  const message = shown?.at === refreshKey ? shown : null;
   const confirmingRestore = confirmingAt === refreshKey;
   const [reloads, setReloads] = useState(0);
 
@@ -43,14 +56,14 @@ export function BackupsPanel({ token, refreshKey, onChanged }: { token: string; 
 
   const run = async (action: () => Promise<keyof typeof MESSAGES>) => {
     setBusy(true);
-    setMessage(null);
     setConfirmingAt(null);
     try {
       const outcome = await action();
-      setMessage({ text: MESSAGES[outcome], failed: outcome === "addons-changed", at: refreshKey });
+      const tone = outcome === "addons-changed" ? "error" : outcome === "undone" || outcome === "restored" ? "success" : "upsell";
+      notify(MESSAGES[outcome], tone, NOTICE_MS);
       if (outcome === "undone" || outcome === "restored") onChanged();
     } catch {
-      setMessage({ text: "Your addons could not be updated. Nothing was changed; try again.", failed: true, at: refreshKey });
+      notify("Your addons could not be updated. Nothing was changed; try again.", "error", NOTICE_MS);
     } finally {
       setBusy(false);
       setReloads((n) => n + 1);
@@ -99,12 +112,6 @@ export function BackupsPanel({ token, refreshKey, onChanged }: { token: string; 
           </button>
         )}
       </div>
-
-      {message && (
-        <p className={`mt-3 text-[14px] ${message.failed ? "text-red-400" : ""}`} role={message.failed ? "alert" : "status"}>
-          {message.text}
-        </p>
-      )}
     </section>
   );
 }

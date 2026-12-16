@@ -11,6 +11,10 @@ export interface UnseenCatalog {
   filtered: boolean;
   hidable: boolean;
   hidden: boolean;
+  /** Filtered past a free member's allowance: served unfiltered until supporter access is back. */
+  paused: boolean;
+  /** Where the member's first choice of it falls among the catalogs they filter (1 = first); null when not filtered on the relay. */
+  chosenRank: number | null;
 }
 
 /** One of the member's Stremio addons, in their Stremio order. */
@@ -21,7 +25,17 @@ export interface UnseenAddon {
   wrappable: boolean;
   /** False for an addon Stremio protects (Cinemeta). */
   removable: boolean;
+  /** Whether its filtered catalogs count toward the free allowance: every addon's but Stremboxd's. */
+  countsTowardAllowance: boolean;
   catalogs: UnseenCatalog[];
+}
+
+/** The member's addons, with their supporter access as the relay knows it (null: unknown) and the free allowance. */
+export interface UnseenAddons {
+  addons: UnseenAddon[];
+  supporter: boolean | null;
+  /** Catalogs of other addons than Stremboxd a free member may filter. */
+  freeCatalogs: number;
 }
 
 /** Hide seen and the Arrangement, applied in one write after a backup. */
@@ -45,16 +59,29 @@ async function send(token: string, method: "GET" | "POST", path: string, body?: 
   });
 }
 
+/** A refused Unseen request, with the backend's code when it gave one (e.g. FREE_ALLOWANCE_EXCEEDED). */
+export class UnseenRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+  ) {
+    super(`Unseen request failed with status ${status}`);
+    this.name = "UnseenRequestError";
+  }
+}
+
 async function call<T>(token: string, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const response = await send(token, method, path, body);
-  if (!response.ok) throw new Error(`Unseen request failed with status ${response.status}`);
+  if (!response.ok) {
+    const { code } = ((await response.json().catch(() => null)) ?? {}) as { code?: unknown };
+    throw new UnseenRequestError(response.status, typeof code === "string" ? code : null);
+  }
   return (await response.json()) as T;
 }
 
-/** The member's Stremio addons, read by the Unseen relay with the key only it holds. */
-export async function listUnseenAddons(token: string): Promise<UnseenAddon[]> {
-  const { addons } = await call<{ addons: UnseenAddon[] }>(token, "GET", "/unseen/stremio/addons");
-  return addons;
+/** The member's Stremio addons, read by the Unseen relay with the key only it holds, and their free allowance. */
+export async function listUnseenAddons(token: string): Promise<UnseenAddons> {
+  return call<UnseenAddons>(token, "GET", "/unseen/stremio/addons");
 }
 
 /**
