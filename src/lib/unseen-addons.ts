@@ -1,25 +1,40 @@
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001";
 
-/** A catalog of a member's addon, and whether "Hide seen" can be or is ticked on it. */
+/** A catalog of a member's addon: its name, Hide seen, and whether its row is hidden from the home screen. */
 export interface UnseenCatalog {
   type: string;
   id: string;
+  /** The member's name for it, or its own. */
   name: string;
+  defaultName: string;
   filterable: boolean;
   filtered: boolean;
+  hidable: boolean;
+  hidden: boolean;
 }
 
 /** One of the member's Stremio addons, in their Stremio order. */
 export interface UnseenAddon {
   manifestId: string;
   name: string;
+  /** Whether Unseen serves its catalogs: Hide seen, names and hidden rows. */
   wrappable: boolean;
+  /** False for an addon Stremio protects (Cinemeta). */
+  removable: boolean;
   catalogs: UnseenCatalog[];
 }
 
-export interface HideSeenChoice {
-  manifestId: string;
-  catalogs: Array<[type: string, id: string]>;
+/** Hide seen and the Arrangement, applied in one write after a backup. */
+export interface ApplyChoices {
+  addons: Array<{
+    manifestId: string;
+    catalogs: Array<[type: string, id: string]>;
+    names: Array<[type: string, id: string, name: string]>;
+    hidden: Array<[type: string, id: string]>;
+  }>;
+  /** Every addon kept, by manifest id, in the order wanted. */
+  order: string[];
+  removed: string[];
 }
 
 async function send(token: string, method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
@@ -42,9 +57,12 @@ export async function listUnseenAddons(token: string): Promise<UnseenAddon[]> {
   return addons;
 }
 
-/** Saves a copy of the member's addon list, then wraps the addons whose catalogs they ticked. */
-export async function applyHideSeen(token: string, choices: HideSeenChoice[]): Promise<void> {
-  await call(token, "POST", "/unseen/stremio/apply", { addons: choices });
+/**
+ * Saves a copy of the member's addon list, then writes their choices: every addon with catalogs
+ * served by Unseen, in their order, with their names and hidden rows, without the removed ones.
+ */
+export async function applyChoices(token: string, choices: ApplyChoices): Promise<void> {
+  await call(token, "POST", "/unseen/stremio/apply", choices);
 }
 
 export type UndoOutcome = "undone" | "addons-changed" | "nothing-to-undo";

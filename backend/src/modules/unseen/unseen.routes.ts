@@ -7,7 +7,7 @@ import { serverConfig } from '../../config/index.js';
 import { getEntitlement } from '../billing/billing.service.js';
 import { createAccountWithIdentity, findUserById, updateLastLogin, type User } from '../../db/repositories/user.repository.js';
 import {
-  applyHideSeen,
+  applyChoices,
   autoSyncStremboxd,
   createStremioLinkCode,
   listAddonBackups,
@@ -71,15 +71,29 @@ function sendRelayUnavailable(reply: FastifyReply) {
   return reply.status(503).header('Retry-After', '30').send({ error: 'Unseen is unavailable, try again shortly', code: 'RELAY_UNAVAILABLE' });
 }
 
-const hideSeenBodySchema = z.object({
+const catalogType = z.string().min(1).max(64);
+const catalogId = z.string().min(1).max(256);
+const manifestId = z.string().min(1).max(256);
+/** A catalog name as the member typed it: plain text, no markup nor control characters. Empty means no rename. */
+const catalogName = z
+  .string()
+  .max(80)
+  .refine((name) => !/[<>\u0000-\u001f\u007f]/.test(name));
+
+/** Hide seen and the Arrangement, as the relay takes them (esp4ce/unseen-core#10). */
+const applyBodySchema = z.object({
   addons: z
     .array(
       z.object({
-        manifestId: z.string().min(1).max(256),
-        catalogs: z.array(z.tuple([z.string().min(1).max(64), z.string().min(1).max(256)])).max(200),
+        manifestId,
+        catalogs: z.array(z.tuple([catalogType, catalogId])).max(200),
+        names: z.array(z.tuple([catalogType, catalogId, catalogName])).max(200).optional(),
+        hidden: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
       }),
     )
     .max(200),
+  order: z.array(manifestId).max(200).optional(),
+  removed: z.array(manifestId).max(200).optional(),
 });
 
 /** The Stremio account linked to the session's Stremboxd Account, or null. */
@@ -138,12 +152,12 @@ export async function unseenRoutes(app: FastifyInstance) {
     '/unseen/stremio/apply',
     { preHandler: accountSessionMiddleware, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
     async (request, reply) => {
-      const body = hideSeenBodySchema.safeParse(request.body);
+      const body = applyBodySchema.safeParse(request.body);
       if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
       const stremioUserId = stremioUserIdOf(request.userPayload!.sub);
       if (!stremioUserId) return sendNoStremio(reply);
       try {
-        return await applyHideSeen(stremioUserId, body.data);
+        return await applyChoices(stremioUserId, body.data);
       } catch (error) {
         return sendRelayError(reply, error);
       }
