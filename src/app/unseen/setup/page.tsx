@@ -14,6 +14,13 @@ const UNSEEN_STEPS = ["Link Stremio", "Choose catalogs", "Settings", "Apply"] as
 const STORED_NOTE =
   "We keep your Stremio account id, and your Stremio key encrypted on the Unseen service only. Never your email or password.";
 
+/** What Unseen adds on top of Stremboxd (PRD esp4ce/unseen-core#1: Hide, Arrange, Badges & ratings). */
+const FEATURES = [
+  { title: "Hide what you have seen", text: "In every catalog of every addon, Cinemeta included", supporter: false },
+  { title: "Letterboxd ratings on every catalog", text: "The average rating on each poster, whatever the addon", supporter: true },
+  { title: "Arrange your home", text: "Order, rename and hide rows, free for everyone", supporter: false },
+] as const;
+
 type Step = "idle" | "linking" | "linked";
 
 /** Same frame as /configure: header, step progress, a centred column, the shared footer. */
@@ -98,38 +105,64 @@ export default function UnseenSetup() {
 
   return (
     <Frame step={1}>
-      <div className="animate-fade-in mx-auto w-full max-w-[640px]">
-        <h1 className="text-center text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px]">
-          Link your Stremio.
-        </h1>
-        <p className="mt-3 text-center text-[16px] text-muted">
-          Unseen hides what you have already seen, in every catalog of every addon.
-        </p>
+      <div className="animate-fade-in grid items-center gap-10 py-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-16">
+        <div>
+          <p className="font-mono text-[12px] text-dim">
+            <span translate="no">Unseen</span> by <span translate="no">Stremboxd</span>
+          </p>
+          <h1 className="mt-3 text-[36px] font-medium leading-[1.02] tracking-[-0.04em] sm:text-[48px] lg:text-[60px]">
+            Hide what
+            <br />
+            you have seen.
+          </h1>
+          <p className="mt-4 text-base leading-relaxed text-muted sm:text-[18px]">
+            A plus of <span translate="no">Stremboxd</span> for every addon you have, not only ours.
+          </p>
 
-        <div className="surface mt-8 p-5 sm:p-8">
-          {step === "linking" && code ? (
-            <StremioLinkCodePanel code={code} onCancel={() => abortRef.current?.abort()} framed={false} />
-          ) : (
-            <div className="grid gap-6">
-              <div className="grid gap-2">
-                <p className="font-mono text-[12px] text-dim">What we keep</p>
-                <p className="text-[14px] text-muted">{STORED_NOTE}</p>
-              </div>
-              <button type="button" onClick={linkStremio} disabled={step === "linking"} className="btn btn-primary w-full">
-                {step === "linking" ? "Getting a code…" : "Link Stremio"}
-              </button>
-              {error && (
-                <p className="text-center text-[14px] text-red-400" role="alert">
-                  {error}
+          <ol className="ml-2 mt-8 border-l border-line-strong lg:ml-4">
+            {FEATURES.map((feature) => (
+              <li key={feature.title} className="relative py-3.5 pl-8 lg:py-4 lg:pl-10">
+                <span aria-hidden="true" className="absolute -left-[5px] top-[24px] h-[9px] w-[9px] rounded-full bg-foreground lg:top-[28px]" />
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[18px] font-medium leading-snug lg:text-[20px]">
+                  {feature.title}
+                  {feature.supporter && (
+                    <span className="rounded-control bg-raised px-2.5 py-1 font-mono text-[12px] font-normal text-muted">Supporter</span>
+                  )}
                 </p>
-              )}
-            </div>
-          )}
+                <p className="mt-0.5 text-[16px] text-dim">{feature.text}</p>
+              </li>
+            ))}
+          </ol>
         </div>
 
-        <p className="mt-6 text-center text-[14px] text-dim">
-          Free. Your addons stay yours: nothing changes in Stremio until you apply.
-        </p>
+        <div className="w-full lg:max-w-[520px] lg:justify-self-end">
+          <div className="surface p-5 sm:p-8">
+            <h2 className="text-[24px] font-medium tracking-[-0.03em]">Link your Stremio.</h2>
+            <p className="mt-1 text-[14px] text-dim">Free. Nothing changes in Stremio until you apply.</p>
+
+            <div className="mt-6">
+              {step === "linking" && code ? (
+                <StremioLinkCodePanel code={code} onCancel={() => abortRef.current?.abort()} framed={false} />
+              ) : (
+                <div className="grid gap-6">
+                  <button type="button" onClick={linkStremio} disabled={step === "linking"} className="btn btn-primary w-full">
+                    {step === "linking" ? "Getting a code…" : "Link Stremio"}
+                  </button>
+                  {error && (
+                    <p className="text-center text-[14px] text-red-400" role="alert">
+                      {error}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6 grid gap-2 border-t border-line pt-5">
+              <p className="font-mono text-[12px] text-dim">What we keep</p>
+              <p className="text-[14px] text-muted">{STORED_NOTE}</p>
+            </div>
+          </div>
+        </div>
       </div>
     </Frame>
   );
