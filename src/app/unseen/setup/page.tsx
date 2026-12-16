@@ -21,9 +21,9 @@ const UNSEEN_STEPS = ["Link", "Choose catalogs", "Settings", "Apply"] as const;
 
 /** What Unseen adds on top of Stremboxd (PRD esp4ce/unseen-core#1: Hide, Arrange, Badges & ratings). */
 const FEATURES = [
-  { title: "Hide what you have seen", text: "In every catalog of every addon", supporter: false },
-  { title: "Letterboxd ratings on every catalog", text: "The average rating on each poster, whatever the addon", supporter: true },
-  { title: "Arrange your home", text: "Order, rename and hide rows, free for everyone", supporter: false },
+  { title: "Hide what you have seen", text: "In every catalog of every addon" },
+  { title: "Letterboxd ratings on every catalog", text: "The average rating on each poster, whatever the addon" },
+  { title: "Arrange your home", text: "Order, rename and hide rows, free for everyone" },
 ] as const;
 
 type Platform = "Stremio" | "Nuvio";
@@ -165,11 +165,8 @@ export default function UnseenSetup() {
           {FEATURES.map((feature) => (
             <li key={feature.title} className="relative py-4 pl-8 lg:py-5 lg:pl-10">
               <span aria-hidden="true" className="absolute -left-[5px] top-[27px] h-[9px] w-[9px] rounded-full bg-foreground lg:top-[33px]" />
-              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[18px] font-medium leading-snug lg:text-[24px]">
+              <p className="text-[18px] font-medium leading-snug lg:text-[24px]">
                 {feature.title}
-                {feature.supporter && (
-                  <span className="rounded-control bg-raised px-2.5 py-1 font-mono text-[12px] font-normal tracking-normal text-muted">Supporter</span>
-                )}
               </p>
               <p className="mt-0.5 text-[16px] text-dim lg:text-[18px]">{feature.text}</p>
             </li>
