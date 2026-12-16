@@ -13,10 +13,12 @@ import {
   listAddonBackups,
   listStremioAddons,
   readNuvioLink,
+  readSeenSetSettings,
   readStremioLink,
   RelayRejectedError,
   RelayUnavailableError,
   restoreAddons,
+  saveSeenSetSettings,
   startNuvioPairing,
   undoLastWrite,
 } from './relay-client.js';
@@ -128,6 +130,9 @@ function sendRelayError(reply: FastifyReply, error: unknown) {
   throw error;
 }
 
+/** "Also hide started films" and "hide a series once finished / once started" (esp4ce/unseen-core#11). */
+const seenSetSettingsSchema = z.object({ hideStartedFilms: z.boolean(), hideSeries: z.enum(['finished', 'started']) });
+
 const autoSyncBodySchema = z.object({ manifestUrl: z.string().min(1).max(2048) });
 
 /** The install URL /configure gives this member (see auth.service.ts): the only one Auto-Sync takes. */
@@ -156,6 +161,23 @@ export async function unseenRoutes(app: FastifyInstance) {
   memberRoute('GET', '/unseen/stremio/backups', 30, listAddonBackups);
   memberRoute('POST', '/unseen/stremio/undo', 10, undoLastWrite);
   memberRoute('POST', '/unseen/stremio/restore', 10, restoreAddons);
+  memberRoute('GET', '/unseen/stremio/seen-set-settings', 30, readSeenSetSettings);
+
+  app.post(
+    '/unseen/stremio/seen-set-settings',
+    { preHandler: accountSessionMiddleware, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = seenSetSettingsSchema.safeParse(request.body);
+      if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+      const stremioUserId = stremioUserIdOf(request.userPayload!.sub);
+      if (!stremioUserId) return sendNoStremio(reply);
+      try {
+        return await saveSeenSetSettings(stremioUserId, body.data);
+      } catch (error) {
+        return sendRelayError(reply, error);
+      }
+    },
+  );
 
   app.post(
     '/unseen/stremio/apply',

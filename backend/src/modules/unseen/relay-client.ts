@@ -168,3 +168,18 @@ export function restoreAddons(stremioUserId: string): Promise<{ status: 'restore
 export function autoSyncStremboxd(stremioUserId: string, manifestUrl: string): Promise<{ status: 'synced' | 'not-installed' }> {
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/auto-sync`, { manifestUrl });
 }
+
+/** The member's Seen Set settings: hide started films too, and when a series is hidden. */
+export interface SeenSetSettings {
+  hideStartedFilms: boolean;
+  hideSeries: 'finished' | 'started';
+}
+
+export function readSeenSetSettings(stremioUserId: string): Promise<SeenSetSettings> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/seen-set-settings`, undefined, 'GET');
+}
+
+/** Applied at the member's next catalog, with no write to their addons. */
+export function saveSeenSetSettings(stremioUserId: string, settings: SeenSetSettings): Promise<SeenSetSettings> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/seen-set-settings`, settings);
+}
