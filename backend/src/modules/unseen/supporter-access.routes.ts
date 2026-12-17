@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { relayConfig } from '../../config/index.js';
-import { findIdentity } from '../../db/repositories/identity.repository.js';
+import { findIdentity, findIdentityOfUser } from '../../db/repositories/identity.repository.js';
 import { requirePrivateNetwork, requireServiceSecret } from '../../middleware/service-auth.middleware.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
+import { findWatchedImdbIds } from '../../db/repositories/watched-library.repository.js';
 
 /** The Stremio account in the body, not the URL: request URLs are logged, account ids never are. */
 const bodySchema = z.object({ stremioUserId: z.string().min(1).max(64) });
@@ -33,6 +34,29 @@ export async function unseenServiceRoutes(app: FastifyInstance) {
       if (!identity) return { supporter: false, confirmed: true };
       const { entitled, trustworthy } = await getEntitlementStatus(identity.userId);
       return { supporter: entitled, confirmed: trustworthy };
+    },
+  );
+
+  /**
+   * Letterboxd as a Seen Source: the member's Watch Flags as their Watched Library stores them, by
+   * IMDb id. Only for a Supporter with Letterboxd linked; `unknown` when billing could not be
+   * reached, and the relay keeps what it knew. Reads what is stored and nothing more: no sync, no
+   * upstream call, and the library is not marked read.
+   */
+  app.post(
+    '/internal/unseen/letterboxd-watch-flags',
+    { config: { rateLimit: false } },
+    async (request, reply) => {
+      const body = bodySchema.safeParse(request.body);
+      if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+      const identity = findIdentity('stremio', body.data.stremioUserId);
+      if (!identity || !findIdentityOfUser(identity.userId, 'letterboxd')) {
+        return { status: 'unavailable', reason: 'no-letterboxd' };
+      }
+      const { entitled, trustworthy } = await getEntitlementStatus(identity.userId);
+      // A "no" billing could not confirm is its fallback, not an answer.
+      if (!entitled) return trustworthy ? { status: 'unavailable', reason: 'not-supporter' } : { status: 'unknown' };
+      return { status: 'available', ...findWatchedImdbIds(identity.userId) };
     },
   );
 }
