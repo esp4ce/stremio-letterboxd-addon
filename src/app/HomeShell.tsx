@@ -8,7 +8,6 @@ import Footer from "./components/Footer";
 import SiteHeader from "./components/SiteHeader";
 import { OFFERS } from "../lib/offers";
 import { track } from "../lib/analytics";
-import { unseenUrl } from "../lib/sites";
 
 type Pane = "overview" | "supporter";
 
@@ -91,21 +90,7 @@ export default function HomeShell() {
             </ol>
           </div>
 
-          <ul className="mb-6 grid overflow-hidden rounded-card border border-line bg-surface/70 sm:grid-cols-4">
-            {/* New: Unseen, Stremboxd's sister site (esp4ce/unseen-core#21). */}
-            <li className="border-b border-line sm:border-b-0 sm:border-r">
-              <a
-                href={unseenUrl("/")}
-                onClick={() => track("landing_cta_clicked", { target: "unseen" })}
-                className="grid h-full gap-1 px-4 py-4 transition-colors hover:bg-raised sm:px-5"
-              >
-                <span className="text-[14px] text-dim">
-                  New: <span translate="no">Unseen</span>
-                </span>
-                <span className="text-[16px] font-medium">Hide what you&apos;ve already seen</span>
-                <span className="text-[14px] text-dim">In every catalog of every addon</span>
-              </a>
-            </li>
+          <ul className="mb-6 grid overflow-hidden rounded-card border border-line bg-surface/70 sm:grid-cols-3">
             <li className="border-b border-line sm:border-b-0 sm:border-r">
               <a href="/#supporter" className="grid h-full gap-1 px-4 py-4 transition-colors hover:bg-raised sm:px-5">
                 <span className="text-[16px] font-medium">One subscription</span>
