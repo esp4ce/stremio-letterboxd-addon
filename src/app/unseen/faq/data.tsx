@@ -133,7 +133,7 @@ export const UNSEEN_SECTIONS: FAQSection[] = [
             <a href="/configure" className={LINK}>
               setup page
             </a>
-            , Undo puts your addons back as they were before the last change. Restore puts every addon Unseen filters back
+            , Undo puts your addons back as they were before your last change. Restore puts every addon Unseen filters back
             on its own address, with its own catalogs and names, Cinemeta included; addons you installed since stay.
             Unlinking Stremio or deleting your account on your{" "}
             <a href={stremboxdUrl("/account")} className={LINK}>
@@ -143,7 +143,7 @@ export const UNSEEN_SECTIONS: FAQSection[] = [
           </>
         ),
         aText:
-          "On the setup page, Undo puts your addons back as they were before the last change. Restore puts every addon Unseen filters back on its own address, with its own catalogs and names, Cinemeta included; addons you installed since stay. Unlinking Stremio or deleting your account on your account page runs a Restore first, then Unseen forgets your access key and its copy of your library.",
+          "On the setup page, Undo puts your addons back as they were before your last change. Restore puts every addon Unseen filters back on its own address, with its own catalogs and names, Cinemeta included; addons you installed since stay. Unlinking Stremio or deleting your account on your account page runs a Restore first, then Unseen forgets your access key and its copy of your library.",
       },
       {
         q: "Is Unseen official?",

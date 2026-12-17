@@ -107,8 +107,8 @@ export async function applyChoices(token: UnseenToken, choices: ApplyChoices): P
 export type UndoOutcome = "undone" | "addons-changed" | "nothing-to-undo";
 
 /**
- * Puts back the addon list saved before Unseen's last write. Refused, without any write, when
- * the member changed their addons since (a Restore still works then) or nothing is left to undo.
+ * Puts back the addon list saved before the member's last change. Refused, without any write,
+ * when their addons changed since (a Restore still works then) or nothing is left to undo.
  */
 export async function undoLastWrite(token: UnseenToken): Promise<UndoOutcome> {
   const response = await send(token, "POST", "/unseen/stremio/undo");
@@ -128,9 +128,16 @@ export interface AddonBackup {
   addonCount: number;
 }
 
-export async function listAddonBackups(token: UnseenToken): Promise<AddonBackup[]> {
-  const { backups } = await call<{ backups: AddonBackup[] }>(token, "GET", "/unseen/stremio/backups");
-  return backups;
+/** The copies of the member's addon list, newest first, and the one Undo would put back. */
+export interface AddonBackups {
+  backups: AddonBackup[];
+  /** The copy taken before the member's last change (never one of Unseen's own writes); null when none is left. */
+  undo: AddonBackup | null;
+}
+
+export async function listAddonBackups(token: UnseenToken): Promise<AddonBackups> {
+  const { backups, undo } = await call<{ backups: AddonBackup[]; undo?: AddonBackup | null }>(token, "GET", "/unseen/stremio/backups");
+  return { backups, undo: undo ?? null };
 }
 
 /** Restore: every addon Unseen wrapped points at its origin again, in place, after a backup. */
