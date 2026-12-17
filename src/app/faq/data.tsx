@@ -108,7 +108,19 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "Can I reorder or rename catalogs?",
-        a: "Yes. In the configuration, drag any catalog card to reorder it, and the order is reflected in Stremio. Click the pencil icon on any card to rename it. Renaming is cosmetic only and doesn't change what the catalog contains.",
+        a: (
+          <>
+            Yes. In the configuration, drag any catalog card to reorder it, and the order is reflected in Stremio. Click the
+            pencil icon on any card to rename it. Renaming is cosmetic only and doesn&apos;t change what the catalog
+            contains. To order your addons themselves, Stremboxd first for example, use{" "}
+            <a href={unseenUrl("/")} className={LINK}>
+              Unseen
+            </a>
+            : arranging your addons is free.
+          </>
+        ),
+        aText:
+          "Yes. In the configuration, drag any catalog card to reorder it, and the order is reflected in Stremio. Click the pencil icon on any card to rename it. Renaming is cosmetic only and doesn't change what the catalog contains. To order your addons themselves, Stremboxd first for example, use Unseen (unseen.stremboxd.com): arranging your addons is free.",
       },
     ],
   },
@@ -131,6 +143,26 @@ export const SECTIONS: FAQSection[] = [
           </>
         ),
         aText: `One subscription for Stremboxd and Unseen (unseen.stremboxd.com). On Stremboxd: ${STREMBOXD_PERKS}. On Unseen: ${UNSEEN_PERKS}. Everything else stays free. See the Supporter offer at stremboxd.com/#supporter.`,
+      },
+      {
+        q: "Are Stremboxd and Unseen the same subscription?",
+        a: (
+          <>
+            Yes, one subscription covers both.{" "}
+            <a href={unseenUrl("/")} className={LINK}>
+              Unseen
+            </a>{" "}
+            is free to start: it hides what you&apos;ve seen in every Stremboxd catalog, plus 3 catalogs of your other addons.
+            Supporter takes it to every catalog of every addon. If you&apos;re already a Supporter or a Founder, Unseen is
+            included: sign in to{" "}
+            <a href={unseenUrl("/configure")} className={LINK}>
+              Unseen
+            </a>{" "}
+            with the same Letterboxd account.
+          </>
+        ),
+        aText:
+          "Yes, one subscription covers both. Unseen (unseen.stremboxd.com) is free to start: it hides what you've seen in every Stremboxd catalog, plus 3 catalogs of your other addons. Supporter takes it to every catalog of every addon. If you're already a Supporter or a Founder, Unseen is included: sign in to Unseen with the same Letterboxd account, at unseen.stremboxd.com/configure.",
       },
       {
         q: "How much does Supporter cost?",

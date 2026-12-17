@@ -57,6 +57,22 @@ export const UNSEEN_SECTIONS: FAQSection[] = [
           "Hiding what you've seen in every catalog of every addon, and Add Letterboxd. It's the Stremboxd Supporter subscription: one subscription for Stremboxd and Unseen.",
       },
       {
+        q: "Are Stremboxd and Unseen the same subscription?",
+        a: (
+          <>
+            Yes, one subscription covers both. Unseen is free to start: it hides what you&apos;ve seen in every Stremboxd
+            catalog, plus 3 catalogs of your other addons. Supporter takes it to every catalog of every addon. If
+            you&apos;re already a Stremboxd Supporter or a Founder, Unseen is included: sign in on the{" "}
+            <a href="/configure" className={LINK}>
+              setup page
+            </a>{" "}
+            with the same Letterboxd account, or link it to your account there.
+          </>
+        ),
+        aText:
+          "Yes, one subscription covers both. Unseen is free to start: it hides what you've seen in every Stremboxd catalog, plus 3 catalogs of your other addons. Supporter takes it to every catalog of every addon. If you're already a Stremboxd Supporter or a Founder, Unseen is included: sign in on the setup page with the same Letterboxd account, or link it to your account there.",
+      },
+      {
         q: "What happens if my supporter access ends?",
         a: "Nothing is removed and nothing changes in Stremio. The first 3 catalogs you chose keep hiding what you've seen; the others show everything for now (Paused Filtering). Renew and they filter again, with nothing to reinstall.",
       },
