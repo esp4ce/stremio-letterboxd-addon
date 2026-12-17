@@ -29,7 +29,7 @@ export const UNSEEN_SECTIONS: FAQSection[] = [
       },
       {
         q: "Does Unseen work with Nuvio?",
-        a: "You can link Nuvio to create your Stremboxd account. For now, Unseen hides titles and arranges addons in Stremio only: it changes nothing in Nuvio.",
+        a: "Yes. Link Nuvio on the setup page, then tick the catalogs that should hide what you have seen, with the same free allowance as in Stremio. A film counts once Nuvio marks it watched, a series once you've watched every episode aired so far. An addon with only catalogs is filtered in place. An addon that also plays or describes titles stays as it is: its rows leave your home screen and a filtered copy of its catalogs takes their place. Nuvio's Discover may still show that addon's own catalogs, unfiltered. Your Unseen settings, such as hiding started titles or adding Letterboxd, apply to Stremio only for now.",
       },
     ],
   },
@@ -99,18 +99,18 @@ export const UNSEEN_SECTIONS: FAQSection[] = [
     items: [
       {
         q: "What does Unseen store?",
-        a: "Your Stremio account id and access key, encrypted with a key only Unseen holds, on a service of its own. A copy of your Stremio Library reduced to what you've seen: which titles you've watched or started, never when, how far or how many times. The addresses of the addons it filters and a copy of your addon list before each change, both encrypted. Your settings. With Nuvio linked, your Nuvio session, encrypted too. Never your password.",
+        a: "Your Stremio account id and access key, encrypted with a key only Unseen holds, on a service of its own. A copy of your Stremio Library reduced to what you've seen: which titles you've watched or started, never when, how far or how many times. The addresses of the addons it filters and a copy of your addon list before each change, both encrypted. Your settings. With Nuvio linked, your Nuvio session, encrypted too, what Nuvio marks watched, reduced the same way, and a copy of your Nuvio home rows before each change. Never your password.",
       },
       {
         q: "Does Unseen see what I play?",
-        a: "No. Unseen never sees what you play: it only serves your addons' catalogs and never relays a stream or a subtitle. To know what you've seen, it reads your Stremio Library and keeps only whether each title was watched or started.",
+        a: "No. Unseen never sees what you play: it only serves your addons' catalogs and never relays a stream or a subtitle. To know what you've seen, it reads your Stremio Library, or what Nuvio marks watched, and keeps only whether each title was watched or started.",
       },
       {
         q: "How long is my data kept?",
         a: (
           <>
-            The copy of your library is deleted after 30 days without use, and at once when you unlink Stremio or delete
-            your account. With Add Letterboxd on, Unseen keeps your Letterboxd watched films in memory only; Stremboxd
+            The copy of your library is deleted after 30 days without use, and at once when you unlink Stremio or Nuvio, or
+            delete your account. With Add Letterboxd on, Unseen keeps your Letterboxd watched films in memory only; Stremboxd
             keeps them as{" "}
             <a href={stremboxdUrl("/faq#privacy")} className={LINK}>
               its own FAQ
@@ -119,7 +119,7 @@ export const UNSEEN_SECTIONS: FAQSection[] = [
           </>
         ),
         aText:
-          "The copy of your library is deleted after 30 days without use, and at once when you unlink Stremio or delete your account. With Add Letterboxd on, Unseen keeps your Letterboxd watched films in memory only; Stremboxd keeps them as its own FAQ explains.",
+          "The copy of your library is deleted after 30 days without use, and at once when you unlink Stremio or Nuvio, or delete your account. With Add Letterboxd on, Unseen keeps your Letterboxd watched films in memory only; Stremboxd keeps them as its own FAQ explains.",
       },
       {
         q: "Does Unseen change my addons on its own?",

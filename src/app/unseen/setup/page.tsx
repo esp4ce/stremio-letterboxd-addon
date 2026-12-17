@@ -224,11 +224,13 @@ function UnseenConfigure() {
     clearPurchasedOffer();
     notify(welcome(offer), "success", INFO_MS);
     stremio.purchased();
+    nuvio.purchased();
     // Asks billing again until Polar shows the purchase, so the relay sees it at its next check.
     void waitForSupporter().finally(async () => {
       const fresh = await readUnseenSession().catch(() => null);
       if (fresh) setSession(fresh);
       stremio.reload();
+      nuvio.reload();
     });
   };
 
@@ -284,7 +286,7 @@ function UnseenConfigure() {
                   {(
                     [
                       { platform: "Stremio", text: "Hide what you have seen, arrange your addons." },
-                      { platform: "Nuvio", text: "Arrange your addons and home rows." },
+                      { platform: "Nuvio", text: "Hide what you have seen, arrange your addons and home rows." },
                     ] as const
                   ).map((choice) => (
                     <button
@@ -359,11 +361,17 @@ function UnseenConfigure() {
           };
         })()
       : (() => {
-          const s = nuvioSummaryOf(nuvio.state);
+          const s = nuvioSummaryOf(nuvio.state, nuvio.allowance);
           return {
             rows: [
               { label: "Platform", value: "Nuvio" },
-              { label: "Plan", value: session.supporter ? "Supporter" : "Free" },
+              {
+                label: "Plan",
+                value: s.allowance ? <span className={nuvio.overAllowance ? "text-amber-400" : undefined}>{`${s.allowance.used}/${s.allowance.free} free`}</span> : "Supporter",
+                numeric: true,
+              },
+              { label: "Hide seen", value: counted(s.filtered, "catalog"), numeric: true },
+              ...(s.paused > 0 ? [{ label: "Paused", value: counted(s.paused, "catalog"), numeric: true }] : []),
               { label: "Hidden from home", value: counted(s.hidden, "row"), numeric: true },
             ],
             order: s.order,
@@ -431,7 +439,7 @@ function UnseenConfigure() {
             {platform === "stremio" ? (
               <StremioTab arrangement={stremio} showInfo={showInfo} notify={(message, tone) => notify(message, tone)} onPurchased={onPurchased} />
             ) : (
-              <NuvioTab arrangement={nuvio} showInfo={showInfo} onRelink={relink} />
+              <NuvioTab arrangement={nuvio} showInfo={showInfo} onRelink={relink} notify={(message, tone) => notify(message, tone)} onPurchased={onPurchased} />
             )}
           </>
         )}

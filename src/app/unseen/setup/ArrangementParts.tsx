@@ -3,9 +3,18 @@
 import type { ReactNode } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripIcon } from "../../configure/components/primitives";
+import { GripIcon, Toggle } from "../../configure/components/primitives";
 import { TRASH_PATH } from "../../configure/components/constants";
 import { catalogLabel } from "../../../lib/unseen-configure";
+import { catalogsUsed, pausedCatalogs, type Allowance, type AllowanceState } from "../../../lib/unseen-allowance";
+import type { CheckoutOffer } from "../../../lib/billing";
+import InfoBubble from "../../components/InfoBubble";
+import { SupporterPlanCards, useSupporterCheckout } from "../../components/SupporterOffer";
+
+export const ALLOWANCE_INFO =
+  "Free: every Stremboxd catalog, plus 3 catalogs of your other addons, Cinemeta included. Supporter: every catalog of every addon, with one subscription for Stremboxd and Unseen.";
+export const PAUSED_INFO =
+  "Your supporter access ended, so this catalog shows everything for now. Your first 3 catalogs keep hiding what you've seen, and nothing was removed: it filters again as soon as you support.";
 
 const EYE_PATH =
   "M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z";
@@ -93,5 +102,120 @@ export function AddonsStatus({ phase, platform }: { phase: "loading" | "failed";
     <p className="py-10 text-center text-[16px] text-red-400" role="alert">
       Your {platform} addons could not be read. Reload the page to try again.
     </p>
+  );
+}
+
+/** The "N/3 free" counter of a free member, which stands out once they tried to go past it. */
+export function AllowanceCounter({
+  state,
+  allowance,
+  overAllowance,
+  showInfo,
+}: {
+  state: AllowanceState;
+  allowance: Allowance;
+  overAllowance: boolean;
+  showInfo: (info: string) => void;
+}) {
+  if (!allowance.counted) return null;
+  return (
+    <InfoBubble info={ALLOWANCE_INFO} onOpen={showInfo}>
+      <p
+        className={`rounded-full border px-2.5 py-0.5 font-mono text-[12px] tabular-nums transition-colors ${
+          overAllowance ? "border-amber-500/60 text-amber-400" : "border-line text-dim"
+        }`}
+        aria-live="polite"
+      >
+        {catalogsUsed(state)}/{allowance.free} free
+      </p>
+    </InfoBubble>
+  );
+}
+
+/** The badge of a catalog past a former Supporter's allowance, served unfiltered for now. */
+export function PausedBadge({ catalog, showInfo }: { catalog: { paused: boolean; filtered: boolean }; showInfo: (info: string) => void }) {
+  if (!catalog.paused || !catalog.filtered) return null;
+  return (
+    <InfoBubble info={PAUSED_INFO} onOpen={showInfo}>
+      <span className="flex-shrink-0 rounded-full border border-amber-500/40 px-1.5 text-[11px] leading-[18px] text-amber-400">Paused</span>
+    </InfoBubble>
+  );
+}
+
+/** The Hide seen switch of a catalog, or the room it would take when it cannot be filtered. */
+export function HideSeenToggle({
+  catalog,
+  onToggle,
+}: {
+  catalog: { name: string; type: string; filterable: boolean; filtered: boolean };
+  onToggle: () => void;
+}) {
+  if (!catalog.filterable) return <span className="w-11 flex-shrink-0" aria-hidden="true" />;
+  return (
+    <span className="flex flex-shrink-0 items-center gap-2">
+      <span className="hidden text-[12px] text-dim sm:inline">Hide seen</span>
+      <Toggle enabled={catalog.filtered} onToggle={onToggle} label={`Hide seen in ${catalogLabel(catalog)}`} />
+    </span>
+  );
+}
+
+/**
+ * The Supporter offer under an addon list (Stremio's or Nuvio's): shown once a free member tried to
+ * go past the allowance, or while catalogs are paused.
+ */
+export function SupporterOfferSection({
+  state,
+  overAllowance,
+  onClose,
+  showInfo,
+  notify,
+  onPurchased,
+}: {
+  state: AllowanceState;
+  overAllowance: boolean;
+  onClose: () => void;
+  showInfo: (info: string) => void;
+  /** A checkout message (an error, or a heads-up). */
+  notify: (message: ReactNode, tone: "error" | "upsell") => void;
+  /** A purchase made from the offer here. */
+  onPurchased: (offer: CheckoutOffer) => void;
+}) {
+  const checkout = useSupporterCheckout(
+    (message, tone) => notify(message, tone === "info" ? "upsell" : "error"),
+    onPurchased,
+    // The purchase is for the account signed in to Unseen, whatever is signed in on Stremboxd.
+    { session: "unseen" },
+  );
+  const paused = pausedCatalogs(state);
+  return (
+    <section className="animate-fade-in mt-6 rounded-card border border-line p-4 sm:p-5" aria-labelledby="unseen-offer-title">
+      <div className="flex items-start justify-between gap-3">
+        <InfoBubble info={paused.length > 0 && !overAllowance ? PAUSED_INFO : ALLOWANCE_INFO} onOpen={showInfo}>
+          <h3 id="unseen-offer-title" className="text-[18px] font-medium tracking-[-0.02em] sm:text-[20px]">
+            Hide what you have seen, everywhere
+          </h3>
+        </InfoBubble>
+        <button
+          type="button"
+          onClick={onClose}
+          className="-m-1.5 flex h-9 w-9 flex-shrink-0 items-center justify-center text-dim transition-colors hover:text-foreground"
+          aria-label="Close the offer"
+        >
+          <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      {paused.length > 0 && <p className="mt-1 text-[14px] text-muted">Paused: {paused.map((p) => p.catalog).join(", ")}</p>}
+      <SupporterPlanCards
+        className="mt-4"
+        stacked
+        opening={checkout.opening}
+        founderGone={checkout.founderGone}
+        subscribe={(offer) => void checkout.subscribe(offer)}
+        onInfo={showInfo}
+      />
+      {checkout.loginDialog}
+    </section>
   );
 }

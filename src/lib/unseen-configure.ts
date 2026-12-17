@@ -39,8 +39,8 @@ export function platformOrFirst(requested: UnseenPlatform | null, platforms: Uns
   return requested && platforms.includes(requested) ? requested : (platforms[0] ?? null);
 }
 
-/** What the side panel says of a member's Stremio addons, as Apply would write them. */
-export interface StremioSummary {
+/** What the side panel says of a member's addons (Stremio or Nuvio), as Apply would write them. */
+export interface AddonsSummary {
   /** The free allowance in use; null for a Supporter. */
   allowance: { used: number; free: number } | null;
   /** Catalogs that hide what the member has seen, Stremboxd's included. */
@@ -53,7 +53,7 @@ export interface StremioSummary {
   order: string[];
 }
 
-export function stremioSummaryOf(state: ArrangementState, allowance: Allowance): StremioSummary {
+export function stremioSummaryOf(state: ArrangementState, allowance: Allowance): AddonsSummary {
   const catalogs = state.addons.flatMap((addon) => addon.catalogs);
   return {
     allowance: allowance.counted ? { used: catalogsUsed(state), free: allowance.free } : null,
@@ -64,10 +64,14 @@ export function stremioSummaryOf(state: ArrangementState, allowance: Allowance):
   };
 }
 
-/** What the side panel says of a member's Nuvio addons: home rows hidden, and the addons in order. */
-export function nuvioSummaryOf(state: NuvioArrangementState): { hidden: number; order: string[] } {
+/** What the side panel says of a member's Nuvio addons, as Apply would write them: as under Stremio. */
+export function nuvioSummaryOf(state: NuvioArrangementState, allowance: Allowance): AddonsSummary {
+  const catalogs = state.addons.flatMap((addon) => addon.catalogs);
   return {
-    hidden: state.addons.flatMap((addon) => addon.catalogs).filter((c) => c.arrangeable && c.hidden).length,
+    allowance: allowance.counted ? { used: catalogsUsed(state), free: allowance.free } : null,
+    filtered: catalogs.filter((c) => c.filtered).length,
+    paused: pausedCatalogs(state).length,
+    hidden: catalogs.filter((c) => c.arrangeable && c.hidden).length,
     order: state.addons.map((addon) => addon.name),
   };
 }

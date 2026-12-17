@@ -46,7 +46,7 @@ const UNLINK_EFFECTS: Record<Provider, ReactNode> = {
   ),
   nuvio: (
     <>
-      <p>Unseen first takes back the addon names and home rows it changed in Nuvio (Restore), then forgets your Nuvio access.</p>
+      <p>Unseen first puts back the addons, names and home rows it changed in Nuvio (Restore), then signs out of Nuvio and forgets your Nuvio access.</p>
       <p>If the Restore fails, nothing is unlinked.</p>
     </>
   ),

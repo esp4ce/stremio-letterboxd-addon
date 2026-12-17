@@ -1,6 +1,7 @@
 import { call, send, type UnseenToken } from "./unseen-addons";
+import { addsPastAllowance, type Allowance } from "./unseen-allowance";
 
-/** A home row of a Nuvio addon: renamed and hidden from the home screen when arrangeable. */
+/** A catalog of a Nuvio addon: Hide seen, and, for a home row, its name and whether it is hidden from the home screen. */
 export interface NuvioCatalog {
   type: string;
   id: string;
@@ -10,6 +11,14 @@ export interface NuvioCatalog {
   /** A home row: one Nuvio shows on the home screen, which Unseen can rename and hide. */
   arrangeable: boolean;
   hidden: boolean;
+  /** Hide seen can be turned on for it. */
+  filterable: boolean;
+  /** Hide seen is on. */
+  filtered: boolean;
+  /** Filtered past a former Supporter's allowance: it shows everything until supporter access is back. */
+  paused: boolean;
+  /** Where the member's first choice of it falls among the catalogs they filter (1 = first); null when not filtered yet. */
+  chosenRank: number | null;
 }
 
 /** One of the member's Nuvio addons, in their Nuvio order, named by an opaque key (never its install URL). */
@@ -21,24 +30,43 @@ export interface NuvioAddon {
   name: string;
   defaultName: string;
   enabled: boolean;
-  /** How Hide seen would filter it on Nuvio; null when it cannot. */
+  /**
+   * How Hide seen filters it on Nuvio; null when it cannot. `split`: an addon that also plays or
+   * describes titles is filtered through a catalogs-only copy, and Discover may still show its own catalogs.
+   */
   hideSeen: "in-place" | "split" | "single-entry" | null;
-  /** Why it cannot be filtered on Nuvio, or the limit it has there. */
-  limit: "home-only" | "no-catalogs" | "out-of-reach" | "unreadable" | null;
+  /** Why it cannot be filtered on Nuvio. */
+  limit: "no-catalogs" | "out-of-reach" | "unreadable" | null;
+  /** Whether its filtered catalogs count toward the free allowance: every addon's but Stremboxd's. */
+  countsTowardAllowance: boolean;
   catalogs: NuvioCatalog[];
 }
 
-/** The Arrangement under Nuvio, as Apply sends it. */
+/** The member's Nuvio addons, with their supporter access as known (null: unknown) and the free allowance. */
+export interface NuvioAddons {
+  addons: NuvioAddon[];
+  supporter: boolean | null;
+  freeCatalogs: number;
+}
+
+/** Hide seen and the Arrangement under Nuvio, as Apply sends them. */
 export interface NuvioApplyRequest {
-  addons: Array<{ key: string; name: string; names: Array<[type: string, id: string, name: string]>; hidden: Array<[type: string, id: string]> }>;
+  addons: Array<{
+    key: string;
+    name: string;
+    names: Array<[type: string, id: string, name: string]>;
+    hidden: Array<[type: string, id: string]>;
+    catalogs: Array<[type: string, id: string]>;
+  }>;
   order: string[];
   removed: string[];
 }
 
 /**
- * The Arrangement under Nuvio as /unseen/setup edits it before Apply: the member's addons in the
- * order they want, without the ones they removed, each with its name and its home rows' names and
- * visibility. Pure: every change returns a new state.
+ * Hide seen and the Arrangement under Nuvio as /unseen/setup edits them before Apply: the member's
+ * addons in the order they want, without the ones they removed, each with its name, its home rows'
+ * names and visibility, and the catalogs that hide what they have seen. Pure: every change returns
+ * a new state.
  */
 export interface NuvioArrangementState {
   addons: NuvioAddon[];
@@ -76,11 +104,18 @@ export function renameNuvioAddon(state: NuvioArrangementState, key: string, name
   };
 }
 
-function updateCatalog(state: NuvioArrangementState, key: string, type: string, id: string, update: (c: NuvioCatalog) => NuvioCatalog): NuvioArrangementState {
+function updateCatalog(
+  state: NuvioArrangementState,
+  key: string,
+  type: string,
+  id: string,
+  update: (c: NuvioCatalog) => NuvioCatalog,
+  allowed: (c: NuvioCatalog) => boolean = (c) => c.arrangeable,
+): NuvioArrangementState {
   return {
     ...state,
     addons: state.addons.map((a) =>
-      a.key !== key ? a : { ...a, catalogs: a.catalogs.map((c) => (c.type === type && c.id === id && c.arrangeable ? update(c) : c)) },
+      a.key !== key ? a : { ...a, catalogs: a.catalogs.map((c) => (c.type === type && c.id === id && allowed(c) ? update(c) : c)) },
     ),
   };
 }
@@ -94,6 +129,27 @@ export function toggleNuvioHidden(state: NuvioArrangementState, key: string, typ
   return updateCatalog(state, key, type, id, (c) => ({ ...c, hidden: !c.hidden }));
 }
 
+export function toggleNuvioFiltered(state: NuvioArrangementState, key: string, type: string, id: string): NuvioArrangementState {
+  return updateCatalog(state, key, type, id, (c) => ({ ...c, filtered: !c.filtered }), (c) => c.filterable);
+}
+
+/**
+ * Turns Hide seen on or off for one catalog, as under Stremio: turning it on past the free
+ * allowance leaves it off, and `blocked` tells the page to say so.
+ */
+export function nuvioFilterChoice(
+  state: NuvioArrangementState,
+  allowance: Allowance,
+  key: string,
+  type: string,
+  id: string,
+): { state: NuvioArrangementState; blocked: boolean } {
+  const next = toggleNuvioFiltered(state, key, type, id);
+  const turnedOn = next.addons.find((a) => a.key === key)?.catalogs.find((c) => c.type === type && c.id === id)?.filtered === true;
+  if (turnedOn && addsPastAllowance(next, allowance)) return { state, blocked: true };
+  return { state: next, blocked: false };
+}
+
 /** What Apply sends: the whole Arrangement, so the relay can tell what changed. */
 export function nuvioApplyRequestOf(state: NuvioArrangementState): NuvioApplyRequest {
   return {
@@ -104,6 +160,7 @@ export function nuvioApplyRequestOf(state: NuvioArrangementState): NuvioApplyReq
         name: a.name,
         names: a.catalogs.filter((c) => c.arrangeable && c.name !== c.defaultName).map((c): [string, string, string] => [c.type, c.id, c.name]),
         hidden: a.catalogs.filter((c) => c.arrangeable && c.hidden).map((c): [string, string] => [c.type, c.id]),
+        catalogs: a.catalogs.filter((c) => c.filtered).map((c): [string, string] => [c.type, c.id]),
       })),
     order: state.addons.map((a) => a.key),
     removed: state.removed,
@@ -112,9 +169,10 @@ export function nuvioApplyRequestOf(state: NuvioArrangementState): NuvioApplyReq
 
 /** What Hide seen can do with an addon on Nuvio, in the member's words. */
 export function hideSeenOnNuvio(addon: NuvioAddon): string {
+  if (addon.hideSeen === "split") {
+    return "This addon also plays or describes titles, so it stays as it is and Unseen adds a copy of its catalogs right after it, which hides what you have seen. Its own rows leave your home screen, but Nuvio's Discover may still show its catalogs, unfiltered.";
+  }
   switch (addon.limit) {
-    case "home-only":
-      return "Unseen can hide what you have seen on your home screen. This addon also plays or describes titles, so Discover keeps showing its own catalogs, unfiltered.";
     case "no-catalogs":
       return "This addon has no catalog: nothing to filter.";
     case "out-of-reach":
@@ -122,16 +180,15 @@ export function hideSeenOnNuvio(addon: NuvioAddon): string {
     case "unreadable":
       return "This addon could not be read right now: Unseen can't tell what it shows.";
     default:
-      return "Unseen can hide what you have seen in its catalogs.";
+      return "Unseen can hide what you have seen in its catalogs, on your home screen and in Discover.";
   }
 }
 
-export async function listNuvioAddons(token: UnseenToken): Promise<NuvioAddon[]> {
-  const { addons } = await call<{ addons: NuvioAddon[] }>(token, "GET", "/unseen/nuvio/addons");
-  return addons;
+export async function listNuvioAddons(token: UnseenToken): Promise<NuvioAddons> {
+  return call<NuvioAddons>(token, "GET", "/unseen/nuvio/addons");
 }
 
-/** Saves a copy of the member's Nuvio addons and home rows, then writes their Arrangement. */
+/** Saves a copy of the member's Nuvio addons and home rows, then writes their choices. */
 export async function applyNuvioArrangement(token: UnseenToken, request: NuvioApplyRequest): Promise<void> {
   await call(token, "POST", "/unseen/nuvio/apply", request);
 }
@@ -140,7 +197,7 @@ export async function applyNuvioArrangement(token: UnseenToken, request: NuvioAp
 export interface NuvioBackup {
   id: number;
   takenAt: string;
-  before: "apply" | "restore";
+  before: "apply" | "restore" | "watcher";
   addonCount: number;
 }
 
@@ -160,7 +217,7 @@ export async function undoNuvioWrite(token: UnseenToken): Promise<"undone" | "ad
   return "undone";
 }
 
-/** Restore: takes back the names and hidden rows Unseen set in the member's Nuvio, after a backup. */
+/** Restore: every addon back on its own address, copies gone, and the names and rows Unseen set taken back, after a backup. */
 export async function restoreNuvio(token: UnseenToken): Promise<"restored" | "nothing-to-restore"> {
   const { status } = await call<{ status: "restored" | "nothing-to-restore" }>(token, "POST", "/unseen/nuvio/restore");
   return status;

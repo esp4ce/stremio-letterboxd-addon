@@ -134,7 +134,7 @@ export function BackupsPanel({
         </button>
         {confirmingRestore ? (
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => run(() => source.restore(token))}>
-            {platform === "Nuvio" ? "Take back every name and hidden row Unseen set" : "Put every addon back as before Unseen"}
+            {platform === "Nuvio" ? "Put every addon and home row back as before Unseen" : "Put every addon back as before Unseen"}
           </button>
         ) : (
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmingAt(refreshKey)}>
