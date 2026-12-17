@@ -3,8 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import type { UnseenCatalog } from "../../../lib/unseen-addons";
-import { moveAddon, removeAddon, renameCatalog, toggleHidden } from "../../../lib/unseen-arrangement";
+import { catalogRowKey, moveAddon, removeAddon, renameCatalog, toggleHidden } from "../../../lib/unseen-arrangement";
 import { catalogsUsed, pausedCatalogs } from "../../../lib/unseen-allowance";
 import { catalogLabel } from "../../../lib/unseen-configure";
 import { EditableName, Toggle } from "../../configure/components/primitives";
@@ -18,8 +17,6 @@ const ALLOWANCE_INFO =
   "Free: every Stremboxd catalog, plus 3 catalogs of your other addons, Cinemeta included. Supporter: every catalog of every addon, with one subscription for Stremboxd and Unseen.";
 const PAUSED_INFO =
   "Your supporter access ended, so this catalog shows everything for now. Your first 3 catalogs keep hiding what you've seen, and nothing was removed: it filters again as soon as you support.";
-
-const catalogKey = (manifestId: string, catalog: UnseenCatalog) => JSON.stringify([manifestId, catalog.type, catalog.id]);
 
 /**
  * The Addons tab under Stremio: the member's addons in their real Stremio order, to arrange in one
@@ -58,7 +55,7 @@ export function StremioTab({
   const paused = pausedCatalogs(state);
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
-    const ids = state.addons.map((a) => a.manifestId);
+    const ids = state.addons.map((a) => a.key);
     edit(moveAddon(state, ids.indexOf(String(active.id)), ids.indexOf(String(over.id))));
   };
 
@@ -87,12 +84,12 @@ export function StremioTab({
       </p>
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-        <SortableContext items={state.addons.map((a) => a.manifestId)} strategy={verticalListSortingStrategy}>
+        <SortableContext items={state.addons.map((a) => a.key)} strategy={verticalListSortingStrategy}>
           <ol className="mt-4 space-y-3">
             {state.addons.map((addon) => (
               <SortableAddon
-                key={addon.manifestId}
-                id={addon.manifestId}
+                key={addon.key}
+                id={addon.key}
                 header={
                   <>
                     <div className="min-w-0 flex-1 pr-2">
@@ -101,7 +98,7 @@ export function StremioTab({
                     </div>
                     <RemoveAddonButton
                       name={addon.name}
-                      onRemove={() => edit(removeAddon(state, addon.manifestId))}
+                      onRemove={() => edit(removeAddon(state, addon.key))}
                       disabled={!addon.removable || busy}
                       title={addon.removable ? undefined : "Stremio keeps this addon installed"}
                     />
@@ -111,7 +108,7 @@ export function StremioTab({
                 {addon.catalogs.length > 0 && (
                   <ul className="ml-6 mt-1.5 space-y-1.5">
                     {addon.catalogs.map((catalog) => {
-                      const key = catalogKey(addon.manifestId, catalog);
+                      const key = catalogRowKey(addon, catalog);
                       return (
                         <li key={key} className={`flex items-center gap-2 rounded-control bg-raised px-3 py-2.5 ${catalog.hidden ? "opacity-60" : ""}`}>
                           <div className="min-w-0 flex-1 pr-2">
@@ -124,7 +121,7 @@ export function StremioTab({
                                 onEditingNameChange={(name) => setEditing({ key, name })}
                                 onStartEditing={() => setEditing({ key, name: catalog.name })}
                                 onSave={() => {
-                                  if (editing?.key === key) edit(renameCatalog(state, addon.manifestId, catalog.type, catalog.id, editing.name));
+                                  if (editing?.key === key) edit(renameCatalog(state, addon.key, catalog.type, catalog.id, editing.name));
                                   setEditing(null);
                                 }}
                                 onCancel={() => setEditing(null)}
@@ -149,7 +146,7 @@ export function StremioTab({
                           </div>
                           <HideFromHomeButton
                             catalog={catalog}
-                            onToggle={() => edit(toggleHidden(state, addon.manifestId, catalog.type, catalog.id))}
+                            onToggle={() => edit(toggleHidden(state, addon.key, catalog.type, catalog.id))}
                             disabled={!catalog.hidable || busy}
                             title={catalog.hidable ? (catalog.hidden ? "Show on home" : "Hide from home, keep in Discover") : "Not on the home screen"}
                           />
@@ -158,7 +155,7 @@ export function StremioTab({
                               <span className="hidden text-[12px] text-dim sm:inline">Hide seen</span>
                               <Toggle
                                 enabled={catalog.filtered}
-                                onToggle={() => toggleFilter(addon.manifestId, catalog)}
+                                onToggle={() => toggleFilter(addon.key, catalog)}
                                 label={`Hide seen in ${catalogLabel(catalog)}`}
                               />
                             </span>

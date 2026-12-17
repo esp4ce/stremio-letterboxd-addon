@@ -62,10 +62,10 @@ export function AddonWatchPanel({
 
   if (!watch) return null;
 
-  const restore = async (addon: { manifestId: string; name: string }) => {
+  const restore = async (addon: { key: string; name: string }) => {
     setBusy(true);
     try {
-      await restoreUnmanagedAddon(token, addon.manifestId);
+      await restoreUnmanagedAddon(token, addon.key);
       notify(`${addon.name} is back as it was before Unseen. Restart Stremio or refresh its home.`, "success", NOTICE_MS);
       onChanged();
     } catch {
@@ -94,7 +94,7 @@ export function AddonWatchPanel({
           )}
         </li>
         {watch.unmanaged.map((addon) => (
-          <li key={addon.manifestId} className="flex items-center justify-between gap-4 rounded-control bg-raised px-4 py-3">
+          <li key={addon.key} className="flex items-center justify-between gap-4 rounded-control bg-raised px-4 py-3">
             <p className="min-w-0 text-[15px]">{addon.name || "An addon"} is no longer managed by Unseen.</p>
             <button type="button" className="btn btn-ghost shrink-0" disabled={busy} onClick={() => void restore(addon)}>
               Put {addon.name || "it"} back as before

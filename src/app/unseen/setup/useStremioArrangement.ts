@@ -56,9 +56,9 @@ export function useStremioArrangement(
   const busy = phase !== "ready";
 
   /** Turns Hide seen on or off; past the allowance the switch stays off and the offer opens. */
-  const toggleFilter = (manifestId: string, catalog: UnseenCatalog) => {
+  const toggleFilter = (key: string, catalog: UnseenCatalog) => {
     if (busy) return;
-    const { state: next, blocked } = filterChoice(state, allowance, manifestId, catalog.type, catalog.id);
+    const { state: next, blocked } = filterChoice(state, allowance, key, catalog.type, catalog.id);
     if (blocked) {
       setOverAllowance(true);
       setOfferClosed(false);

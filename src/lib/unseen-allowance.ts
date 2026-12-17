@@ -46,18 +46,18 @@ function addsPastAllowance(state: ArrangementState, allowance: Allowance): boole
 }
 
 /**
- * Turns Hide seen on or off for one catalog. Turning it on past the allowance leaves it off:
- * `blocked` tells the page to show the offer.
+ * Turns Hide seen on or off for one catalog of the addon of that key. Turning it on past the
+ * allowance leaves it off: `blocked` tells the page to show the offer.
  */
 export function filterChoice(
   state: ArrangementState,
   allowance: Allowance,
-  manifestId: string,
+  key: string,
   type: string,
   id: string,
 ): { state: ArrangementState; blocked: boolean } {
-  const next = toggleFiltered(state, manifestId, type, id);
-  const turnedOn = next.addons.find((a) => a.manifestId === manifestId)?.catalogs.find((c) => c.type === type && c.id === id)?.filtered === true;
+  const next = toggleFiltered(state, key, type, id);
+  const turnedOn = next.addons.find((a) => a.key === key)?.catalogs.find((c) => c.type === type && c.id === id)?.filtered === true;
   if (turnedOn && addsPastAllowance(next, allowance)) return { state, blocked: true };
   return { state: next, blocked: false };
 }
@@ -70,14 +70,15 @@ export function withFirstChoices(state: ArrangementState): ArrangementState {
   if (state.addons.some((a) => a.catalogs.some((c) => c.filtered))) return state;
   const candidates = state.addons
     .filter((a) => a.wrappable && a.countsTowardAllowance)
-    .flatMap((a) => a.catalogs.filter((c) => c.filterable).map((c) => ({ manifestId: a.manifestId, type: c.type, id: c.id })));
+    .flatMap((a) => a.catalogs.filter((c) => c.filterable).map((c) => ({ key: a.key, manifestId: a.manifestId, type: c.type, id: c.id })));
+  // Cinemeta is known by its manifest id; each catalog is ticked by its addon's key.
   const isFirst = (c: { manifestId: string; type: string; id: string }) =>
     c.manifestId === CINEMETA && FIRST_CHOICES.some(([type, id]) => type === c.type && id === c.id);
   const chosen = [
     ...FIRST_CHOICES.flatMap(([type, id]) => candidates.filter((c) => c.manifestId === CINEMETA && c.type === type && c.id === id)),
     ...candidates.filter((c) => !isFirst(c)),
   ].slice(0, FIRST_CHOICE_COUNT);
-  return chosen.reduce((next, c) => toggleFiltered(next, c.manifestId, c.type, c.id), state);
+  return chosen.reduce((next, c) => toggleFiltered(next, c.key, c.type, c.id), state);
 }
 
 /** The catalogs served unfiltered for now, past a former Supporter's allowance. */
