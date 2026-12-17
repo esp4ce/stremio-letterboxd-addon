@@ -23,7 +23,7 @@ const catalogKey = (manifestId: string, catalog: UnseenCatalog) => JSON.stringif
 
 /**
  * The Addons tab under Stremio: the member's addons in their real Stremio order, to arrange in one
- * list — drag to reorder, remove an addon, and per catalog: Hide seen, a name, and whether its row
+ * list: drag to reorder, remove an addon, and per catalog: Hide seen, a name, and whether its row
  * shows on the home screen. The free allowance shows as "N/3 free"; going past it opens the
  * Supporter offer under the list. The side panel's Apply writes the draft.
  */

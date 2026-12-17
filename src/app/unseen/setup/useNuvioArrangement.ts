@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ToastItem } from "../../components/Toasts";
 import { UnseenRequestError, type UnseenToken } from "../../../lib/unseen-addons";
-import { applyNuvioArrangement, listNuvioAddons, nuvioApplyRequestOf, nuvioArrangementOf, type NuvioArrangementState } from "../../../lib/unseen-nuvio";
+import { applyNuvioArrangement, listNuvioAddons, nuvioApplyRequestOf, nuvioArrangementChanged, nuvioArrangementOf, type NuvioArrangementState } from "../../../lib/unseen-nuvio";
 
 /** `relink`: Nuvio refused Unseen's session, the member links Nuvio again. */
 export type NuvioPhase = "loading" | "failed" | "relink" | "ready" | "applying";
@@ -25,6 +25,8 @@ export function useNuvioArrangement(
 ) {
   const [phase, setPhase] = useState<NuvioPhase>("loading");
   const [state, setState] = useState<NuvioArrangementState>(nuvioArrangementOf([]));
+  /** The addons as read, before any choice: what Apply compares the draft with. */
+  const [read, setRead] = useState<NuvioArrangementState>(nuvioArrangementOf([]));
   const [reloads, setReloads] = useState(0);
   const [writes, setWrites] = useState(0);
 
@@ -34,6 +36,7 @@ export function useNuvioArrangement(
     listNuvioAddons(token)
       .then((addons) => {
         if (cancelled) return;
+        setRead(nuvioArrangementOf(addons));
         setState(nuvioArrangementOf(addons));
         setPhase("ready");
       })
@@ -50,7 +53,7 @@ export function useNuvioArrangement(
     setPhase("applying");
     try {
       await applyNuvioArrangement(token, nuvioApplyRequestOf(state));
-      notify("Done — restart Nuvio to see your new home", "success", NOTICE_MS);
+      notify("Done. Restart Nuvio to see your new home.", "success", NOTICE_MS);
       setWrites((n) => n + 1);
       setReloads((n) => n + 1);
     } catch (error) {
@@ -67,6 +70,8 @@ export function useNuvioArrangement(
     phase,
     busy,
     state,
+    /** True when Apply has something to write in Nuvio. */
+    changed: nuvioArrangementChanged(read, state),
     edit: (next: NuvioArrangementState) => !busy && setState(next),
     apply,
     writes,

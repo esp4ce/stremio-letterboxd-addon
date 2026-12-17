@@ -79,3 +79,8 @@ export function applyRequestOf(state: ArrangementState): ApplyChoices {
     removed: state.removed,
   };
 }
+
+/** True when Apply has something to write: the draft asks for other than the addons as read. */
+export function arrangementChanged(read: ArrangementState, draft: ArrangementState): boolean {
+  return JSON.stringify(applyRequestOf(read)) !== JSON.stringify(applyRequestOf(draft));
+}

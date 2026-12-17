@@ -6,7 +6,6 @@ import { Toggle } from "../../configure/components/primitives";
 import {
   readAddonWatch,
   restoreUnmanagedAddon,
-  saveAddonWatchSettings,
   type AddonWatch,
   type AddonWatchReason,
   type UnseenToken,
@@ -29,15 +28,21 @@ const FILTER_NEW = "Filter new addons automatically";
  * Unseen keeping the member's addons in step: "Filter new addons automatically", the addons whose
  * Unseen version they removed in Stremio (each with a Restore of its own), and what Unseen changed
  * on its own: the Settings tab of Unseen's /configure, under Stremio.
+ * "Filter new addons automatically" is the page's draft, saved by the side panel's Apply.
  * `refreshKey` changes whenever Unseen wrote elsewhere on the page; `onChanged` runs after a Restore here.
  */
 export function AddonWatchPanel({
   token,
+  filterNewAddons,
+  onFilterNewAddons,
   refreshKey,
   onChanged,
   notify,
 }: {
   token: UnseenToken;
+  /** The draft's value; null while it could not be read, and the switch is not shown. */
+  filterNewAddons: boolean | null;
+  onFilterNewAddons: (next: boolean) => void;
   refreshKey: number;
   onChanged: () => void;
   notify: (message: string, tone: ToastItem["tone"], durationMs: number) => void;
@@ -57,26 +62,11 @@ export function AddonWatchPanel({
 
   if (!watch) return null;
 
-  const toggleFilterNew = async () => {
-    const before = watch;
-    setWatch({ ...watch, filterNewAddons: !watch.filterNewAddons });
-    setBusy(true);
-    try {
-      setWatch(await saveAddonWatchSettings(token, !before.filterNewAddons));
-      notify("Saved.", "success", NOTICE_MS);
-    } catch {
-      setWatch(before);
-      notify("Your setting could not be saved. Try again shortly.", "error", NOTICE_MS);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const restore = async (addon: { manifestId: string; name: string }) => {
     setBusy(true);
     try {
       await restoreUnmanagedAddon(token, addon.manifestId);
-      notify(`${addon.name} is back as it was before Unseen — restart Stremio or refresh its home`, "success", NOTICE_MS);
+      notify(`${addon.name} is back as it was before Unseen. Restart Stremio or refresh its home.`, "success", NOTICE_MS);
       onChanged();
     } catch {
       notify(`${addon.name} could not be restored. Nothing was changed; try again.`, "error", NOTICE_MS);
@@ -99,7 +89,9 @@ export function AddonWatchPanel({
               you browsing your catalogs.
             </p>
           </div>
-          <Toggle enabled={watch.filterNewAddons} onToggle={busy ? () => {} : toggleFilterNew} label={FILTER_NEW} />
+          {filterNewAddons !== null && (
+            <Toggle enabled={filterNewAddons} onToggle={() => onFilterNewAddons(!filterNewAddons)} label={FILTER_NEW} />
+          )}
         </li>
         {watch.unmanaged.map((addon) => (
           <li key={addon.manifestId} className="flex items-center justify-between gap-4 rounded-control bg-raised px-4 py-3">

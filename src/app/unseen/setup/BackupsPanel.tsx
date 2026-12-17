@@ -8,12 +8,12 @@ type Platform = "Stremio" | "Nuvio";
 type Outcome = "undone" | "addons-changed" | "nothing-to-undo" | "restored" | "nothing-to-restore";
 
 const messagesFor = (platform: Platform): Record<Outcome, string> => {
-  const refreshHint = `restart ${platform} or refresh its home`;
+  const refreshHint = `Restart ${platform} or refresh its home.`;
   return {
-    undone: `Undone — ${refreshHint}`,
+    undone: `Undone. ${refreshHint}`,
     "addons-changed": `Your addons changed in ${platform} since, so Undo would overwrite them. Use Restore instead.`,
     "nothing-to-undo": "Nothing left to undo.",
-    restored: `Restored — ${refreshHint}`,
+    restored: `Restored. ${refreshHint}`,
     "nothing-to-restore": platform === "Nuvio" ? "Unseen changed nothing in your Nuvio: nothing to restore." : "No addon is filtered by Unseen: nothing to restore.",
   };
 };
