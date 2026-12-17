@@ -102,7 +102,7 @@ export interface UnseenCatalog {
   chosenRank: number | null;
   /** Whether it can carry Letterboxd ratings: the relay can serve it. */
   ratable: boolean;
-  /** "Ratings" is ticked, for "Only the catalogs I choose". */
+  /** "Ratings" is on: Letterboxd ratings on its posters, for a Supporter. */
   rated: boolean;
 }
 
@@ -137,7 +137,7 @@ export interface ApplyChoices {
     catalogs: Array<[type: string, id: string]>;
     names?: Array<[type: string, id: string, name: string]>;
     hidden?: Array<[type: string, id: string]>;
-    /** Catalogs with Letterboxd ratings, for "Only the catalogs I choose". */
+    /** Catalogs with Letterboxd ratings on their posters. */
     rated?: Array<[type: string, id: string]>;
   }>;
   /** Addons by key. */
@@ -199,30 +199,6 @@ export function saveSeenSetSettings(stremioUserId: string, settings: SeenSetSett
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/seen-set-settings`, settings);
 }
 
-/**
- * Letterboxd ratings on the posters of the catalogs the relay serves (esp4ce/unseen-core#42): on
- * every one, on the catalogs the member ticks "Ratings" on, or on none. Only a Supporter can turn
- * them on; the relay keeps the setting through a lapse.
- */
-export type RatingsMode = 'every' | 'chosen' | 'off';
-
-export function readRatings(stremioUserId: string): Promise<{ mode: RatingsMode }> {
-  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/ratings`, undefined, 'GET');
-}
-
-/** Applied at the member's next catalog, with no write to their addons. */
-export function saveRatings(stremioUserId: string, mode: RatingsMode): Promise<{ mode: RatingsMode }> {
-  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/ratings`, { mode });
-}
-
-export function readNuvioRatings(nuvioUserId: string): Promise<{ mode: RatingsMode }> {
-  return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}/ratings`, undefined, 'GET');
-}
-
-export function saveNuvioRatings(nuvioUserId: string, mode: RatingsMode): Promise<{ mode: RatingsMode }> {
-  return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}/ratings`, { mode });
-}
-
 /** Why the relay changed, or stopped managing, one of the member's addons on its own. */
 export type AddonWatchReason = 'reinstalled' | 'reconfigured' | 'new-addon' | 'unmanaged';
 
@@ -274,7 +250,7 @@ export interface NuvioCatalog {
   chosenRank: number | null;
   /** Whether it can carry Letterboxd ratings: the relay can serve it. */
   ratable: boolean;
-  /** "Ratings" is ticked, for "Only the catalogs I choose". */
+  /** "Ratings" is on: Letterboxd ratings on its posters, for a Supporter. */
   rated: boolean;
 }
 
@@ -316,7 +292,7 @@ export interface NuvioArrangement {
     names?: Array<[type: string, id: string, name: string]>;
     hidden?: Array<[type: string, id: string]>;
     catalogs?: Array<[type: string, id: string]>;
-    /** Catalogs with Letterboxd ratings, for "Only the catalogs I choose" (left out, kept as they are). */
+    /** Catalogs with Letterboxd ratings on their posters (left out, kept as they are). */
     rated?: Array<[type: string, id: string]>;
   }>;
   order?: string[];

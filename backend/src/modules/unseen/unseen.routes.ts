@@ -34,8 +34,6 @@ import {
   listStremioAddons,
   readAddonWatch,
   readNuvioLink,
-  readNuvioRatings,
-  readRatings,
   readSeenSetSettings,
   readStremioLink,
   RelayRejectedError,
@@ -43,8 +41,6 @@ import {
   restoreAddons,
   restoreUnmanagedAddon,
   saveAddonWatchSettings,
-  saveNuvioRatings,
-  saveRatings,
   saveSeenSetSettings,
   startNuvioPairing,
   undoLastWrite,
@@ -122,7 +118,7 @@ const applyBodySchema = z.object({
         catalogs: z.array(z.tuple([catalogType, catalogId])).max(200),
         names: z.array(z.tuple([catalogType, catalogId, catalogName])).max(200).optional(),
         hidden: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
-        // "Ratings", for "Only the catalogs I choose" (esp4ce/unseen-core#42).
+        // "Ratings" (esp4ce/unseen-core#42).
         rated: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
       }),
     )
@@ -221,8 +217,6 @@ const nuvioArrangementSchema = z.object({
   removed: z.array(addonKey).max(200).optional(),
 });
 
-/** Letterboxd ratings: every catalog, the catalogs ticked "Ratings", or none (esp4ce/unseen-core#42). */
-const ratingsSchema = z.object({ mode: z.enum(['every', 'chosen', 'off']) });
 
 /**
  * "Also hide started films", "hide a series once finished / once started" (esp4ce/unseen-core#11)
@@ -358,8 +352,6 @@ export async function unseenRoutes(app: FastifyInstance) {
   nuvioRoute('GET', '/unseen/nuvio/backups', 30, listNuvioBackups);
   nuvioRoute('POST', '/unseen/nuvio/undo', 10, undoNuvioWrite);
   nuvioRoute('POST', '/unseen/nuvio/restore', 10, restoreNuvio);
-  nuvioRoute('GET', '/unseen/nuvio/ratings', 30, readNuvioRatings);
-  nuvioRoute('POST', '/unseen/nuvio/ratings', 30, (nuvioUserId, body) => saveNuvioRatings(nuvioUserId, (body as z.infer<typeof ratingsSchema>).mode), ratingsSchema);
   nuvioRoute('POST', '/unseen/nuvio/apply', 10, (nuvioUserId, body) => applyNuvioArrangement(nuvioUserId, body as z.infer<typeof nuvioArrangementSchema>), nuvioArrangementSchema);
 
   memberRoute('GET', '/unseen/stremio/addons', 30, listStremioAddons);
@@ -368,7 +360,6 @@ export async function unseenRoutes(app: FastifyInstance) {
   memberRoute('POST', '/unseen/stremio/restore', 10, restoreAddons);
   memberRoute('GET', '/unseen/stremio/seen-set-settings', 30, readSeenSetSettings);
   memberRoute('GET', '/unseen/stremio/addon-watch', 30, readAddonWatch);
-  memberRoute('GET', '/unseen/stremio/ratings', 30, readRatings);
 
   /** A signed-in member's request with a body checked here first, carried to the relay. */
   const memberBodyRoute = <T>(url: string, max: number, schema: z.ZodType<T>, call: (stremioUserId: string, body: T) => Promise<unknown>) =>
@@ -385,7 +376,6 @@ export async function unseenRoutes(app: FastifyInstance) {
     });
 
   memberBodyRoute('/unseen/stremio/addon-watch/settings', 30, addonWatchSettingsSchema, saveAddonWatchSettings);
-  memberBodyRoute('/unseen/stremio/ratings', 30, ratingsSchema, (stremioUserId, { mode }) => saveRatings(stremioUserId, mode));
   memberBodyRoute('/unseen/stremio/addon-watch/restore', 10, restoreAddonBodySchema, (stremioUserId, { key }) =>
     restoreUnmanagedAddon(stremioUserId, key),
   );
