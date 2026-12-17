@@ -34,6 +34,8 @@ import {
   listStremioAddons,
   readAddonWatch,
   readNuvioLink,
+  readNuvioRatings,
+  readRatings,
   readSeenSetSettings,
   readStremioLink,
   RelayRejectedError,
@@ -41,6 +43,8 @@ import {
   restoreAddons,
   restoreUnmanagedAddon,
   saveAddonWatchSettings,
+  saveNuvioRatings,
+  saveRatings,
   saveSeenSetSettings,
   startNuvioPairing,
   undoLastWrite,
@@ -118,6 +122,8 @@ const applyBodySchema = z.object({
         catalogs: z.array(z.tuple([catalogType, catalogId])).max(200),
         names: z.array(z.tuple([catalogType, catalogId, catalogName])).max(200).optional(),
         hidden: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
+        // "Ratings", for "Only the catalogs I choose" (esp4ce/unseen-core#42).
+        rated: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
       }),
     )
     .max(200),
@@ -145,9 +151,9 @@ function sendRelayError(reply: FastifyReply, error: unknown) {
   if (error instanceof RelayRejectedError && error.status === 400 && error.reason === 'Free allowance exceeded') {
     return reply.status(400).send({ error: 'Free allowance exceeded', code: 'FREE_ALLOWANCE_EXCEEDED' });
   }
-  // "Add Letterboxd" needs supporter access and a linked Letterboxd account; nothing was saved.
+  // "Add Letterboxd" and Letterboxd ratings need supporter access; nothing was saved.
   if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Not a Supporter') {
-    return reply.status(403).send({ error: 'Adding Letterboxd needs supporter access', code: 'NOT_SUPPORTER' });
+    return reply.status(403).send({ error: 'This needs supporter access', code: 'NOT_SUPPORTER' });
   }
   if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Letterboxd not linked') {
     return reply.status(409).send({ error: 'Link Letterboxd to your account first', code: 'LETTERBOXD_NOT_LINKED' });
@@ -182,6 +188,8 @@ function sendNuvioRelayError(reply: FastifyReply, error: unknown) {
   // Hide seen: the free allowance, and the supporter access it needs known, as under Stremio.
   if (error instanceof RelayRejectedError && error.reason === 'Free allowance exceeded') return sendRelayError(reply, error);
   if (error instanceof RelayRejectedError && error.reason === 'Supporter access unknown') return sendRelayError(reply, error);
+  // Letterboxd ratings, as under Stremio.
+  if (error instanceof RelayRejectedError && error.reason === 'Not a Supporter') return sendRelayError(reply, error);
   // Nuvio no longer takes the relay's session: linking Nuvio again gives it a new one.
   if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Nuvio session expired') {
     return reply.status(409).send({ error: 'Link Nuvio again', code: 'NUVIO_SESSION_EXPIRED' });
@@ -205,12 +213,16 @@ const nuvioArrangementSchema = z.object({
         names: z.array(z.tuple([catalogType, catalogId, catalogName])).max(200).optional(),
         hidden: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
         catalogs: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
+        rated: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
       }),
     )
     .max(200),
   order: z.array(addonKey).max(200).optional(),
   removed: z.array(addonKey).max(200).optional(),
 });
+
+/** Letterboxd ratings: every catalog, the catalogs ticked "Ratings", or none (esp4ce/unseen-core#42). */
+const ratingsSchema = z.object({ mode: z.enum(['every', 'chosen', 'off']) });
 
 /**
  * "Also hide started films", "hide a series once finished / once started" (esp4ce/unseen-core#11)
@@ -346,6 +358,8 @@ export async function unseenRoutes(app: FastifyInstance) {
   nuvioRoute('GET', '/unseen/nuvio/backups', 30, listNuvioBackups);
   nuvioRoute('POST', '/unseen/nuvio/undo', 10, undoNuvioWrite);
   nuvioRoute('POST', '/unseen/nuvio/restore', 10, restoreNuvio);
+  nuvioRoute('GET', '/unseen/nuvio/ratings', 30, readNuvioRatings);
+  nuvioRoute('POST', '/unseen/nuvio/ratings', 30, (nuvioUserId, body) => saveNuvioRatings(nuvioUserId, (body as z.infer<typeof ratingsSchema>).mode), ratingsSchema);
   nuvioRoute('POST', '/unseen/nuvio/apply', 10, (nuvioUserId, body) => applyNuvioArrangement(nuvioUserId, body as z.infer<typeof nuvioArrangementSchema>), nuvioArrangementSchema);
 
   memberRoute('GET', '/unseen/stremio/addons', 30, listStremioAddons);
@@ -354,6 +368,7 @@ export async function unseenRoutes(app: FastifyInstance) {
   memberRoute('POST', '/unseen/stremio/restore', 10, restoreAddons);
   memberRoute('GET', '/unseen/stremio/seen-set-settings', 30, readSeenSetSettings);
   memberRoute('GET', '/unseen/stremio/addon-watch', 30, readAddonWatch);
+  memberRoute('GET', '/unseen/stremio/ratings', 30, readRatings);
 
   /** A signed-in member's request with a body checked here first, carried to the relay. */
   const memberBodyRoute = <T>(url: string, max: number, schema: z.ZodType<T>, call: (stremioUserId: string, body: T) => Promise<unknown>) =>
@@ -370,6 +385,7 @@ export async function unseenRoutes(app: FastifyInstance) {
     });
 
   memberBodyRoute('/unseen/stremio/addon-watch/settings', 30, addonWatchSettingsSchema, saveAddonWatchSettings);
+  memberBodyRoute('/unseen/stremio/ratings', 30, ratingsSchema, (stremioUserId, { mode }) => saveRatings(stremioUserId, mode));
   memberBodyRoute('/unseen/stremio/addon-watch/restore', 10, restoreAddonBodySchema, (stremioUserId, { key }) =>
     restoreUnmanagedAddon(stremioUserId, key),
   );
