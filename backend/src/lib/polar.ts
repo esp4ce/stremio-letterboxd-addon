@@ -9,7 +9,7 @@ const POLAR_API_BASE = {
 
 const REQUEST_TIMEOUT_MS = 5000;
 
-// Only the fields we actually read — Zod strips everything else.
+// Only the fields we actually read: Zod strips everything else.
 const checkoutResponseSchema = z.object({ url: z.string().url() });
 const customerSessionResponseSchema = z.object({ customer_portal_url: z.string().url() });
 const customerStateResponseSchema = z.object({

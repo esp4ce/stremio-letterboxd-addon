@@ -19,7 +19,7 @@ export async function startUnseenSession(reply: FastifyReply, user: User): Promi
   return token;
 }
 
-/** The Stremboxd Account as Unseen's /configure and Stremboxd's /account show it: providers only, never an account id. */
+/** The Stremboxd Account as the Accounts tab of either site shows it: providers only, never an account id. */
 export async function accountView(user: User, options: { fresh?: boolean } = {}) {
   const identities = listIdentitiesOfUser(user.id).map(({ provider }) =>
     provider === 'letterboxd' && user.letterboxd_username ? { provider, username: user.letterboxd_username } : { provider },

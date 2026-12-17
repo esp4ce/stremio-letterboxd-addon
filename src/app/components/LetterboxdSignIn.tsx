@@ -11,7 +11,7 @@ import {
 } from "../../lib/unseen-session";
 
 /**
- * Letterboxd for the Stremboxd Account (/account): without a session, a sign-in; with one, a link.
+ * Letterboxd for the Stremboxd Account (the Accounts tab): without a session, a sign-in; with one, a link.
  * The account signed in on Stremboxd in this browser is offered first, without a password. A link
  * may merge two accounts: `onSession` gets the session afterwards, whichever account it is on.
  */

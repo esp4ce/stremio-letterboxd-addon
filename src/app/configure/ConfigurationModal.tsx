@@ -24,6 +24,7 @@ import { DisplayOptionsSection } from "./components/DisplayOptionsSection";
 import { ExternalCatalogsSection } from "./components/ExternalCatalogsSection";
 import { UserListsSection } from "./components/UserListsSection";
 import { AccountLinkSection } from "./components/AccountLinkSection";
+import { AccountSection, useStremboxdAccount } from "./components/AccountSection";
 import { ConfigureShell, ConfigureSummary } from "./components/ConfigureShell";
 import { NativeSyncRow } from "./components/NativeSyncRow";
 import { MetadataLanguageRow } from "./components/MetadataLanguageRow";
@@ -32,6 +33,7 @@ import { track } from "../../lib/analytics";
 import { likedListsBlockedMessage, withLikedList, type LikedList } from "../../lib/liked-lists";
 import { WATCHED_BLOCKED_MESSAGE, watchedCatalogControl, withWatchedCatalog } from "../../lib/watched-catalog";
 import type { MetadataLanguage } from "../../lib/metadata-language";
+import { sectionOf } from "../../lib/stremboxd-account";
 
 interface BaseProps {
   user?: { username: string; displayName: string | null };
@@ -45,6 +47,10 @@ interface BaseProps {
   isResolvingList: boolean;
   /** Shows a supporter upsell notice */
   onUpsell: (message: string) => void;
+  /** Shows what a change in the Accounts tab did, or why it was not made. */
+  onNotify: (message: string, tone: "error" | "success") => void;
+  /** The Stremboxd Account was deleted from the Accounts tab: everything signed in here is gone. */
+  onAccountDeleted: () => void;
 }
 
 interface FullModeProps extends BaseProps {
@@ -96,7 +102,8 @@ interface PublicModeProps extends BaseProps {
 
 type ConfigurationModalProps = FullModeProps | PublicModeProps;
 
-type ConfigSection = "catalogs" | "display" | "accounts";
+const CONFIG_SECTIONS = ["catalogs", "display", "accounts"] as const;
+type ConfigSection = (typeof CONFIG_SECTIONS)[number];
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001";
 
@@ -107,7 +114,10 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
   const hasUsername = !!user;
 
   // Catalog name editing state
-  const [section, setSection] = useState<ConfigSection>("catalogs");
+  // `?section=accounts` opens the Accounts tab: where old /account links and the subscription portal land.
+  const [section, setSection] = useState<ConfigSection>(
+    () => (typeof window === "undefined" ? null : sectionOf(window.location.search, CONFIG_SECTIONS)) ?? "catalogs",
+  );
   const [editingCatalogId, setEditingCatalogId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
   // Sort variant expansion state
@@ -726,6 +736,7 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
     { id: "accounts", label: "Accounts" },
   ];
   const current = sections.some((s) => s.id === section) ? section : "catalogs";
+  const account = useStremboxdAccount({ active: current === "accounts", notify: props.onNotify });
 
   return (
     <ConfigureShell
@@ -889,25 +900,31 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
           </DisplayOptionsSection>
         ))}
 
-      {current === "accounts" &&
-        (isPublic ? (
-          // Username-only mode has no session, so nothing can be linked: the section shows the Supporter message.
-          <AccountLinkSection
-            stremioLinked={false}
-            onStremioLinkedChange={() => undefined}
-            nuvioLinked={false}
-            onNuvioLinkedChange={() => undefined}
-            entitled={false}
-          />
-        ) : (
-          <AccountLinkSection
-            stremioLinked={fullProps.isStremioLinked}
-            onStremioLinkedChange={fullProps.onStremioLinkedChange}
-            nuvioLinked={fullProps.isNuvioLinked}
-            onNuvioLinkedChange={fullProps.onNuvioLinkedChange}
-            entitled={fullProps.entitled}
-          />
-        ))}
+      {current === "accounts" && (
+        <div className="space-y-8">
+          <AccountSection account={account} notify={props.onNotify} onDeleted={props.onAccountDeleted} />
+          <div className="border-t border-line pt-8">
+            {isPublic ? (
+              // Username-only mode has no session, so nothing can be linked: the section shows the Supporter message.
+              <AccountLinkSection
+                stremioLinked={false}
+                onStremioLinkedChange={() => undefined}
+                nuvioLinked={false}
+                onNuvioLinkedChange={() => undefined}
+                entitled={false}
+              />
+            ) : (
+              <AccountLinkSection
+                stremioLinked={fullProps.isStremioLinked}
+                onStremioLinkedChange={fullProps.onStremioLinkedChange}
+                nuvioLinked={fullProps.isNuvioLinked}
+                onNuvioLinkedChange={fullProps.onNuvioLinkedChange}
+                entitled={fullProps.entitled}
+              />
+            )}
+          </div>
+        </div>
+      )}
     </ConfigureShell>
   );
 }
