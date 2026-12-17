@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { requirePolarConfig } from '../config/index.js';
+import { requirePolarConfig, type ResolvedPolarConfig } from '../config/index.js';
 import { createChildLogger } from './logger.js';
 
 const POLAR_API_BASE = {
@@ -94,20 +94,27 @@ async function polarRequest(
 export type CheckoutOffer = 'supporter' | 'founder';
 
 /** The page Polar sends the member back to: Stremboxd's settings, Unseen's setup, or the account page. */
-const RETURN_PATHS = { configure: '/configure', unseen: '/unseen/setup', account: '/account' } as const;
+const RETURN_PATHS = { configure: '/configure', unseen: '/configure', account: '/account' } as const;
 export type PolarReturn = keyof typeof RETURN_PATHS;
+
+/** The site of that page: Unseen's setup is on Unseen's own address, the others on Stremboxd's. */
+function siteOf(polar: ResolvedPolarConfig, returnTo: PolarReturn): URL {
+  return new URL(returnTo === 'unseen' ? polar.unseenSiteUrl : polar.frontendUrl);
+}
 
 export async function createCheckout(params: { userId: string; email?: string; offer?: CheckoutOffer; returnTo?: PolarReturn }): Promise<string> {
   const polar = requirePolarConfig();
-  const frontend = new URL(polar.frontendUrl);
+  const returnTo = params.returnTo ?? 'configure';
+  const site = siteOf(polar, returnTo);
   const products = params.offer === 'founder' ? [polar.productIdFounder!] : [polar.productIdYearly, polar.productIdMonthly];
 
   const response = await polarRequest('checkout', 'POST', '/v1/checkouts/', {
     products,
     external_customer_id: params.userId,
     ...(params.email ? { customer_email: params.email } : {}),
-    success_url: new URL(`${RETURN_PATHS[params.returnTo ?? 'configure']}?checkout=success`, frontend).toString(),
-    embed_origin: frontend.origin,
+    success_url: new URL(`${RETURN_PATHS[returnTo]}?checkout=success`, site).toString(),
+    // The page that embeds the checkout: Polar only talks to that origin.
+    embed_origin: site.origin,
   });
 
   if (!response.ok) {
@@ -121,7 +128,7 @@ export async function createPortalUrl(userId: string, returnTo: PolarReturn = 'c
 
   const response = await polarRequest('customer_session', 'POST', '/v1/customer-sessions/', {
     external_customer_id: userId,
-    return_url: new URL(RETURN_PATHS[returnTo], polar.frontendUrl).toString(),
+    return_url: new URL(RETURN_PATHS[returnTo], siteOf(polar, returnTo)).toString(),
   });
 
   if (response.status === 404) return null;

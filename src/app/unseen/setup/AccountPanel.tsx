@@ -9,6 +9,7 @@ import {
   UnseenAccountError,
   type UnseenSession,
 } from "../../../lib/unseen-session";
+import { stremboxdUrl } from "../../../lib/sites";
 
 const PROVIDER_NAMES = { letterboxd: "Letterboxd", stremio: "Stremio", nuvio: "Nuvio" } as const;
 
@@ -114,8 +115,8 @@ export function AccountPanel({
           Your account
         </h2>
         <div className="flex items-center gap-4">
-          {/* A full page load: on Unseen's own address the proxy sends /account to the main site. */}
-          <a href="/account" className="link-quiet py-1 text-sm">
+          {/* The Stremboxd Account page lives on Stremboxd's address. */}
+          <a href={stremboxdUrl("/account")} className="link-quiet py-1 text-sm">
             Manage account
           </a>
           <button type="button" onClick={onSignOut} className="link-quiet py-1 text-sm">
