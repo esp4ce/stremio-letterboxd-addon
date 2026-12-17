@@ -140,6 +140,13 @@ function sendRelayError(reply: FastifyReply, error: unknown) {
   if (error instanceof RelayRejectedError && error.status === 400 && error.reason === 'Free allowance exceeded') {
     return reply.status(400).send({ error: 'Free allowance exceeded', code: 'FREE_ALLOWANCE_EXCEEDED' });
   }
+  // "Add Letterboxd" needs supporter access and a linked Letterboxd account; nothing was saved.
+  if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Not a Supporter') {
+    return reply.status(403).send({ error: 'Adding Letterboxd needs supporter access', code: 'NOT_SUPPORTER' });
+  }
+  if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Letterboxd not linked') {
+    return reply.status(409).send({ error: 'Link Letterboxd to your account first', code: 'LETTERBOXD_NOT_LINKED' });
+  }
   if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Addon not unmanaged') {
     return reply.status(409).send({ error: 'This addon is no longer waiting for a Restore', code: 'NOT_UNMANAGED' });
   }
@@ -155,8 +162,15 @@ function sendRelayError(reply: FastifyReply, error: unknown) {
   throw error;
 }
 
-/** "Also hide started films" and "hide a series once finished / once started" (esp4ce/unseen-core#11). */
-const seenSetSettingsSchema = z.object({ hideStartedFilms: z.boolean(), hideSeries: z.enum(['finished', 'started']) });
+/**
+ * "Also hide started films", "hide a series once finished / once started" (esp4ce/unseen-core#11)
+ * and "Add Letterboxd" (esp4ce/unseen-core#17), which the relay keeps as it is when left out.
+ */
+const seenSetSettingsSchema = z.object({
+  hideStartedFilms: z.boolean(),
+  hideSeries: z.enum(['finished', 'started']),
+  addLetterboxd: z.boolean().optional(),
+});
 
 /** "Filter new addons automatically" (esp4ce/unseen-core#13). */
 const addonWatchSettingsSchema = z.object({ filterNewAddons: z.boolean() });

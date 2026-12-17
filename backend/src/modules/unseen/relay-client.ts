@@ -169,10 +169,14 @@ export function autoSyncStremboxd(stremioUserId: string, manifestUrl: string): P
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/auto-sync`, { manifestUrl });
 }
 
-/** The member's Seen Set settings: hide started films too, and when a series is hidden. */
+/**
+ * The member's Seen Set settings: hide started films too, when a series is hidden, and whether
+ * their Letterboxd Watch Flags count (a Supporter with Letterboxd linked; left out of a save, kept).
+ */
 export interface SeenSetSettings {
   hideStartedFilms: boolean;
   hideSeries: 'finished' | 'started';
+  addLetterboxd?: boolean;
 }
 
 export function readSeenSetSettings(stremioUserId: string): Promise<SeenSetSettings> {
