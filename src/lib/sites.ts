@@ -33,9 +33,12 @@ export function unseenPageMetadata(page: { title: string; description: string; p
 /** Unseen's short paths on its own address, and the app pages that serve them. */
 const UNSEEN_PAGES: Record<string, string> = { "/": "/unseen", "/configure": "/unseen/setup", "/faq": "/unseen/faq" };
 
-/** The app page behind one of Unseen's short paths, or null when Unseen has no such page. */
+/** Unseen's own robots.txt and sitemap, so that crawlers of Unseen's address only see Unseen's pages. */
+const UNSEEN_FILES: Record<string, string> = { "/robots.txt": "/unseen/robots.txt", "/sitemap.xml": "/unseen/sitemap.xml" };
+
+/** The app route behind one of Unseen's short paths (a page or one of its files), or null when Unseen has none. */
 export function unseenPagePath(publicPath: string): string | null {
-  return UNSEEN_PAGES[publicPath] ?? null;
+  return UNSEEN_PAGES[publicPath] ?? UNSEEN_FILES[publicPath] ?? null;
 }
 
 /** Short paths Unseen used before, kept so old links still land. */
