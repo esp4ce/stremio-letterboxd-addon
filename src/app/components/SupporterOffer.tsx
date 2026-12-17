@@ -257,7 +257,7 @@ export default function SupporterOffer() {
         className={`fixed inset-x-0 bottom-0 z-40 border-t border-line bg-background/90 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md transition-transform duration-300 ease-out sm:hidden ${plansInView ? "translate-y-full" : "translate-y-0"}`}
       >
         <div className="flex items-center justify-between gap-4">
-          <p className="flex min-w-0 items-baseline gap-1.5">
+          <p className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
             <span className="text-[20px] font-medium tracking-[-0.03em] tabular-nums">{OFFERS.supporter.price}</span>
             <span className="text-[14px] text-dim">{OFFERS.supporter.period}</span>
           </p>
