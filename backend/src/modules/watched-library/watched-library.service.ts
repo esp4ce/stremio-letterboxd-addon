@@ -14,6 +14,7 @@ import {
   saveWatchedFilms,
   setWatchedRating,
   type LibraryFilm,
+  type LibraryState,
 } from '../../db/repositories/watched-library.repository.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import {
@@ -163,6 +164,13 @@ function stepFailed(userId: string, err: unknown, message: string): void {
 
 const FULL_LOAD_FROM_TOP = '';
 
+/** Queues the Full Load of an incomplete library, once; the worker paces it. */
+function queueFullLoad(userId: string, state: LibraryState): void {
+  if (state.complete || state.fullCursor !== null) return;
+  saveLibraryState(userId, { ...state, fullCursor: FULL_LOAD_FROM_TOP, lastReadAt: Date.now() });
+  logger.info({ userId }, 'Watched Library full load queued');
+}
+
 /** Any read, home row included, queues the Full Load of an incomplete library; the worker paces it. */
 export async function readWatchedLibrary(user: Member): Promise<{ films: LibraryFilm[]; complete: boolean }> {
   let state = findLibraryState(user.id);
@@ -176,12 +184,46 @@ export async function readWatchedLibrary(user: Member): Promise<{ films: Library
       logger.warn({ err, userId: user.id }, 'Watched Library head sync failed'),
     );
   }
-  if (state && !state.complete && state.fullCursor === null) {
-    state = { ...state, fullCursor: FULL_LOAD_FROM_TOP, lastReadAt: Date.now() };
-    saveLibraryState(user.id, state);
-    logger.info({ userId: user.id }, 'Watched Library full load queued');
-  }
+  if (state) queueFullLoad(user.id, state);
   return { films: findWatchedFilms(user.id), complete: state?.complete ?? false };
+}
+
+/** Unseen asks every few minutes while the member browses: its own head sync waits longer. */
+const UNSEEN_HEAD_SYNC_INTERVAL_MS = 6 * 60 * 60_000;
+
+/**
+ * Unseen read the member's Watch Flags (esp4ce/unseen-core#17): that counts as a read, so a library
+ * read through Unseen alone keeps syncing and is not purged. Never waits on upstream, and every
+ * upstream call it starts is optional, the lowest priority. A new library is left to the paced
+ * worker's Full Load, which reads from the newest Watch Flag down: no head sync is needed first.
+ */
+export function keepWatchedLibraryFresh(user: Member): void {
+  const now = Date.now();
+  const state = findLibraryState(user.id);
+  if (!state) {
+    saveLibraryState(user.id, {
+      watermark: 0,
+      fullCursor: FULL_LOAD_FROM_TOP,
+      complete: false,
+      lastReadAt: now,
+      lastHeadSyncAt: now,
+      lastReconciledAt: null,
+      reconcileCursor: null,
+      reconcileStartedAt: null,
+      sessionExpired: false,
+      retryAt: null,
+    });
+    logger.info({ userId: user.id }, 'Watched Library full load queued');
+    return;
+  }
+  markLibraryRead(user.id, now);
+  if (state.sessionExpired) return;
+  queueFullLoad(user.id, state);
+  const due = now - (state.lastHeadSyncAt ?? 0) >= UNSEEN_HEAD_SYNC_INTERVAL_MS;
+  if (!due || (state.retryAt ?? 0) > now || syncsInFlight.has(user.id)) return;
+  optionalUpstream(() => startHeadSync(user)).catch((err: unknown) =>
+    stepFailed(user.id, err, 'Watched Library head sync failed'),
+  );
 }
 
 export async function runFullLoadStep(): Promise<boolean> {

@@ -5,6 +5,8 @@ import { findIdentity, findIdentityOfUser } from '../../db/repositories/identity
 import { requirePrivateNetwork, requireServiceSecret } from '../../middleware/service-auth.middleware.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { findWatchedImdbIds } from '../../db/repositories/watched-library.repository.js';
+import { findMemberById } from '../../db/repositories/user.repository.js';
+import { keepWatchedLibraryFresh } from '../watched-library/watched-library.service.js';
 
 /** The Stremio account in the body, not the URL: request URLs are logged, account ids never are. */
 const bodySchema = z.object({ stremioUserId: z.string().min(1).max(64) });
@@ -47,8 +49,8 @@ export async function unseenServiceRoutes(app: FastifyInstance) {
   /**
    * Letterboxd as a Seen Source: the member's Watch Flags as their Watched Library stores them, by
    * IMDb id. Only for a Supporter with Letterboxd linked; `unknown` when billing could not be
-   * reached, and the relay keeps what it knew. Reads what is stored and nothing more: no sync, no
-   * upstream call, and the library is not marked read.
+   * reached, and the relay keeps what it knew. Answers from what is stored, at once: the read
+   * keeps the library fresh in the background (see keepWatchedLibraryFresh).
    */
   app.post(
     '/internal/unseen/letterboxd-watch-flags',
@@ -63,6 +65,8 @@ export async function unseenServiceRoutes(app: FastifyInstance) {
       const { entitled, trustworthy } = await getEntitlementStatus(identity.userId);
       // A "no" billing could not confirm is its fallback, not an answer.
       if (!entitled) return trustworthy ? { status: 'unavailable', reason: 'not-supporter' } : { status: 'unknown' };
+      const member = findMemberById(identity.userId);
+      if (member) keepWatchedLibraryFresh(member);
       return { status: 'available', ...findWatchedImdbIds(identity.userId) };
     },
   );
