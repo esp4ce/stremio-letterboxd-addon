@@ -100,6 +100,10 @@ export interface UnseenCatalog {
   paused: boolean;
   /** Where the member's first choice of it falls among the catalogs they filter (1 = first); null when not filtered. */
   chosenRank: number | null;
+  /** Whether it can carry Letterboxd ratings: the relay can serve it. */
+  ratable: boolean;
+  /** "Ratings" is on: Letterboxd ratings on its posters, for a Supporter. */
+  rated: boolean;
 }
 
 /** One of the member's Stremio addons, in their Stremio order, named by an opaque key (never its install URL). */
@@ -133,6 +137,8 @@ export interface ApplyChoices {
     catalogs: Array<[type: string, id: string]>;
     names?: Array<[type: string, id: string, name: string]>;
     hidden?: Array<[type: string, id: string]>;
+    /** Catalogs with Letterboxd ratings on their posters. */
+    rated?: Array<[type: string, id: string]>;
   }>;
   /** Addons by key. */
   order?: string[];
@@ -242,6 +248,10 @@ export interface NuvioCatalog {
   paused: boolean;
   /** Where the member's first choice of it falls among the catalogs they filter (1 = first); null when not filtered. */
   chosenRank: number | null;
+  /** Whether it can carry Letterboxd ratings: the relay can serve it. */
+  ratable: boolean;
+  /** "Ratings" is on: Letterboxd ratings on its posters, for a Supporter. */
+  rated: boolean;
 }
 
 /** One of the member's Nuvio addons, in their Nuvio order, named by an opaque key (never its install URL). */
@@ -282,6 +292,8 @@ export interface NuvioArrangement {
     names?: Array<[type: string, id: string, name: string]>;
     hidden?: Array<[type: string, id: string]>;
     catalogs?: Array<[type: string, id: string]>;
+    /** Catalogs with Letterboxd ratings on their posters (left out, kept as they are). */
+    rated?: Array<[type: string, id: string]>;
   }>;
   order?: string[];
   removed?: string[];

@@ -41,7 +41,11 @@ const UNLINK_EFFECTS: Record<Provider, ReactNode> = {
   stremio: (
     <>
       <p>Unseen first puts your Stremio addons back exactly as they were before it (Restore), then forgets your Stremio access and its copy of your library.</p>
-      <p>If the Restore fails, nothing is unlinked.</p>
+      <p>
+        If the Restore fails, nothing is unlinked. If Stremio no longer lets Unseen in, Stremio is unlinked anyway and the addons Unseen
+        changed (&quot;· Unseen&quot; ones included) show nothing: remove and reinstall them in Stremio, or link Stremio again in Unseen
+        first to have them put back.
+      </p>
     </>
   ),
   nuvio: (
@@ -343,7 +347,8 @@ export default function AccountPage() {
         onClose={() => !busy && setConfirming(null)}
       >
         <p>
-          {hasStremio && "Unseen first puts your Stremio addons back as they were; if that fails, nothing is deleted. "}
+          {hasStremio &&
+            "Unseen first puts your Stremio addons back as they were; if that fails, nothing is deleted. If Stremio no longer lets Unseen in, the account is deleted anyway: remove and reinstall in Stremio the addons Unseen changed. "}
           Your linked accounts, settings, catalogs and library copies are deleted for good, and you&apos;re signed out.
         </p>
         {session.supporter ? (
