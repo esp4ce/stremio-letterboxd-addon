@@ -29,7 +29,7 @@ function sendAccountChangeError(reply: FastifyReply, error: AccountChangeError) 
 }
 
 /**
- * The Accounts tab of either site: the member manages their Stremboxd Account (Linked Identities, deletion), signed in
+ * /account: the member manages their Stremboxd Account (Linked Identities, deletion), signed in
  * to Unseen with any identity. Supporter access and the portal come from /unseen/session and
  * /billing/portal?session=unseen.
  */
