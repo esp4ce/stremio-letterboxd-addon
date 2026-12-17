@@ -207,7 +207,9 @@ export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) 
           {content.comparison.map((row) => (
             <li
               key={row.feature}
-              className="grid grid-cols-1 gap-1 border-b border-line py-3 sm:grid-cols-3 sm:items-center sm:gap-x-12 sm:py-4 lg:py-0"
+              className={`grid grid-cols-1 gap-1 border-b border-line py-3 sm:grid-cols-3 sm:items-center sm:gap-x-12 sm:py-4 lg:py-0 ${
+                row.highlight ? "-mx-3 rounded-control border-transparent bg-raised px-3" : ""
+              }`}
             >
               <InfoBubble info={row.info} onOpen={showInfo}>
                 <h4 className="text-[16px] lg:text-[18px]">
@@ -217,6 +219,9 @@ export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) 
                     </a>
                   ) : (
                     row.feature
+                  )}
+                  {row.highlight && (
+                    <span className="ml-2 inline-block rounded-full border border-line px-2 py-0.5 align-middle font-mono text-[11px] text-foreground">New</span>
                   )}
                 </h4>
               </InfoBubble>
