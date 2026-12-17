@@ -1,4 +1,5 @@
 import { ADDON_CATALOG_URL, REDDIT_URL, REPO_URL } from "../../lib/seo";
+import { unseenUrl } from "../../lib/sites";
 
 const LINKS = [
   { href: REPO_URL, label: "GitHub" },
@@ -18,6 +19,10 @@ export default function Footer() {
           </p>
         </div>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2">
+          {/* Stremboxd's sister site, in the same tab like the rest of Stremboxd. */}
+          <a href={unseenUrl("/")} className="py-1 transition-colors hover:text-foreground">
+            <span translate="no">Unseen</span>
+          </a>
           {LINKS.map((link) => (
             <a
               key={link.label}
