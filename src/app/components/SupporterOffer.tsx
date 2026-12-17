@@ -1,56 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useRouter } from "next/navigation";
 import TransitionLink from "./TransitionLink";
 import InfoBubble from "./InfoBubble";
 import CheckoutLoginDialog from "./CheckoutLoginDialog";
 import { openCheckout, fetchOffer, CheckoutError, type CheckoutOffer, type CheckoutOptions, type Offer } from "../../lib/billing";
 import { track } from "../../lib/analytics";
-import { OFFERS } from "../../lib/offers";
+import { OFFERS, supporterOfferContent } from "../../lib/offers";
+import type { Site } from "../../lib/sites";
 import { rememberPurchasedOffer, takeCheckoutIntent } from "../../lib/supporter-storage";
-
-const COMPARISON: { feature: string; free: string; supporter: string; info?: string }[] = [
-  {
-    feature: "Auto-sync",
-    free: "Reinstall the addon after every change",
-    supporter: "The addon updates itself, nothing to do",
-  },
-  {
-    feature: "Auto-log to Diary",
-    free: "“Watched” only, no date",
-    supporter: "Logged when you finish, or in one tap, dated",
-    info: "Auto-log works on Stremio Desktop and Web for now. The Diary button works on every device.",
-  },
-  {
-    feature: "Persistent session",
-    free: "Log in again, every time",
-    supporter: "You’re already in",
-  },
-  {
-    feature: "Your Letterboxd status in Stremio",
-    free: "Action buttons only",
-    supporter: "Your rating, watched, liked and watchlist on every film",
-    info: "Shown in the stream list of each film, next to the action buttons.",
-  },
-  {
-    feature: "Watched catalog",
-    free: "Your recent diary only",
-    supporter: "Every film you’ve watched, sorted and filtered your way",
-    info: "Sort by date, title, release, your rating, runtime or popularity, and filter by genre or decade. A long history takes a few minutes to load the first time.",
-  },
-  {
-    feature: "Priority loading",
-    free: "Standard speed",
-    supporter: "Your catalogs load faster and go first at peak times",
-  },
-  {
-    feature: "Titles in your language",
-    free: "English titles and synopses",
-    supporter: "Film titles and synopses in your language",
-    info: "French, Spanish, Portuguese, Italian, German, Dutch and Turkish, from TMDB. Where no translation exists, English is kept.",
-  },
-];
 
 const TOAST_DURATION = 4000;
 // Fine print shown as a toast needs longer than a status message to be read.
@@ -156,8 +115,11 @@ export function useSupporterCheckout(
 /**
  * The Free / Supporter comparison and the two offers, with the whole checkout
  * flow: offer lookup, Polar overlay, login hand-off (401) and resume after login.
+ * `site="unseen"`: Unseen's features first, and the checkout is for the account signed in to
+ * Unseen, as on Unseen's setup (no Letterboxd sign-in).
  */
-export default function SupporterOffer() {
+export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) {
+  const content = supporterOfferContent(site);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastIdRef = useRef(0);
   // Phone only: the bottom bar keeps the offer in reach until the plan cards scroll into view.
@@ -185,7 +147,11 @@ export default function SupporterOffer() {
   // Every "i" on the page shows its fine print as a toast, so the one-screen layout never shifts.
   const showInfo = (info: string) => showToast(info, "info", INFO_TOAST_DURATION);
 
-  const { opening, founderGone, subscribe, loginDialog } = useSupporterCheckout(showToast);
+  const { opening, founderGone, subscribe, loginDialog } = useSupporterCheckout(
+    showToast,
+    undefined,
+    site === "unseen" ? { session: "unseen" } : {},
+  );
 
   // Back from /configure after a login that a 401 asked for: reopen the
   // checkout the user had picked, once. The ref guards the dev double-mount.
@@ -207,11 +173,17 @@ export default function SupporterOffer() {
     <div className="grid flex-1 gap-8 lg:grid-rows-[auto_minmax(0,2fr)_minmax(150px,1fr)] lg:gap-10">
       <div>
         <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px]">
-          Support <span translate="no">Stremboxd</span>.
+          {site === "unseen" ? (
+            <>
+              Support <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>.
+            </>
+          ) : (
+            <>
+              Support <span translate="no">Stremboxd</span>.
+            </>
+          )}
         </h2>
-        <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap">
-          What is free today stays free. Supporting pays the hosting and adds features on top.
-        </p>
+        <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap">{content.lead}</p>
       </div>
 
       <div className="flex min-h-0 flex-col">
@@ -224,8 +196,12 @@ export default function SupporterOffer() {
           <span>Free</span>
           <span className="text-foreground">Supporter</span>
         </div>
-        <ul className="grid flex-1 lg:grid-rows-7">
-          {COMPARISON.map((row) => (
+        {/* One row per feature, sharing the pane's height on large screens. */}
+        <ul
+          className="grid flex-1 lg:grid-rows-(--comparison-rows)"
+          style={{ "--comparison-rows": `repeat(${content.comparison.length}, minmax(0, 1fr))` } as CSSProperties}
+        >
+          {content.comparison.map((row) => (
             <li
               key={row.feature}
               className="grid grid-cols-1 gap-1 border-b border-line py-3 sm:grid-cols-3 sm:items-center sm:gap-x-12 sm:py-4 lg:py-0"
@@ -239,7 +215,7 @@ export default function SupporterOffer() {
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-[14px] text-dim">More supporter features are on the way, included at no extra cost.</p>
+        {content.footnote && <p className="mt-3 text-[14px] text-dim">{content.footnote}</p>}
       </div>
 
       <SupporterPlanCards
