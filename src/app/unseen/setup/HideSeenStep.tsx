@@ -72,7 +72,7 @@ function SortableAddon({ id, header, children }: { id: string; header: ReactNode
  * on the home screen. One Apply writes it all; the relay saves a copy of the addon list first, and
  * the Backups section below takes changes back.
  */
-export function HideSeenStep({ token }: { token: UnseenToken }) {
+export function HideSeenStep({ token, letterboxd }: { token: UnseenToken; letterboxd: { linked: boolean; supporter: boolean } }) {
   const [phase, setPhase] = useState<Phase>("loading");
   const [state, setState] = useState<ArrangementState>(arrangementOf([]));
   /** Bumped when the addons were rewritten (Apply, or the Backups section), to read them again. */
@@ -341,7 +341,7 @@ export function HideSeenStep({ token }: { token: UnseenToken }) {
         </section>
       )}
 
-      <SeenSetSettingsPanel token={token} notify={showToast} />
+      <SeenSetSettingsPanel token={token} letterboxd={letterboxd} notify={showToast} />
       <AddonWatchPanel
         token={token}
         refreshKey={writes + reloads}
