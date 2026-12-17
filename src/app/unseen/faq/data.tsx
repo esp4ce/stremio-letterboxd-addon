@@ -57,6 +57,22 @@ export const UNSEEN_SECTIONS: FAQSection[] = [
           "Hiding what you've seen in every catalog of every addon, and Add Letterboxd. It's the Stremboxd Supporter subscription: one subscription for Stremboxd and Unseen.",
       },
       {
+        q: "Are Stremboxd and Unseen the same subscription?",
+        a: (
+          <>
+            Yes, one subscription covers both. Unseen is free to start: it hides what you&apos;ve seen in every Stremboxd
+            catalog, plus 3 catalogs of your other addons. Supporter takes it to every catalog of every addon. If
+            you&apos;re already a Stremboxd Supporter or a Founder, Unseen is included: sign in on the{" "}
+            <a href="/configure" className={LINK}>
+              setup page
+            </a>{" "}
+            with the same Letterboxd account, or link it to your account there.
+          </>
+        ),
+        aText:
+          "Yes, one subscription covers both. Unseen is free to start: it hides what you've seen in every Stremboxd catalog, plus 3 catalogs of your other addons. Supporter takes it to every catalog of every addon. If you're already a Stremboxd Supporter or a Founder, Unseen is included: sign in on the setup page with the same Letterboxd account, or link it to your account there.",
+      },
+      {
         q: "What happens if my supporter access ends?",
         a: "Nothing is removed and nothing changes in Stremio. The first 3 catalogs you chose keep hiding what you've seen; the others show everything for now (Paused Filtering). Renew and they filter again, with nothing to reinstall.",
       },
@@ -102,8 +118,8 @@ export const UNSEEN_SECTIONS: FAQSection[] = [
         a: "Your Stremio account id and access key, encrypted with a key only Unseen holds, on a service of its own. A copy of your Stremio Library reduced to what you've seen: which titles you've watched or started, never when, how far or how many times. The addresses of the addons it filters and a copy of your addon list before each change, both encrypted. Your settings. With Nuvio linked, your Nuvio session, encrypted too, what Nuvio marks watched, reduced the same way, and a copy of your Nuvio home rows before each change. Never your password.",
       },
       {
-        q: "Does Unseen see what I play?",
-        a: "No. Unseen never sees what you play: it only serves your addons' catalogs and never relays a stream or a subtitle. To know what you've seen, it reads your Stremio Library, or what Nuvio marks watched, and keeps only whether each title was watched or started.",
+        q: "Does Unseen see what I watch?",
+        a: "Only what it needs to hide it. To know what you've seen, Unseen reads your Stremio Library, or what Nuvio marks watched, and keeps only whether each title was watched or started, never when, how far or how many times. The streams, details and subtitles of your other addons never go through Unseen. Stremboxd is the one exception: once Unseen filters it, opening a film asks Unseen for Stremboxd's streams, and Unseen points the app straight to Stremboxd, without keeping the request.",
       },
       {
         q: "How long is my data kept?",

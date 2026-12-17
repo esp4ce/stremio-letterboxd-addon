@@ -29,13 +29,24 @@ export interface ComparisonRow {
   free: string;
   supporter: string;
   info?: string;
-  /** The feature is the other site: its name links to that site's home. */
-  linksTo?: Site;
-  /** Put forward: marked New and set apart from the other rows. */
-  highlight?: boolean;
 }
 
-const STREMBOXD_COMPARISON: ComparisonRow[] = [
+/** The comparison's rows of one product, under that product's name. */
+export interface ComparisonGroup {
+  product: Site;
+  name: string;
+  rows: ComparisonRow[];
+  /** The product is the other site: its name links to that site's home. */
+  linksTo?: Site;
+  /** A short tag next to the name. */
+  chip?: string;
+  /** One line under the name, shown at every width. */
+  subline?: string;
+  /** Phones show the Free column of this group too: its free side is a reason to start. */
+  freeOnPhones: boolean;
+}
+
+const STREMBOXD_ROWS: ComparisonRow[] = [
   {
     feature: "Auto-sync",
     free: "Reinstall the addon after every change",
@@ -75,61 +86,62 @@ const STREMBOXD_COMPARISON: ComparisonRow[] = [
     supporter: "Film titles and synopses in your language",
     info: "French, Spanish, Portuguese, Italian, German, Dutch and Turkish, from TMDB. Where no translation exists, English is kept.",
   },
-  {
-    feature: "Unseen",
-    free: "Hide what you’ve seen in 3 catalogs of your other addons",
-    supporter: "Hide what you’ve seen in every catalog of every addon, with Letterboxd ratings on every catalog",
-    info: "Unseen hides the films and series you’ve already seen from your addons’ catalogs in Stremio. In Stremboxd’s own catalogs, that costs nothing. Supporters also get the Letterboxd rating on every poster, whatever the addon, and Add Letterboxd: what you’ve marked watched on Letterboxd is hidden too. Arranging your addons is free for everyone.",
-    linksTo: "unseen",
-    highlight: true,
-  },
 ];
 
-/** Unseen's side of the same subscription. Only what Unseen does today (esp4ce/unseen-core). */
-const UNSEEN_COMPARISON: ComparisonRow[] = [
+/** Only what Unseen does today (esp4ce/unseen-core). */
+const UNSEEN_ROWS: ComparisonRow[] = [
   {
     feature: "Hide what you’ve seen",
-    free: "Every Stremboxd catalog, plus 3 catalogs of your other addons",
-    supporter: "Every catalog of every addon",
-    info: "Cinemeta counts among your other addons. If your supporter access ends, the catalogs past your first 3 show everything again, and nothing is removed.",
+    free: "In 3 catalogs of your other addons",
+    supporter: "In every catalog of every addon",
+    info: "Every Stremboxd catalog is free on top, and Cinemeta counts among your other addons. If your supporter access ends, the catalogs past your first 3 show everything again, and nothing is removed. Arranging your addons is free for everyone.",
   },
   {
     feature: "Add Letterboxd",
     free: "Your Stremio Library only",
-    supporter: "What you’ve marked watched on Letterboxd is hidden too",
-    info: "Needs a Letterboxd account linked to your Stremboxd account.",
+    supporter: "What you’ve marked watched on Letterboxd too",
+    info: "Needs a Letterboxd account linked to your Stremboxd account. Stremio only for now.",
   },
   {
     feature: "Letterboxd ratings",
     free: "In Stremboxd’s catalogs",
-    supporter: "On every catalog, whatever the addon",
-    info: "The average Letterboxd rating on each poster.",
-  },
-  {
-    feature: "Arrange your addons",
-    free: "Order, names and hidden rows",
-    supporter: "Free for everyone",
-  },
-  {
-    feature: "Stremboxd Supporter",
-    free: "The free Stremboxd addon",
-    supporter: "Auto-sync, auto-log to Diary, the Watched catalog and more",
-    info: "Everything Supporter adds to the Stremboxd addon: auto-sync, auto-log to Diary, persistent session, your Letterboxd status in Stremio, the Watched catalog, priority loading and titles in your language. They need a Letterboxd account.",
+    supporter: "On every catalog",
+    info: "The average Letterboxd rating on each poster, whatever the addon.",
   },
 ];
 
+/** What Supporter adds to each product, as each site shows it: its own product first, the other one linked. */
+function comparisonGroups(site: Site): ComparisonGroup[] {
+  const stremboxd: ComparisonGroup = {
+    product: "stremboxd",
+    name: "Stremboxd",
+    rows: STREMBOXD_ROWS,
+    freeOnPhones: false,
+    ...(site === "unseen" && { linksTo: "stremboxd" as const, chip: "Included in Supporter" }),
+  };
+  const unseen: ComparisonGroup = {
+    product: "unseen",
+    name: "Unseen",
+    rows: UNSEEN_ROWS,
+    subline: "Free to start, every catalog with Supporter",
+    freeOnPhones: true,
+    ...(site === "stremboxd" && { linksTo: "unseen" as const, chip: "New · included in Supporter" }),
+  };
+  return site === "unseen" ? [unseen, stremboxd] : [stremboxd, unseen];
+}
+
 /** What the Supporter offer says on each site: same plans and prices, each site's own features first. */
-export function supporterOfferContent(site: Site): { lead: string; comparison: ComparisonRow[]; footnote: string | null } {
+export function supporterOfferContent(site: Site): { lead: string; groups: ComparisonGroup[]; footnote: string | null } {
   if (site === "unseen") {
     return {
       lead: "One subscription for Stremboxd and Unseen. Supporting pays the hosting and adds features on top.",
-      comparison: UNSEEN_COMPARISON,
+      groups: comparisonGroups(site),
       footnote: null,
     };
   }
   return {
     lead: "One subscription for Stremboxd and Unseen. What is free today stays free.",
-    comparison: STREMBOXD_COMPARISON,
+    groups: comparisonGroups(site),
     footnote: "More supporter features are on the way, included at no extra cost.",
   };
 }

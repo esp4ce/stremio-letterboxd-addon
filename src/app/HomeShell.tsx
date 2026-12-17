@@ -82,7 +82,7 @@ function UnseenHero() {
     <UnseenIntro>
       <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-3">
         <a href="/configure" className="btn btn-primary w-full sm:w-auto">
-          Link Stremio — free
+          Link Stremio · free
         </a>
         <a href="/#supporter" className="link-quiet py-2 text-sm">
           See what Supporter adds

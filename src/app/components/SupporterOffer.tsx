@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useRouter } from "next/navigation";
 import TransitionLink from "./TransitionLink";
 import InfoBubble from "./InfoBubble";
@@ -131,6 +131,8 @@ export function useSupporterCheckout(
  */
 export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) {
   const content = supporterOfferContent(site);
+  // A group's name takes its own height; its rows share the rest.
+  const comparisonRows = content.groups.map((group) => `auto repeat(${group.rows.length}, minmax(0, 1fr))`).join(" ");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastIdRef = useRef(0);
   // Phone only: the bottom bar keeps the offer in reach until the plan cards scroll into view.
@@ -199,36 +201,42 @@ export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) 
           <span>Free</span>
           <span className="text-foreground">Supporter</span>
         </div>
-        {/* One row per feature, sharing the pane's height on large screens. */}
+        {/* Grouped by product: each group's name, then one row per feature, the rows sharing the pane's height on large screens. */}
         <ul
           className="grid flex-1 lg:grid-rows-(--comparison-rows)"
-          style={{ "--comparison-rows": `repeat(${content.comparison.length}, minmax(0, 1fr))` } as CSSProperties}
+          style={{ "--comparison-rows": comparisonRows } as CSSProperties}
         >
-          {content.comparison.map((row) => (
-            <li
-              key={row.feature}
-              className={`grid grid-cols-1 gap-1 border-b border-line py-3 sm:grid-cols-3 sm:items-center sm:gap-x-12 sm:py-4 lg:py-0 ${
-                row.highlight ? "-mx-3 rounded-control border-transparent bg-raised px-3" : ""
-              }`}
-            >
-              <InfoBubble info={row.info} onOpen={showInfo}>
-                <h4 className="text-[16px] lg:text-[18px]">
-                  {row.linksTo ? (
-                    <a href={siteUrl(row.linksTo, "/")} className="underline decoration-dim underline-offset-4 transition-colors hover:decoration-foreground">
-                      <span translate="no">{row.feature}</span>
+          {content.groups.map((group) => (
+            <Fragment key={group.product}>
+              <li className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line pb-2 pt-5 lg:pt-4">
+                <h4 className="font-mono text-[12px] uppercase tracking-[0.04em] text-foreground">
+                  {group.linksTo ? (
+                    <a href={siteUrl(group.linksTo, "/")} className="underline decoration-dim underline-offset-4 transition-colors hover:decoration-foreground">
+                      <span translate="no">{group.name}</span>
                     </a>
                   ) : (
-                    row.feature
-                  )}
-                  {row.highlight && (
-                    <span className="ml-2 inline-block rounded-full border border-line px-2 py-0.5 align-middle font-mono text-[11px] text-foreground">New</span>
+                    <span translate="no">{group.name}</span>
                   )}
                 </h4>
-              </InfoBubble>
-              {/* Phones show only what Supporter adds: the free side is what they already have. */}
-              <p className="hidden text-[14px] text-dim sm:block lg:text-[16px]">{row.free}</p>
-              <p className="text-[14px] text-muted sm:text-foreground lg:text-[16px]">{row.supporter}</p>
-            </li>
+                {group.chip && (
+                  <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[11px] text-foreground">{group.chip}</span>
+                )}
+                {group.subline && <p className="basis-full text-[13px] text-dim sm:ml-2 sm:basis-auto">{group.subline}</p>}
+              </li>
+              {group.rows.map((row) => (
+                <li
+                  key={row.feature}
+                  className="grid grid-cols-1 gap-1 border-b border-line py-3 sm:grid-cols-3 sm:items-center sm:gap-x-12 sm:py-4 lg:py-0"
+                >
+                  <InfoBubble info={row.info} onOpen={showInfo}>
+                    <h5 className="text-[16px] lg:text-[18px]">{row.feature}</h5>
+                  </InfoBubble>
+                  {/* Phones show only what Supporter adds, but where the free side is a reason to start. */}
+                  <p className={`text-[14px] text-dim lg:text-[16px] ${group.freeOnPhones ? "" : "hidden sm:block"}`}>{row.free}</p>
+                  <p className={`text-[14px] lg:text-[16px] ${group.freeOnPhones ? "text-foreground" : "text-muted sm:text-foreground"}`}>{row.supporter}</p>
+                </li>
+              ))}
+            </Fragment>
           ))}
         </ul>
         {content.footnote && <p className="mt-3 text-[14px] text-dim">{content.footnote}</p>}

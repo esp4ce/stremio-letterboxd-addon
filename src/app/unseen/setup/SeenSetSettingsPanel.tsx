@@ -3,6 +3,7 @@
 import { Toggle } from "../../configure/components/primitives";
 import type { SeenSetSettings } from "../../../lib/unseen-addons";
 import { stremboxdUrl } from "../../../lib/sites";
+import { StremboxdPitch } from "./AccountPanel";
 
 /**
  * The member's Seen Set settings: also hide started films, when a series is hidden, and whether
@@ -71,6 +72,7 @@ export function SeenSetSettingsPanel({
                   .
                 </>
               )}
+              {!letterboxd.linked && <StremboxdPitch />}
             </p>
           </div>
           {/* Off it always turns; on, only while available. */}

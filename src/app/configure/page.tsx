@@ -1483,17 +1483,13 @@ function ConfigureInner() {
             </button>
           </div>
 
+          {/* The moment of need for Unseen: the addon is in, its catalogs sit next to the member's other addons. */}
           <p className="mt-8 text-center text-[14px] text-dim">
-            Tip: use{" "}
-            <a
-              href="https://stremio-addon-manager.vercel.app/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="link-quiet"
-            >
-              Stremio Addon Manager
+            Tired of seeing films you&apos;ve already watched?{" "}
+            <a href={unseenUrl("/")} className="link-quiet">
+              <span translate="no">Unseen</span>
             </a>{" "}
-            to rank Stremboxd first.
+            hides them from your other addons. Free for 3 catalogs.
           </p>
         </div>
         {renderErrorToastStack()}
