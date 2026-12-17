@@ -154,6 +154,10 @@ function sendRelayError(reply: FastifyReply, error: unknown) {
   if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Letterboxd not linked') {
     return reply.status(409).send({ error: 'Link Letterboxd to your account first', code: 'LETTERBOXD_NOT_LINKED' });
   }
+  // Stremio no longer takes the relay's key: linking Stremio again gives it a new one.
+  if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Stremio session expired') {
+    return reply.status(409).send({ error: 'Link Stremio again', code: 'STREMIO_SESSION_EXPIRED' });
+  }
   if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Addon not unmanaged') {
     return reply.status(409).send({ error: 'This addon is no longer waiting for a Restore', code: 'NOT_UNMANAGED' });
   }
