@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { signJwtToken, signUserToken, verifyJwtToken } from '../../lib/jwt.js';
-import { findIdentityOfUser, listIdentitiesOfUser } from '../../db/repositories/identity.repository.js';
+import { signJwtToken, verifyJwtToken } from '../../lib/jwt.js';
+import { findIdentityOfUser } from '../../db/repositories/identity.repository.js';
 import {
   accountSessionMiddleware,
   isForeignWrite,
@@ -18,10 +18,10 @@ import {
 } from '../auth/auth.service.js';
 import { AccountLinkError, linkLetterboxdAccount, linkLetterboxdSignIn, signInWithPlatform } from './account-link.service.js';
 import { serverConfig } from '../../config/index.js';
-import { getEntitlement, getEntitlementStatus } from '../billing/billing.service.js';
-import { ENTITLED_SESSION_TTL_SECONDS } from '../../lib/entitlement.js';
-import { clearUnseenSessionCookie, setUnseenSessionCookie } from '../../lib/session-cookie.js';
-import { revokeUserSessions, type User } from '../../db/repositories/user.repository.js';
+import { getEntitlement } from '../billing/billing.service.js';
+import { clearUnseenSessionCookie } from '../../lib/session-cookie.js';
+import { revokeUserSessions } from '../../db/repositories/user.repository.js';
+import { accountView, startUnseenSession } from '../account/account-session.js';
 import {
   applyChoices,
   autoSyncStremboxd,
@@ -70,28 +70,6 @@ async function pairingFromTicket(ticket: string): Promise<{ deviceCode: string; 
   if (payload?.['purpose'] !== NUVIO_TICKET_PURPOSE) return null;
   const { deviceCode, nonce } = payload as { deviceCode?: unknown; nonce?: unknown };
   return typeof deviceCode === 'string' && deviceCode && typeof nonce === 'string' && nonce ? { deviceCode, nonce } : null;
-}
-
-/**
- * Signs the member in to Unseen: the same token and lifetime as a persistent Stremboxd session,
- * in the Unseen session cookie. The token is also returned for pages that still hold it in memory.
- */
-async function startUnseenSession(reply: FastifyReply, user: User): Promise<string> {
-  const token = await signUserToken(
-    { userId: user.id, letterboxdId: user.letterboxd_id, username: user.letterboxd_username },
-    ENTITLED_SESSION_TTL_SECONDS,
-  );
-  setUnseenSessionCookie(reply, token);
-  return token;
-}
-
-/** Who is signed in to Unseen, as the setup page shows it: providers only, never an account id. */
-async function sessionView(user: User, options: { fresh?: boolean } = {}) {
-  const identities = listIdentitiesOfUser(user.id).map(({ provider }) =>
-    provider === 'letterboxd' && user.letterboxd_username ? { provider, username: user.letterboxd_username } : { provider },
-  );
-  const { entitled } = await getEntitlementStatus(user.id, options);
-  return { identities, supporter: entitled };
 }
 
 /** A link or merge the member asked for and that was refused; nothing was changed. */
@@ -200,7 +178,7 @@ export async function unseenRoutes(app: FastifyInstance) {
     async (request: FastifyRequest<{ Querystring: { fresh?: string } }>, reply) => {
       const user = request.accountUser!;
       await startUnseenSession(reply, user);
-      return sessionView(user, { fresh: request.query.fresh === '1' });
+      return accountView(user, { fresh: request.query.fresh === '1' });
     },
   );
 
@@ -224,7 +202,7 @@ export async function unseenRoutes(app: FastifyInstance) {
       try {
         const user = request.accountUser ? await linkLetterboxdAccount(request.accountUser, member) : member;
         await startUnseenSession(reply, user);
-        return sessionView(user);
+        return accountView(user);
       } catch (error) {
         if (error instanceof AccountLinkError) return sendAccountLinkError(reply, error);
         throw error;
@@ -243,7 +221,7 @@ export async function unseenRoutes(app: FastifyInstance) {
         const signIn = await authenticateLetterboxd(body.data.username, body.data.password, body.data.totp);
         const user = request.accountUser ? await linkLetterboxdSignIn(request.accountUser, signIn) : recordLetterboxdSignIn(signIn);
         await startUnseenSession(reply, user);
-        return sessionView(user);
+        return accountView(user);
       } catch (error) {
         if (error instanceof AuthenticationError) {
           const status = error.code === '2FA_REQUIRED' ? 400 : error.code === 'INVALID_CREDENTIALS' ? 401 : 503;
