@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
-  findUserById,
+  findMemberById,
   findUserByLetterboxdUsername,
   getUserPreferences,
   markInstalled,
@@ -442,7 +442,7 @@ export async function stremioRoutes(app: FastifyInstance) {
     '/stremio/:userId/manifest.json',
     async (request: FastifyRequest<{ Params: { userId: string } }>, reply) => {
       const { userId } = request.params;
-      const user = findUserById(userId);
+      const user = findMemberById(userId);
       if (!user) {
         logger.warn({ userId }, 'User not found for manifest');
         return reply.status(404).send({ error: 'User not found' });
@@ -560,7 +560,7 @@ export async function stremioRoutes(app: FastifyInstance) {
       reply,
     ) => {
       const { userId, type, id } = request.params;
-      const user = findUserById(userId);
+      const user = findMemberById(userId);
       if (!user) return reply.status(404).send({ streams: [] });
 
       logger.info({ type, id, username: user.letterboxd_username }, 'Stream request');
@@ -607,7 +607,7 @@ export async function stremioRoutes(app: FastifyInstance) {
       const { userId, imdbId } = request.params;
       if (!IMDB_REGEX.test(imdbId)) return reply.status(400).send({ error: 'Invalid IMDb ID' });
 
-      const user = findUserById(userId);
+      const user = findMemberById(userId);
       if (!user) return reply.status(404).send({ meta: null });
 
       reply.header('Access-Control-Allow-Origin', '*');
@@ -711,7 +711,7 @@ export async function stremioRoutes(app: FastifyInstance) {
       const rawImdbId = request.query.imdb;
       const imdbId = rawImdbId && IMDB_REGEX.test(rawImdbId) ? rawImdbId : undefined;
 
-      const user = findUserById(userId);
+      const user = findMemberById(userId);
       if (!user) {
         return sendHtml(reply, buildErrorPage('User not found', 'Please re-install the addon.'), 404);
       }
@@ -816,7 +816,7 @@ export async function stremioRoutes(app: FastifyInstance) {
       let currentRating = request.query.current ? parseFloat(request.query.current) : null;
       const filmName = request.query.name || 'this film';
 
-      const user = findUserById(userId);
+      const user = findMemberById(userId);
       if (!user) {
         return sendHtml(reply, buildErrorPage('User not found'), 404);
       }
@@ -873,7 +873,7 @@ export async function stremioRoutes(app: FastifyInstance) {
       const rawImdbId = request.query.imdb;
       const imdbId = rawImdbId && IMDB_REGEX.test(rawImdbId) ? rawImdbId : undefined;
 
-      const user = findUserById(userId);
+      const user = findMemberById(userId);
       if (!user) {
         return sendHtml(reply, buildErrorPage('User not found'), 404);
       }

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { OFFERS } from "./offers";
 
 export const SITE_URL = "https://stremboxd.com";
 export const SITE_NAME = "Stremboxd";
@@ -25,23 +26,33 @@ export const KEYWORDS = [
 /**
  * Per-page metadata with its own canonical, Open Graph and Twitter blocks, so no page
  * inherits another page's social title. `title` is used as is (no template suffix).
+ * `siteUrl`: the address the page is served from, when it is not stremboxd.com (Unseen's pages).
+ * `siteName`: the site the social cards name, when it is not Stremboxd.
+ * `image`: the social image, for a page that does not get the app's own (another address).
  */
 export function pageMetadata({
   title,
   description,
   path,
+  siteUrl = SITE_URL,
+  siteName = SITE_NAME,
+  image,
 }: {
   title: string;
   description: string;
   path: string;
+  siteUrl?: string;
+  siteName?: string;
+  image?: { url: string; width: number; height: number; alt: string };
 }): Metadata {
-  const url = `${SITE_URL}${path === "/" ? "" : path}`;
+  const url = `${siteUrl}${path === "/" ? "" : path}`;
   return {
     title: { absolute: title },
     description,
-    alternates: { canonical: path },
-    openGraph: { type: "website", url, siteName: SITE_NAME, title, description, locale: "en_US" },
-    twitter: { card: "summary_large_image", title, description },
+    // Relative on stremboxd.com (resolved by metadataBase), absolute on another address.
+    alternates: { canonical: siteUrl === SITE_URL ? path : url },
+    openGraph: { type: "website", url, siteName, title, description, locale: "en_US", ...(image && { images: [image] }) },
+    twitter: { card: "summary_large_image", title, description, ...(image && { images: [image] }) },
   };
 }
 
@@ -97,7 +108,7 @@ export const siteJsonLd = {
           priceCurrency: "EUR",
           priceSpecification: {
             "@type": "UnitPriceSpecification",
-            price: "9.99",
+            price: OFFERS.supporter.amount,
             priceCurrency: "EUR",
             referenceQuantity: { "@type": "QuantitativeValue", value: 1, unitCode: "ANN" },
           },
@@ -106,7 +117,7 @@ export const siteJsonLd = {
           "@type": "Offer",
           name: "Founder",
           url: `${SITE_URL}/#supporter`,
-          price: "59",
+          price: OFFERS.founder.amount,
           priceCurrency: "EUR",
         },
       ],

@@ -3,8 +3,9 @@ import { jwtConfig } from '../config/index.js';
 
 export interface UserTokenPayload extends JWTPayload {
   sub: string; // user.id
-  letterboxdId: string;
-  username: string;
+  /** Absent for a Stremboxd Account without a Letterboxd identity. */
+  letterboxdId?: string;
+  username?: string;
 }
 
 function getSecret(): Uint8Array {
@@ -33,16 +34,16 @@ export function parseTtl(ttl: string): number {
 export async function signUserToken(
   payload: {
     userId: string;
-    letterboxdId: string;
-    username: string;
+    letterboxdId?: string | null;
+    username?: string | null;
   },
   ttlSeconds?: number
 ): Promise<string> {
   const seconds = ttlSeconds ?? parseTtl(jwtConfig.ttl);
 
   return new SignJWT({
-    letterboxdId: payload.letterboxdId,
-    username: payload.username,
+    ...(payload.letterboxdId && { letterboxdId: payload.letterboxdId }),
+    ...(payload.username && { username: payload.username }),
   } satisfies Partial<UserTokenPayload>)
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(payload.userId)

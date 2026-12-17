@@ -5,14 +5,7 @@ import { usePathname } from "next/navigation";
 import { useSyncExternalStore, type ReactNode } from "react";
 import TransitionLink from "./TransitionLink";
 import ThemeToggle from "./ThemeToggle";
-
-type NavId = "overview" | "supporter" | "faq";
-
-const NAV: { id: NavId; label: string; href: string; short?: string }[] = [
-  { id: "overview", label: "Overview", href: "/" },
-  { id: "supporter", label: "Supporter", href: "/#supporter" },
-  { id: "faq", label: "FAQ", href: "/faq" },
-];
+import { SITE_NAV, unseenPublicPath, type NavId, type Site } from "../../lib/sites";
 
 function subscribeToHash(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -22,10 +15,15 @@ function subscribeToHash(onChange: () => void) {
 /**
  * One top bar for every public page: wordmark, the places a visitor can
  * go, and the install action. `children` adds page-specific controls on the
- * right (for example the way back inside the configuration).
+ * right (for example the way back inside the configuration). `site="unseen"`
+ * on Unseen's pages, which are served from Unseen's own address.
  */
-export default function SiteHeader({ children }: { children?: ReactNode }) {
-  const pathname = usePathname();
+export default function SiteHeader({ children, site = "stremboxd" }: { children?: ReactNode; site?: Site }) {
+  const unseen = site === "unseen";
+  // Unseen's pages render as /unseen/... on the server and show their short path in the browser:
+  // both read the same, so the first render matches.
+  const rawPathname = usePathname();
+  const pathname = unseen ? (unseenPublicPath(rawPathname) ?? rawPathname) : rawPathname;
   const hash = useSyncExternalStore(
     subscribeToHash,
     () => window.location.hash,
@@ -41,7 +39,8 @@ export default function SiteHeader({ children }: { children?: ReactNode }) {
         ? "faq"
         : null;
 
-  const onConfigure = pathname.startsWith("/configure");
+  // Inside a setup flow (the addon's or Unseen's), the install call to action would pull the member out of it.
+  const inSetupFlow = pathname.startsWith("/configure") || pathname.startsWith("/unseen/setup");
 
   return (
     <header className="relative z-10 mx-auto w-full max-w-[1600px] px-4 pb-4 pt-3.5 sm:px-6 lg:px-8">
@@ -51,14 +50,14 @@ export default function SiteHeader({ children }: { children?: ReactNode }) {
           translate="no"
           className="order-1 rounded-control text-[16px] font-semibold tracking-tight sm:flex-1"
         >
-          Stremboxd
+          {unseen ? "Unseen" : "Stremboxd"}
         </Link>
 
         <nav aria-label="Main" className="order-3 w-full sm:order-2 sm:w-auto">
           <ul className="flex gap-0.5 rounded-card border border-line p-1">
-            {NAV.map((item) => (
+            {SITE_NAV.map((item) => (
               <li key={item.id} className="flex-1 sm:flex-none">
-                {item.id === "faq" ? (
+                {item.id === "faq" && !unseen ? (
                   <TransitionLink
                     href={item.href}
                     trackTarget="faq"
@@ -77,14 +76,7 @@ export default function SiteHeader({ children }: { children?: ReactNode }) {
                       active === item.id ? "bg-raised text-foreground" : "text-muted hover:text-foreground"
                     }`}
                   >
-                    {item.short ? (
-                      <>
-                        <span className="min-[400px]:hidden">{item.short}</span>
-                        <span className="hidden min-[400px]:inline">{item.label}</span>
-                      </>
-                    ) : (
-                      item.label
-                    )}
+                    {item.label}
                   </a>
                 )}
               </li>
@@ -95,7 +87,13 @@ export default function SiteHeader({ children }: { children?: ReactNode }) {
         <div className="order-2 ml-auto flex items-center gap-3 sm:order-3 sm:ml-0 sm:flex-1 sm:justify-end sm:gap-4">
           {children}
           <ThemeToggle />
-          {!onConfigure && (
+          {!inSetupFlow && unseen && (
+            <a href="/configure" className="btn btn-primary btn-sm">
+              <span className="sm:hidden">Set up</span>
+              <span className="hidden sm:inline">Set up Unseen</span>
+            </a>
+          )}
+          {!inSetupFlow && !unseen && (
             <TransitionLink
               href="/configure"
               trackTarget="configure"

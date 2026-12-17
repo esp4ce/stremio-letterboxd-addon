@@ -6,13 +6,16 @@ import TransitionLink from "../components/TransitionLink";
 import PasswordInput from "../components/PasswordInput";
 import Footer from "../components/Footer";
 import SiteHeader from "../components/SiteHeader";
+import { ToastStack, useToasts } from "../components/Toasts";
 import { OtpInput } from "./components/OtpInput";
 import { ConfigureSteps } from "./components/ConfigureSteps";
+import { CheckoutPending } from "./components/CheckoutPending";
 import { LoginSkeleton } from "./components/LoginSkeleton";
 import ConfigurationModal from "./ConfigurationModal";
 import { Toggle } from "./components/primitives";
 import type { UserPreferences } from "../../types/preferences";
-import { getStremioAccountLocale, readAuthKey, syncAddon, type SyncResult } from "../../lib/stremio-sync";
+import { getStremioAccountLocale, readAuthKey } from "../../lib/stremio-sync";
+import { autoSyncStremio } from "../../lib/stremio-auto-sync";
 import { suggestMetadataLanguage, suggestMetadataLanguageFrom, type MetadataLanguage } from "../../lib/metadata-language";
 import { readSession as readNuvioSession, syncAddon as syncNuvioAddon } from "../../lib/nuvio-sync";
 import { track } from "../../lib/analytics";
@@ -21,6 +24,7 @@ import { sendSupporterReason, type CheckoutOffer, type SupporterReason } from ".
 import { browserTimeZone, withBrowserTimeZone, withNativeSync } from "../../lib/native-sync";
 import { clearPurchasedOffer, peekCheckoutIntent, readPurchasedOffer } from "../../lib/supporter-storage";
 import { retryWhileRateLimited } from "../../lib/login-retry";
+import { unseenUrl } from "../../lib/sites";
 
 const TOAST_DURATION = 3000;
 // Subscriptions usually confirm within seconds; a Founder grant can land slower.
@@ -82,12 +86,6 @@ interface PublicConfig {
   h?: boolean;
   nh?: boolean;
   q?: boolean;
-}
-
-interface ToastItem {
-  id: number;
-  message: ReactNode;
-  tone: "error" | "upsell" | "success";
 }
 
 interface ResolvedList {
@@ -274,7 +272,7 @@ function ConfigureInner() {
   const [autoLogState, setAutoLogState] = useState<"idle" | "saving" | "done" | "error">("idle");
   const [reasonAnswered, setReasonAnswered] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const { toasts, show: showToast, dismiss: dismissToast, clear: clearToasts } = useToasts();
   const [copied, setCopied] = useState(false);
   const [forceMainForm, setForceMainForm] = useState(false);
 
@@ -285,7 +283,7 @@ function ConfigureInner() {
   const [isSavingPrefs, setIsSavingPrefs] = useState(false);
   const [isStremioLinked, setIsStremioLinked] = useState(false);
   const [isNuvioLinked, setIsNuvioLinked] = useState(false);
-  const [syncOutcome, setSyncOutcome] = useState<SyncResult | null>(null);
+  const [syncOutcome, setSyncOutcome] = useState<"synced" | "not-installed" | null>(null);
   const [entitled, setEntitled] = useState(false);
   const [suggestedMetadataLanguage, setSuggestedMetadataLanguage] = useState<MetadataLanguage | null>(null);
 
@@ -347,7 +345,6 @@ function ConfigureInner() {
   const credentialsRef = useRef<{ username: string; password: string }>({ username: "", password: "" });
   // Bumped after a rejected code so the digit fields come back empty and focused.
   const [otpKey, setOtpKey] = useState(0);
-  const toastIdRef = useRef(0);
   const [passwordPreview, setPasswordPreview] = useState("");
   const hasPassword = passwordPreview.trim().length > 0;
   // Default on: matches the pre-existing always-persist behavior for
@@ -356,18 +353,11 @@ function ConfigureInner() {
   // Explicit choice between the two ways to use the addon; the password field only exists in full access.
   const [fullAccess, setFullAccess] = useState(true);
 
-  const dismissToast = (id: number) => {
-    setToasts((prev) => prev.filter((toast) => toast.id !== id));
-  };
-
   const showErrorToast = (message: string) => {
-    const id = ++toastIdRef.current;
-    setToasts((prev) => [...prev, { id, message, tone: "error" }]);
-    setTimeout(() => dismissToast(id), TOAST_DURATION);
+    showToast(message, "error", TOAST_DURATION);
   };
 
   const showUpsellToast = (message: ReactNode, durationMs = TOAST_DURATION) => {
-    const id = ++toastIdRef.current;
     const withLink = (
       <>
         {message}{" "}
@@ -379,10 +369,26 @@ function ConfigureInner() {
         </TransitionLink>
       </>
     );
-    setToasts((prev) => [...prev, { id, message: withLink, tone: "upsell" }]);
-    setTimeout(() => dismissToast(id), durationMs);
+    showToast(withLink, "upsell", durationMs);
   };
 
+
+  // Stremboxd is wrapped by Unseen in Stremio: the browser leaves it alone (ADR 0005).
+  const showManagedByUnseenToast = () => {
+    const message = (
+      <>
+        Preferences saved. Your Stremboxd addon in Stremio is managed by Unseen, so it wasn&apos;t changed here. Link this
+        Stremio account on Unseen to keep it in sync.{" "}
+        <a
+          href={unseenUrl("/configure")}
+          className="whitespace-nowrap text-muted underline decoration-line-strong underline-offset-2 transition-colors hover:text-foreground"
+        >
+          Open Unseen →
+        </a>
+      </>
+    );
+    showToast(message, "upsell", 8000);
+  };
 
   const formatListResolveError = (message: string) => {
     const normalized = message.replace(/\s+/g, " ").trim();
@@ -451,47 +457,7 @@ function ConfigureInner() {
     return data as ResolvedList;
   };
 
-  // A render helper, not a component: a component declared here would be a new type on every render.
-  const renderErrorToastStack = () => {
-    if (toasts.length === 0) return null;
-
-    return (
-      <div className="pointer-events-none fixed inset-x-4 top-4 z-[90] flex flex-col gap-2.5 sm:left-auto sm:right-6 sm:top-6 sm:w-[360px]">
-        {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            className="pointer-events-auto animate-fade-in relative overflow-hidden rounded-card border border-line-strong bg-background px-4 py-3.5 shadow-2xl"
-          >
-            <span
-              className={`absolute inset-y-0 left-0 w-0.5 ${
-                toast.tone === "upsell"
-                  ? "bg-amber-500/80"
-                  : toast.tone === "success"
-                    ? "bg-emerald-500/80"
-                    : "bg-red-500/80"
-              }`}
-            />
-            <div className="min-w-0 flex-1 pl-2 pr-8">
-              <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-dim">
-                {toast.tone === "upsell" ? "Heads up" : toast.tone === "success" ? "Success" : "Error"}
-              </p>
-              <p className="mt-1 text-sm leading-relaxed text-foreground">{toast.message}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => dismissToast(toast.id)}
-              className="absolute right-2.5 top-2.5 text-dim transition-colors hover:text-foreground"
-              aria-label="Dismiss error notification"
-            >
-              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-        ))}
-      </div>
-    );
-  };
+  const renderErrorToastStack = () => <ToastStack toasts={toasts} onDismiss={dismissToast} />;
 
   const applyLoginResult = (loginResult: LoginResponse, warnIfRememberMeIneffective = false) => {
     setInMemorySessionToken(
@@ -877,7 +843,7 @@ function ConfigureInner() {
 
       const authKey = readAuthKey();
       const nuvioSession = readNuvioSession();
-      if ((!authKey && !nuvioSession) || !result.manifestUrl) {
+      if (!result.manifestUrl) {
         setShowConfig(false);
         return;
       }
@@ -885,25 +851,26 @@ function ConfigureInner() {
       if (!entitled) {
         setSyncOutcome(null);
         setShowConfig(false);
-        showUpsellToast(
-          "Preferences saved. Auto-sync to Stremio/Nuvio requires a Stremboxd supporter subscription — reinstall the addon manually to pick up changes, or subscribe for automatic sync.",
-          6000
-        );
+        if (authKey || nuvioSession) {
+          showUpsellToast(
+            "Preferences saved. Auto-sync to Stremio/Nuvio requires a Stremboxd supporter subscription — reinstall the addon manually to pick up changes, or subscribe for automatic sync.",
+            6000
+          );
+        }
         return;
       }
 
-      if (authKey) {
-        try {
-          const outcome = await syncAddon(authKey, result.manifestUrl);
-          if (outcome === "unauthorized") {
-            setIsStremioLinked(false);
-            showErrorToast("Your Stremio session expired. Link your account again to keep syncing.");
-          } else {
-            setSyncOutcome(outcome);
-          }
-        } catch {
-          showErrorToast("Preferences saved, but syncing to Stremio failed. Try again later.");
-        }
+      // Through Unseen when Stremio is linked there, else from this browser as before.
+      const outcome = await autoSyncStremio(result.manifestUrl, authKey);
+      if (outcome === "unauthorized") {
+        setIsStremioLinked(false);
+        showErrorToast("Your Stremio session expired. Link your account again to keep syncing.");
+      } else if (outcome === "managed-by-unseen") {
+        showManagedByUnseenToast();
+      } else if (outcome === "failed") {
+        showErrorToast("Preferences saved, but syncing to Stremio failed. Try again later.");
+      } else if (outcome !== "no-account") {
+        setSyncOutcome(outcome);
       }
 
       if (nuvioSession) {
@@ -1197,7 +1164,7 @@ function ConfigureInner() {
   };
 
   const handleReset = () => {
-    setToasts([]);
+    clearToasts();
     setForceMainForm(false);
     resetSessionResults();
     setPasswordPreview("");
@@ -1233,38 +1200,11 @@ function ConfigureInner() {
   if (confirmingCheckout) {
     return (
       <Frame width="max-w-md">
-        <div className="text-center" role="status">
-          {checkoutSlow ? (
-            <>
-              <h1 className="text-[28px] font-medium tracking-[-0.03em]">Payment received.</h1>
-              <p className="mt-3 text-[16px] leading-relaxed text-muted">Thanks for supporting Stremboxd.</p>
-              <p className="mt-2 text-sm leading-relaxed text-dim">
-                Founder access can take a minute to show up. Nothing else to do: reload this page in a little while.
-              </p>
-              <button type="button" onClick={() => setConfirmingCheckout(false)} className="btn btn-ghost mt-6 w-full">
-                Continue for now
-              </button>
-            </>
-          ) : checkoutNeedsLogin ? (
-            <>
-              <h1 className="text-[28px] font-medium tracking-[-0.03em]">Payment received.</h1>
-              <p className="mt-3 text-[16px] leading-relaxed text-muted">Thanks for supporting Stremboxd.</p>
-              <p className="mt-2 text-sm leading-relaxed text-dim">
-                This tab lost your session during checkout. Log back in to activate your supporter session.
-              </p>
-              <button type="button" onClick={() => setConfirmingCheckout(false)} className="btn btn-primary mt-6 w-full">
-                Log in
-              </button>
-            </>
-          ) : (
-            <>
-              <h1 className="text-[28px] font-medium tracking-[-0.03em]">Confirming your payment…</h1>
-              <p className="mt-3 text-sm leading-relaxed text-dim">
-                This can take a minute. If nothing happens, reload this page.
-              </p>
-            </>
-          )}
-        </div>
+        <CheckoutPending
+          state={checkoutSlow ? "slow" : checkoutNeedsLogin ? "needs-login" : "confirming"}
+          thanks="Thanks for supporting Stremboxd."
+          onContinue={() => setConfirmingCheckout(false)}
+        />
       </Frame>
     );
   }
@@ -1543,17 +1483,13 @@ function ConfigureInner() {
             </button>
           </div>
 
+          {/* The moment of need for Unseen: the addon is in, its catalogs sit next to the member's other addons. */}
           <p className="mt-8 text-center text-[14px] text-dim">
-            Tip: use{" "}
-            <a
-              href="https://stremio-addon-manager.vercel.app/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="link-quiet"
-            >
-              Stremio Addon Manager
+            Tired of seeing films you&apos;ve already watched?{" "}
+            <a href={unseenUrl("/")} className="link-quiet">
+              <span translate="no">Unseen</span>
             </a>{" "}
-            to rank Stremboxd first.
+            hides them from your other addons. Free for 3 catalogs.
           </p>
         </div>
         {renderErrorToastStack()}

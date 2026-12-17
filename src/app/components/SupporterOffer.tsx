@@ -1,56 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useRouter } from "next/navigation";
 import TransitionLink from "./TransitionLink";
 import InfoBubble from "./InfoBubble";
 import CheckoutLoginDialog from "./CheckoutLoginDialog";
-import { openCheckout, fetchOffer, CheckoutError, type CheckoutOffer, type Offer } from "../../lib/billing";
+import { openCheckout, fetchOffer, CheckoutError, type CheckoutOffer, type CheckoutOptions, type Offer } from "../../lib/billing";
 import { track } from "../../lib/analytics";
-import { OFFERS } from "../../lib/offers";
+import { OFFERS, supporterOfferContent } from "../../lib/offers";
+import { siteUrl, unseenUrl, type Site } from "../../lib/sites";
 import { rememberPurchasedOffer, takeCheckoutIntent } from "../../lib/supporter-storage";
-
-const COMPARISON: { feature: string; free: string; supporter: string; info?: string }[] = [
-  {
-    feature: "Auto-sync",
-    free: "Reinstall the addon after every change",
-    supporter: "The addon updates itself, nothing to do",
-  },
-  {
-    feature: "Auto-log to Diary",
-    free: "“Watched” only, no date",
-    supporter: "Logged when you finish, or in one tap, dated",
-    info: "Auto-log works on Stremio Desktop and Web for now. The Diary button works on every device.",
-  },
-  {
-    feature: "Persistent session",
-    free: "Log in again, every time",
-    supporter: "You’re already in",
-  },
-  {
-    feature: "Your Letterboxd status in Stremio",
-    free: "Action buttons only",
-    supporter: "Your rating, watched, liked and watchlist on every film",
-    info: "Shown in the stream list of each film, next to the action buttons.",
-  },
-  {
-    feature: "Watched catalog",
-    free: "Your recent diary only",
-    supporter: "Every film you’ve watched, sorted and filtered your way",
-    info: "Sort by date, title, release, your rating, runtime or popularity, and filter by genre or decade. A long history takes a few minutes to load the first time.",
-  },
-  {
-    feature: "Priority loading",
-    free: "Standard speed",
-    supporter: "Your catalogs load faster and go first at peak times",
-  },
-  {
-    feature: "Titles in your language",
-    free: "English titles and synopses",
-    supporter: "Film titles and synopses in your language",
-    info: "French, Spanish, Portuguese, Italian, German, Dutch and Turkish, from TMDB. Where no translation exists, English is kept.",
-  },
-];
 
 const TOAST_DURATION = 4000;
 // Fine print shown as a toast needs longer than a status message to be read.
@@ -62,18 +21,120 @@ interface ToastItem {
   tone: "error" | "info";
 }
 
+/** Where a checkout's messages go: an error, or a heads-up. */
+export type CheckoutNotice = (message: ReactNode, tone: "error" | "info") => void;
+
 /**
- * The Free / Supporter comparison and the two offers, with the whole checkout
- * flow: offer lookup, Polar overlay, login hand-off (401) and resume after login.
+ * The checkout of either offer: offer lookup, Polar overlay and the login hand-off (401). After a
+ * purchase, `onPurchased` runs; by default /configure welcomes the new Supporter. With
+ * `session: "unseen"`, the purchase is for the account signed in to Unseen: no Letterboxd sign-in.
  */
-export default function SupporterOffer() {
+export function useSupporterCheckout(
+  notify: CheckoutNotice,
+  onPurchased?: (offer: CheckoutOffer) => void,
+  options: CheckoutOptions = {},
+) {
   const router = useRouter();
   const [opening, setOpening] = useState(false);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const toastIdRef = useRef(0);
   const [offer, setOffer] = useState<Offer | null>(null);
   // The offer a logged-out click asked for; non-null keeps the sign-in dialog open.
   const [loginFor, setLoginFor] = useState<CheckoutOffer | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchOffer().then((value) => {
+      if (!cancelled) setOffer(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const subscribe = async (offerKind: CheckoutOffer) => {
+    track("pricing_subscribe_clicked", { offer: offerKind });
+    setOpening(true);
+    try {
+      // Same tab, same JS context: /configure's poll picks up the in-memory
+      // session and applies the supporter session once Polar confirms.
+      await openCheckout(() => {
+        rememberPurchasedOffer(offerKind);
+        if (onPurchased) onPurchased(offerKind);
+        else router.push("/configure?checkout=success");
+      }, offerKind, options);
+    } catch (err) {
+      const notLoggedIn = err instanceof CheckoutError && err.status === 401;
+      const soldOut = err instanceof CheckoutError && err.status === 410;
+      track("checkout_failed", { reason: notLoggedIn ? "not_logged_in" : soldOut ? "sold_out" : "error" });
+      if (soldOut) {
+        notify("All Founder seats are gone. The yearly plan is still here.", "info");
+        setOffer((current) => (current ? { ...current, founderAvailable: false } : { founderAvailable: false }));
+      } else if (notLoggedIn && options.session === "unseen") {
+        // A visitor who never linked, or a session that ended: either way, sign in on Unseen's setup.
+        notify(
+          <>
+            Link Stremio or Nuvio first: your subscription goes on that account.{" "}
+            <a href={unseenUrl("/configure")} className="text-foreground underline underline-offset-2 hover:text-muted">
+              Sign in
+            </a>
+            .
+          </>,
+          "info",
+        );
+      } else if (notLoggedIn) {
+        // Sign in right here, then the checkout reopens: no trip to /configure.
+        setLoginFor(offerKind);
+      } else {
+        notify("Couldn't open the checkout right now. Try again in a moment.", "error");
+      }
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const loginDialog = (
+    <CheckoutLoginDialog
+      offer={loginFor}
+      onClose={() => setLoginFor(null)}
+      onLoggedIn={(entitled) => {
+        const pending = loginFor;
+        setLoginFor(null);
+        if (entitled) {
+          notify(
+            <>
+              You&apos;re already a Supporter.{" "}
+              <TransitionLink
+                href="/configure"
+                className="text-foreground underline underline-offset-2 hover:text-muted"
+              >
+                Open your settings
+              </TransitionLink>
+              .
+            </>,
+            "info"
+          );
+        } else if (pending) {
+          void subscribe(pending);
+        }
+      }}
+    />
+  );
+
+  return { opening, founderGone: offer?.founderAvailable === false, subscribe, loginDialog };
+}
+
+/**
+ * The Free / Supporter comparison and the two offers, with the whole checkout
+ * flow: offer lookup, Polar overlay, login hand-off (401) and resume after login.
+ * One subscription for both sites: each site lists its own features first, then the other's.
+ * `site="unseen"`: the checkout is for the account signed in to
+ * Unseen, as on Unseen's setup (no Letterboxd sign-in).
+ */
+export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) {
+  const content = supporterOfferContent(site);
+  // A group's name takes its own height; its rows share the rest.
+  const comparisonRows = content.groups.map((group) => `auto repeat(${group.rows.length}, minmax(0, 1fr))`).join(" ");
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastIdRef = useRef(0);
   // Phone only: the bottom bar keeps the offer in reach until the plan cards scroll into view.
   const plansRef = useRef<HTMLUListElement>(null);
   const [plansInView, setPlansInView] = useState(false);
@@ -84,16 +145,6 @@ export default function SupporterOffer() {
     const observer = new IntersectionObserver(([entry]) => setPlansInView(entry.isIntersecting));
     observer.observe(plans);
     return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchOffer().then((value) => {
-      if (!cancelled) setOffer(value);
-    });
-    return () => {
-      cancelled = true;
-    };
   }, []);
 
   const dismissToast = (id: number) => {
@@ -109,33 +160,11 @@ export default function SupporterOffer() {
   // Every "i" on the page shows its fine print as a toast, so the one-screen layout never shifts.
   const showInfo = (info: string) => showToast(info, "info", INFO_TOAST_DURATION);
 
-  const subscribe = async (offerKind: CheckoutOffer) => {
-    track("pricing_subscribe_clicked", { offer: offerKind });
-    setOpening(true);
-    try {
-      // Same tab, same JS context: /configure's poll picks up the in-memory
-      // session and applies the supporter session once Polar confirms.
-      await openCheckout(() => {
-        rememberPurchasedOffer(offerKind);
-        router.push("/configure?checkout=success");
-      }, offerKind);
-    } catch (err) {
-      const notLoggedIn = err instanceof CheckoutError && err.status === 401;
-      const soldOut = err instanceof CheckoutError && err.status === 410;
-      track("checkout_failed", { reason: notLoggedIn ? "not_logged_in" : soldOut ? "sold_out" : "error" });
-      if (soldOut) {
-        showToast("All Founder seats are gone. The yearly plan is still here.", "info");
-        setOffer((current) => (current ? { ...current, founderAvailable: false } : { founderAvailable: false }));
-      } else if (notLoggedIn) {
-        // Sign in right here, then the checkout reopens: no trip to /configure.
-        setLoginFor(offerKind);
-      } else {
-        showToast("Couldn't open the checkout right now. Try again in a moment.", "error");
-      }
-    } finally {
-      setOpening(false);
-    }
-  };
+  const { opening, founderGone, subscribe, loginDialog } = useSupporterCheckout(
+    showToast,
+    undefined,
+    site === "unseen" ? { session: "unseen" } : {},
+  );
 
   // Back from /configure after a login that a 401 asked for: reopen the
   // checkout the user had picked, once. The ref guards the dev double-mount.
@@ -152,18 +181,14 @@ export default function SupporterOffer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const founderGone = offer?.founderAvailable === false;
-
   return (
     // One-screen pane: header, then the comparison and the offers sharing the screen height.
     <div className="grid flex-1 gap-8 lg:grid-rows-[auto_minmax(0,2fr)_minmax(150px,1fr)] lg:gap-10">
       <div>
         <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px]">
-          Support <span translate="no">Stremboxd</span>.
+          Support <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>.
         </h2>
-        <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap">
-          What is free today stays free. Supporting pays the hosting and adds features on top.
-        </p>
+        <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap">{content.lead}</p>
       </div>
 
       <div className="flex min-h-0 flex-col">
@@ -176,48 +201,55 @@ export default function SupporterOffer() {
           <span>Free</span>
           <span className="text-foreground">Supporter</span>
         </div>
-        <ul className="grid flex-1 lg:grid-rows-7">
-          {COMPARISON.map((row) => (
-            <li
-              key={row.feature}
-              className="grid grid-cols-1 gap-1 border-b border-line py-3 sm:grid-cols-3 sm:items-center sm:gap-x-12 sm:py-4 lg:py-0"
-            >
-              <InfoBubble info={row.info} onOpen={showInfo}>
-                <h4 className="text-[16px] lg:text-[18px]">{row.feature}</h4>
-              </InfoBubble>
-              {/* Phones show only what Supporter adds: the free side is what they already have. */}
-              <p className="hidden text-[14px] text-dim sm:block lg:text-[16px]">{row.free}</p>
-              <p className="text-[14px] text-muted sm:text-foreground lg:text-[16px]">{row.supporter}</p>
-            </li>
+        {/* Grouped by product: each group's name, then one row per feature, the rows sharing the pane's height on large screens. */}
+        <ul
+          className="grid flex-1 lg:grid-rows-(--comparison-rows)"
+          style={{ "--comparison-rows": comparisonRows } as CSSProperties}
+        >
+          {content.groups.map((group) => (
+            <Fragment key={group.product}>
+              <li className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line pb-2 pt-5 lg:pt-4">
+                <h4 className="font-mono text-[12px] uppercase tracking-[0.04em] text-foreground">
+                  {group.linksTo ? (
+                    <a href={siteUrl(group.linksTo, "/")} className="underline decoration-dim underline-offset-4 transition-colors hover:decoration-foreground">
+                      <span translate="no">{group.name}</span>
+                    </a>
+                  ) : (
+                    <span translate="no">{group.name}</span>
+                  )}
+                </h4>
+                {group.chip && (
+                  <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[11px] text-foreground">{group.chip}</span>
+                )}
+                {group.subline && <p className="basis-full text-[13px] text-dim sm:ml-2 sm:basis-auto">{group.subline}</p>}
+              </li>
+              {group.rows.map((row) => (
+                <li
+                  key={row.feature}
+                  className="grid grid-cols-1 gap-1 border-b border-line py-3 sm:grid-cols-3 sm:items-center sm:gap-x-12 sm:py-4 lg:py-0"
+                >
+                  <InfoBubble info={row.info} onOpen={showInfo}>
+                    <h5 className="text-[16px] lg:text-[18px]">{row.feature}</h5>
+                  </InfoBubble>
+                  {/* Phones show only what Supporter adds, but where the free side is a reason to start. */}
+                  <p className={`text-[14px] text-dim lg:text-[16px] ${group.freeOnPhones ? "" : "hidden sm:block"}`}>{row.free}</p>
+                  <p className={`text-[14px] lg:text-[16px] ${group.freeOnPhones ? "text-foreground" : "text-muted sm:text-foreground"}`}>{row.supporter}</p>
+                </li>
+              ))}
+            </Fragment>
           ))}
         </ul>
-        <p className="mt-3 text-[14px] text-dim">More supporter features are on the way, included at no extra cost.</p>
+        {content.footnote && <p className="mt-3 text-[14px] text-dim">{content.footnote}</p>}
       </div>
 
-      <ul ref={plansRef} aria-live="polite" className="grid overflow-hidden rounded-card border border-line sm:grid-cols-2 lg:h-full">
-        <PlanCard
-          name="Supporter"
-          price={OFFERS.supporter.price}
-          period={OFFERS.supporter.period}
-          detail={OFFERS.supporter.detail}
-          cta={opening ? "Opening checkout\u2026" : "Become a Supporter"}
-          disabled={opening}
-          onClick={() => subscribe("supporter")}
-          onInfo={showInfo}
-          divider
-        />
-        <PlanCard
-          name="Founder"
-          price={OFFERS.founder.price}
-          period={OFFERS.founder.period}
-          detail={OFFERS.founder.detail}
-          info="Founder access lasts as long as Stremboxd runs, which depends on Letterboxd and Stremio."
-          onInfo={showInfo}
-          cta={founderGone ? "No longer available" : opening ? "Opening checkout\u2026" : "Become a Founder"}
-          disabled={opening || founderGone}
-          onClick={() => subscribe("founder")}
-        />
-      </ul>
+      <SupporterPlanCards
+        ref={plansRef}
+        className="lg:h-full"
+        opening={opening}
+        founderGone={founderGone}
+        subscribe={subscribe}
+        onInfo={showInfo}
+      />
 
       <div
         aria-hidden={plansInView}
@@ -225,7 +257,7 @@ export default function SupporterOffer() {
         className={`fixed inset-x-0 bottom-0 z-40 border-t border-line bg-background/90 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md transition-transform duration-300 ease-out sm:hidden ${plansInView ? "translate-y-full" : "translate-y-0"}`}
       >
         <div className="flex items-center justify-between gap-4">
-          <p className="flex min-w-0 items-baseline gap-1.5">
+          <p className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
             <span className="text-[20px] font-medium tracking-[-0.03em] tabular-nums">{OFFERS.supporter.price}</span>
             <span className="text-[14px] text-dim">{OFFERS.supporter.period}</span>
           </p>
@@ -240,34 +272,64 @@ export default function SupporterOffer() {
         </div>
       </div>
 
-      <CheckoutLoginDialog
-        offer={loginFor}
-        onClose={() => setLoginFor(null)}
-        onLoggedIn={(entitled) => {
-          const pending = loginFor;
-          setLoginFor(null);
-          if (entitled) {
-            showToast(
-              <>
-                You&apos;re already a Supporter.{" "}
-                <TransitionLink
-                  href="/configure"
-                  className="text-foreground underline underline-offset-2 hover:text-muted"
-                >
-                  Open your settings
-                </TransitionLink>
-                .
-              </>,
-              "info"
-            );
-          } else if (pending) {
-            void subscribe(pending);
-          }
-        }}
-      />
+      {loginDialog}
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
+  );
+}
+
+/**
+ * The two offers side by side, on an equal footing: same card, same button. `className` sizes the
+ * list in its page.
+ */
+export function SupporterPlanCards({
+  ref,
+  className = "",
+  opening,
+  founderGone,
+  subscribe,
+  onInfo,
+  stacked = false,
+}: {
+  ref?: Ref<HTMLUListElement>;
+  className?: string;
+  /** Price above the button at every width, for a narrow column. */
+  stacked?: boolean;
+  opening: boolean;
+  founderGone: boolean;
+  subscribe: (offer: CheckoutOffer) => void;
+  /** Shows the fine print as a toast. */
+  onInfo: (info: string) => void;
+}) {
+  return (
+    <ul ref={ref} aria-live="polite" className={`grid overflow-hidden rounded-card border border-line sm:grid-cols-2 ${className}`}>
+      <PlanCard
+        name="Supporter"
+        price={OFFERS.supporter.price}
+        period={OFFERS.supporter.period}
+        detail={OFFERS.supporter.detail}
+        info={OFFERS.supporter.info}
+        cta={opening ? "Opening checkout\u2026" : "Become a Supporter"}
+        disabled={opening}
+        onClick={() => subscribe("supporter")}
+        onInfo={onInfo}
+        stacked={stacked}
+        divider
+      />
+      <PlanCard
+        name="Founder"
+        price={OFFERS.founder.price}
+        period={OFFERS.founder.period}
+        detail={OFFERS.founder.detail}
+        info={OFFERS.founder.info}
+        onInfo={onInfo}
+        stacked={stacked}
+        cta={founderGone ? "No longer available" : opening ? "Opening checkout\u2026" : "Become a Founder"}
+        disabled={opening || founderGone}
+        onClick={() => subscribe("founder")}
+      />
+    </ul>
   );
 }
 
@@ -281,6 +343,7 @@ function PlanCard({
   disabled,
   onClick,
   divider = false,
+  stacked = false,
   onInfo,
 }: {
   name: string;
@@ -293,12 +356,14 @@ function PlanCard({
   onClick: () => void;
   /** Draws the line between the two offers. */
   divider?: boolean;
+  /** Price above the button at every width, for a narrow column. */
+  stacked?: boolean;
   /** Shows the fine print as a toast. */
   onInfo: (info: string) => void;
 }) {
   return (
     <li
-      className={`flex min-w-0 flex-col justify-center gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between lg:p-8 ${divider ? "border-b border-line sm:border-b-0 sm:border-r" : ""}`}
+      className={`flex min-w-0 flex-col justify-center gap-5 p-5 sm:p-6 ${stacked ? "" : "lg:flex-row lg:items-center lg:justify-between lg:p-8"} ${divider ? "border-b border-line sm:border-b-0 sm:border-r" : ""}`}
     >
       <div className="flex min-w-0 flex-col gap-1.5">
         <h3 className="text-[18px] font-medium tracking-[-0.02em] lg:text-[24px]">{name}</h3>
@@ -314,7 +379,7 @@ function PlanCard({
         type="button"
         onClick={onClick}
         disabled={disabled}
-        className="btn btn-primary w-full lg:w-auto lg:min-w-[180px] lg:shrink-0"
+        className={`btn btn-primary w-full ${stacked ? "" : "lg:w-auto lg:min-w-[180px] lg:shrink-0"}`}
       >
         {cta}
       </button>

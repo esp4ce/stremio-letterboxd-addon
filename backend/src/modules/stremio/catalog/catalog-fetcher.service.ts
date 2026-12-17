@@ -22,7 +22,7 @@ import {
   enrichMetasWithCinemeta,
 } from '../catalog.service.js';
 import type { StremioMeta } from '../catalog.service.js';
-import { getUserPreferences, findUserById, User } from '../../../db/repositories/user.repository.js';
+import { getUserPreferences, findMemberById, type Member } from '../../../db/repositories/user.repository.js';
 import { SORT_VARIANT_KEYS } from '../stremio.service.js';
 import { trackEvent } from '../../../lib/metrics.js';
 import { callWithAppToken } from '../../../lib/app-client.js';
@@ -72,7 +72,7 @@ const CATALOG_PAGE_SIZE = 100;
 // ─── Watchlist ────────────────────────────────────────────────────────────────
 
 export async function fetchWatchlistCatalog(
-  user: User,
+  user: Member,
   skip: number = 0,
   showRatings: boolean = true,
   sort?: string,
@@ -112,7 +112,7 @@ export async function fetchWatchlistCatalog(
  * blip would otherwise make the catalog vanish from the member's board.
  */
 async function serveUserCatalog<T>(
-  user: User,
+  user: Member,
   cacheKey: string,
   skip: number,
   makeSource: (client: AuthenticatedClient) => CatalogSource<T>,
@@ -132,7 +132,7 @@ async function serveUserCatalog<T>(
 // ─── Diary ────────────────────────────────────────────────────────────────────
 
 export async function fetchDiaryCatalog(
-  user: User,
+  user: Member,
   skip: number = 0,
   showRatings: boolean = true,
   sort?: string,
@@ -162,7 +162,7 @@ export async function fetchDiaryCatalog(
 // ─── Friends activity ─────────────────────────────────────────────────────────
 
 export async function fetchFriendsCatalog(
-  user: User,
+  user: Member,
   skip: number = 0,
   showRatings: boolean = true,
 ): Promise<{ metas: StremioMeta[] }> {
@@ -191,7 +191,7 @@ export async function fetchFriendsCatalog(
 // ─── List ─────────────────────────────────────────────────────────────────────
 
 export async function fetchListCatalog(
-  user: User,
+  user: Member,
   listId: string,
   skip: number = 0,
   showRatings: boolean = true,
@@ -226,7 +226,7 @@ export async function fetchListCatalog(
 // ─── Liked films ──────────────────────────────────────────────────────────────
 
 export async function fetchLikedFilmsCatalog(
-  user: User,
+  user: Member,
   skip: number = 0,
   showRatings: boolean = true,
   sort?: string,
@@ -273,7 +273,7 @@ export async function fetchLikedFilmsCatalog(
 // ─── Watched, popularity sorts ────────────────────────────────────────────────
 
 export async function fetchWatchedByPopularity(
-  user: User,
+  user: Member,
   skip: number,
   showRatings: boolean,
   sort: string,
@@ -299,7 +299,7 @@ export async function fetchWatchedByPopularity(
 // ─── Recommendations ──────────────────────────────────────────────────────────
 
 export async function fetchRecommendationsCatalog(
-  user: User,
+  user: Member,
   skip: number = 0,
   showRatings: boolean = true,
   sort?: string,
@@ -574,7 +574,7 @@ export async function fetchRecommendationsCatalog(
 // ─── User lists ───────────────────────────────────────────────────────────────
 
 /** `fresh` skips the cached copy (configure page) and refreshes it for the manifest. */
-export async function fetchUserLists(user: User, options: { fresh?: boolean } = {}): Promise<UserList[]> {
+export async function fetchUserLists(user: Member, options: { fresh?: boolean } = {}): Promise<UserList[]> {
   const cacheKey = `lists:${user.letterboxd_id}`;
   const cached = options.fresh ? undefined : userListsCache.get(cacheKey);
   if (cached) {
@@ -628,7 +628,7 @@ export async function handleCatalogRequest(
   catalogId: string,
   extra?: string,
 ): Promise<{ metas: StremioMeta[] }> {
-  const user = findUserById(userId);
+  const user = findMemberById(userId);
   if (!user) throw new Error('User not found');
 
   logger.info({ type, catalogId, extra, username: user.letterboxd_username }, 'Catalog request');

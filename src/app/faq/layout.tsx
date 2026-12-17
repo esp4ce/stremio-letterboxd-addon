@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { SECTIONS } from "./data";
 import { pageMetadata } from "../../lib/seo";
+import { faqJsonLd } from "../../lib/faq";
 
 export const metadata: Metadata = pageMetadata({
   title: "Stremboxd FAQ: Letterboxd Addon for Stremio & Nuvio",
@@ -9,22 +10,7 @@ export const metadata: Metadata = pageMetadata({
   path: "/faq",
 });
 
-const faqJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "FAQPage",
-  mainEntity: SECTIONS.flatMap((section) =>
-    section.items.map((item) => ({
-      "@type": "Question",
-      name: item.q,
-      acceptedAnswer: {
-        "@type": "Answer",
-        // `a` may be JSX (links inside an answer), which cannot be serialised
-        // into structured data — such items carry a plain-text `aText`.
-        text: item.aText ?? (typeof item.a === "string" ? item.a : ""),
-      },
-    }))
-  ),
-};
+const structuredData = faqJsonLd(SECTIONS);
 
 export default function FAQLayout({
   children,
@@ -35,7 +21,7 @@ export default function FAQLayout({
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
       {children}
     </>

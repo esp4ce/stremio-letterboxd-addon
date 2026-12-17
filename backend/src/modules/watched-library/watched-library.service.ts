@@ -1,5 +1,5 @@
 import { GENRE_MAP, type WatchlistFilm } from '../letterboxd/letterboxd.client.js';
-import { findUserById, type User } from '../../db/repositories/user.repository.js';
+import { findMemberById, type Member } from '../../db/repositories/user.repository.js';
 import {
   addWatchedFilm,
   deleteFilmsNotSyncedSince,
@@ -14,6 +14,7 @@ import {
   saveWatchedFilms,
   setWatchedRating,
   type LibraryFilm,
+  type LibraryState,
 } from '../../db/repositories/watched-library.repository.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import {
@@ -70,7 +71,7 @@ async function toLibraryFilm(item: WatchedItem): Promise<LibraryFilm | null> {
 
 type MemberClient = Awaited<ReturnType<typeof createClientForUser>>;
 
-async function fetchWatchedPage(client: MemberClient, user: User, cursor: string | undefined) {
+async function fetchWatchedPage(client: MemberClient, user: Member, cursor: string | undefined) {
   const page = await client.getFilms({
     member: user.letterboxd_id,
     memberRelationship: 'Watched',
@@ -86,7 +87,7 @@ async function toLibraryFilms(items: WatchedItem[]): Promise<LibraryFilm[]> {
 }
 
 /** Upstream lists films newest Watch Flag first: stop at the first one not newer than the watermark. */
-async function headSync(user: User): Promise<void> {
+async function headSync(user: Member): Promise<void> {
   const previous = findLibraryState(user.id);
   const watermark = previous?.watermark ?? 0;
   const maxPages = previous ? HEAD_SYNC_MAX_PAGES : 1;
@@ -127,7 +128,7 @@ async function headSync(user: User): Promise<void> {
 
 const syncsInFlight = new Map<string, Promise<void>>();
 
-function startHeadSync(user: User): Promise<void> {
+function startHeadSync(user: Member): Promise<void> {
   let sync = syncsInFlight.get(user.id);
   if (!sync) {
     sync = headSync(user)
@@ -163,8 +164,15 @@ function stepFailed(userId: string, err: unknown, message: string): void {
 
 const FULL_LOAD_FROM_TOP = '';
 
+/** Queues the Full Load of an incomplete library, once; the worker paces it. */
+function queueFullLoad(userId: string, state: LibraryState): void {
+  if (state.complete || state.fullCursor !== null) return;
+  saveLibraryState(userId, { ...state, fullCursor: FULL_LOAD_FROM_TOP, lastReadAt: Date.now() });
+  logger.info({ userId }, 'Watched Library full load queued');
+}
+
 /** Any read, home row included, queues the Full Load of an incomplete library; the worker paces it. */
-export async function readWatchedLibrary(user: User): Promise<{ films: LibraryFilm[]; complete: boolean }> {
+export async function readWatchedLibrary(user: Member): Promise<{ films: LibraryFilm[]; complete: boolean }> {
   let state = findLibraryState(user.id);
   if (state) markLibraryRead(user.id, Date.now());
   if (state?.sessionExpired) return { films: findWatchedFilms(user.id), complete: state.complete };
@@ -176,18 +184,52 @@ export async function readWatchedLibrary(user: User): Promise<{ films: LibraryFi
       logger.warn({ err, userId: user.id }, 'Watched Library head sync failed'),
     );
   }
-  if (state && !state.complete && state.fullCursor === null) {
-    state = { ...state, fullCursor: FULL_LOAD_FROM_TOP, lastReadAt: Date.now() };
-    saveLibraryState(user.id, state);
-    logger.info({ userId: user.id }, 'Watched Library full load queued');
-  }
+  if (state) queueFullLoad(user.id, state);
   return { films: findWatchedFilms(user.id), complete: state?.complete ?? false };
+}
+
+/** Unseen asks every few minutes while the member browses: its own head sync waits longer. */
+const UNSEEN_HEAD_SYNC_INTERVAL_MS = 6 * 60 * 60_000;
+
+/**
+ * Unseen read the member's Watch Flags (esp4ce/unseen-core#17): that counts as a read, so a library
+ * read through Unseen alone keeps syncing and is not purged. Never waits on upstream, and every
+ * upstream call it starts is optional, the lowest priority. A new library is left to the paced
+ * worker's Full Load, which reads from the newest Watch Flag down: no head sync is needed first.
+ */
+export function keepWatchedLibraryFresh(user: Member): void {
+  const now = Date.now();
+  const state = findLibraryState(user.id);
+  if (!state) {
+    saveLibraryState(user.id, {
+      watermark: 0,
+      fullCursor: FULL_LOAD_FROM_TOP,
+      complete: false,
+      lastReadAt: now,
+      lastHeadSyncAt: now,
+      lastReconciledAt: null,
+      reconcileCursor: null,
+      reconcileStartedAt: null,
+      sessionExpired: false,
+      retryAt: null,
+    });
+    logger.info({ userId: user.id }, 'Watched Library full load queued');
+    return;
+  }
+  markLibraryRead(user.id, now);
+  if (state.sessionExpired) return;
+  queueFullLoad(user.id, state);
+  const due = now - (state.lastHeadSyncAt ?? 0) >= UNSEEN_HEAD_SYNC_INTERVAL_MS;
+  if (!due || (state.retryAt ?? 0) > now || syncsInFlight.has(user.id)) return;
+  optionalUpstream(() => startHeadSync(user)).catch((err: unknown) =>
+    stepFailed(user.id, err, 'Watched Library head sync failed'),
+  );
 }
 
 export async function runFullLoadStep(): Promise<boolean> {
   const userId = findNextFullLoad(Date.now() - SYNC_IF_READ_WITHIN_MS, Date.now());
   if (!userId) return false;
-  const user = findUserById(userId);
+  const user = findMemberById(userId);
   const state = findLibraryState(userId);
   if (!user || !state || state.fullCursor === null) return false;
 
@@ -226,7 +268,7 @@ export async function runReconciliationStep(): Promise<boolean> {
   if (hour < RECONCILE_FROM_HOUR_UTC || hour >= RECONCILE_TO_HOUR_UTC) return false;
   const userId = findNextReconciliation(now, RECONCILE_INTERVAL_MS, now - SYNC_IF_READ_WITHIN_MS);
   if (!userId) return false;
-  const user = findUserById(userId);
+  const user = findMemberById(userId);
   const state = findLibraryState(userId);
   if (!user || !state) return false;
   const startedAt = state.reconcileCursor === null ? now : (state.reconcileStartedAt ?? now);

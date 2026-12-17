@@ -66,14 +66,16 @@ function releaseFetchSlot(): void {
 /**
  * Generate a poster image with a rating badge overlay
  * Minimal cinema aesthetic: white badge, black text
+ * `seen` adds a "Seen" badge (Unseen posters, esp4ce/unseen-core#18).
  */
 export async function generateRatedPoster(
   posterUrl: string,
   rating?: number,
-  by?: string
+  by?: string,
+  seen = false,
 ): Promise<Buffer> {
   const label = by ? sanitizePosterLabel(by) : undefined;
-  const cacheKey = `${posterUrl}:${rating ?? ''}:${label ?? ''}`;
+  const cacheKey = `${posterUrl}:${rating ?? ''}:${label ?? ''}${seen ? ':seen' : ''}`;
   const cached = posterCache.get(cacheKey);
   if (cached) return cached;
 
@@ -153,8 +155,34 @@ export async function generateRatedPoster(
             font-weight="bold" fill="white" text-anchor="middle">${ratingText}</text>`;
   }
 
-  // Top-left: friend attribution (Friends Activity). `label` is already
-  // sanitized, so it is safe inside the SVG.
+  // Top-left: "Seen" (Unseen), a green check then the word, in the friend badge's pill.
+  let seenBadge = '';
+  if (seen) {
+    const seenFont = Math.round(badgeH * 0.42);
+    const dotR = Math.round(badgeH * 0.27);
+    const textW = Math.round(seenFont * 4 * 0.62);
+    const badgeW = hPad + dotR * 2 + Math.round(hPad * 0.6) + textW + hPad;
+    const badgeX = margin;
+    const badgeY = margin;
+    const cx = badgeX + hPad + dotR;
+    const cy = Math.round(badgeY + badgeH / 2);
+    const textX = badgeX + hPad + dotR * 2 + Math.round(hPad * 0.6);
+    const textY = cy + Math.round(seenFont * 0.36);
+    // The check is a path, not a glyph: it never depends on the overlay font.
+    const check = `M ${cx - dotR * 0.45} ${cy} L ${cx - dotR * 0.1} ${cy + dotR * 0.4} L ${cx + dotR * 0.5} ${cy - dotR * 0.35}`;
+    seenBadge = `
+      <rect x="${badgeX}" y="${badgeY}" width="${badgeW}" height="${badgeH}"
+            rx="${rx}" ry="${rx}" fill="#1a1a1a" fill-opacity="0.92"/>
+      <circle cx="${cx}" cy="${cy}" r="${dotR}" fill="#00C030"/>
+      <path d="${check}" fill="none" stroke="white" stroke-width="${Math.max(2, Math.round(dotR * 0.28))}"
+            stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="${textX}" y="${textY}"
+            font-family="${fontFamily}" font-size="${seenFont}"
+            font-weight="bold" fill="white">Seen</text>`;
+  }
+
+  // Top-left: friend attribution (Friends Activity), below "Seen" when both show. `label` is
+  // already sanitized, so it is safe inside the SVG.
   let friendBadge = '';
   if (label) {
     const friendFont = Math.round(badgeH * 0.42);
@@ -166,7 +194,7 @@ export async function generateRatedPoster(
     );
     const badgeW = hPad + dotR * 2 + Math.round(hPad * 0.6) + textW + hPad;
     const badgeX = margin;
-    const badgeY = margin;
+    const badgeY = seen ? margin * 2 + badgeH : margin;
     const cy = Math.round(badgeY + badgeH / 2);
     const textX = badgeX + hPad + dotR * 2 + Math.round(hPad * 0.6);
     const textY = cy + Math.round(friendFont * 0.36);
@@ -180,7 +208,7 @@ export async function generateRatedPoster(
   }
 
   const svgOverlay = `
-    <svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">${ratingBadge}${friendBadge}
+    <svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">${ratingBadge}${seenBadge}${friendBadge}
     </svg>`;
 
   const result = await image

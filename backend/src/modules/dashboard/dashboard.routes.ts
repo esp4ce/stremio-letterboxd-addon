@@ -7,6 +7,7 @@ import { getSystemMetrics, getDatabaseMetrics, generateAlerts } from '../../lib/
 import {
   getTopUsers, getMetricsSummary, getTotalUniqueUsers, getPeakHours,
   getTopStreamedFilms, getTopAccessedLists, getActionBreakdown, getTopActionedFilms, getCatalogBreakdown,
+  getUnseenConversion,
 } from '../../lib/metrics.js';
 import { getCacheStats, getCacheMetrics, cinemetaCache, listNameCache } from '../../lib/cache.js';
 import { getFullFilmInfoFromCinemeta } from '../stremio/meta.service.js';
@@ -122,6 +123,10 @@ export async function dashboardRoutes(app: FastifyInstance) {
       return cached(`metrics:summary:${clampedDays}`, () => getMetricsSummary(clampedDays, true));
     }
   );
+
+  // Protected endpoint: free → Supporter conversion at D+30 of the accounts created on Unseen.
+  // Counts only; one scan of users, cheap enough to run uncached.
+  app.get('/metrics/unseen-conversion', { preHandler: verifyDashboardAuth }, async () => getUnseenConversion());
 
   // Protected endpoint: anonymous + audience metrics
   app.get<{

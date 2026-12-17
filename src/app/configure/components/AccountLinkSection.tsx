@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import TransitionLink from "../../components/TransitionLink";
+import { StremioLinkCodePanel } from "../../components/StremioLinkCodePanel";
+import { NuvioLinkCodePanel } from "../../components/NuvioLinkCodePanel";
 import {
   clearAuthKey,
   createLinkCode as createStremioLinkCode,
@@ -190,35 +192,7 @@ export function AccountLinkSection({
         />
 
         {pairing === "stremio" && stremioCode && (
-          <div className="rounded-card border border-line bg-surface p-4">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-              {/* Stremio serves the QR image itself, so no client-side QR library is needed. */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={stremioCode.qrcode}
-                alt="QR code linking to Stremio"
-                className="h-24 w-24 flex-shrink-0 self-start rounded-control bg-foreground p-1.5 sm:self-auto"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-[14px] text-muted">
-                  Scan the code, or open{" "}
-                  <a
-                    href={stremioCode.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-foreground underline underline-offset-2"
-                  >
-                    link.stremio.com
-                  </a>{" "}
-                  and enter this code:
-                </p>
-                <p className="ph-no-capture mt-2 rounded-control bg-background/70 px-3 py-2 text-center font-mono text-[24px] tracking-[0.3em] text-foreground sm:text-left">
-                  {stremioCode.code}
-                </p>
-              </div>
-            </div>
-            <WaitingRow onCancel={cancelLinking} />
-          </div>
+          <StremioLinkCodePanel code={stremioCode} onCancel={cancelLinking} />
         )}
 
         <PlayerRow
@@ -231,26 +205,7 @@ export function AccountLinkSection({
           onUnlink={() => unlink("nuvio")}
         />
 
-        {pairing === "nuvio" && nuvioCode && (
-          <div className="rounded-card border border-line bg-surface p-4">
-            <p className="text-[14px] text-muted">
-              Open{" "}
-              <a
-                href={nuvioCode.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-foreground underline underline-offset-2"
-              >
-                nuvio.tv/link
-              </a>{" "}
-              and enter this code:
-            </p>
-            <p className="ph-no-capture mt-2 rounded-control bg-background/70 px-3 py-2 text-center font-mono text-[24px] tracking-[0.3em] text-foreground">
-              {nuvioCode.code}
-            </p>
-            <WaitingRow onCancel={cancelLinking} />
-          </div>
-        )}
+        {pairing === "nuvio" && nuvioCode && <NuvioLinkCodePanel code={nuvioCode} onCancel={cancelLinking} />}
 
         <div className={ROW}>
           <div className="min-w-0">
@@ -312,19 +267,6 @@ function PlayerRow({
           {linking ? "Linking…" : "Link"}
         </button>
       )}
-    </div>
-  );
-}
-
-function WaitingRow({ onCancel }: { onCancel: () => void }) {
-  return (
-    <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
-      <span className="text-[14px] text-dim" role="status">
-        Waiting for confirmation…
-      </span>
-      <button type="button" onClick={onCancel} className="btn btn-ghost btn-sm shrink-0">
-        Cancel
-      </button>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { applyWatchFlag } from '../../watched-library/watched-library.service.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { findUserById, getUserPreferences } from '../../../db/repositories/user.repository.js';
+import { findMemberById, getUserPreferences } from '../../../db/repositories/user.repository.js';
 import { createCache, invalidateUserCatalogs, userRatingCache } from '../../../lib/cache.js';
 import { verifyAction } from '../../../lib/action-sign.js';
 import { createChildLogger } from '../../../lib/logger.js';
@@ -85,7 +85,7 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
       const { userId, filmId } = request.params;
       const { tok } = request.query;
       if (!tok || !verifyAction(userId, filmId, 'diary', tok)) return sendHtml(reply, buildErrorPage('Forbidden'), 403);
-      if (!findUserById(userId)) return sendHtml(reply, buildErrorPage('User not found', 'Please re-install the addon.'), 404);
+      if (!findMemberById(userId)) return sendHtml(reply, buildErrorPage('User not found', 'Please re-install the addon.'), 404);
 
       const { imdbId, stremioDeepLink } = deepLinkFor(request.query.imdb);
       if (await sendLockedUnlessSupporter(reply, userId, filmId, stremioDeepLink)) return reply;
@@ -104,7 +104,7 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
       const { tok, rating: ratingParam, like: likeParam, again: againParam = '0' } = request.query;
       if (!tok || !verifyAction(userId, filmId, 'diary', tok)) return sendHtml(reply, buildErrorPage('Forbidden'), 403);
 
-      const user = findUserById(userId);
+      const user = findMemberById(userId);
       if (!user) return sendHtml(reply, buildErrorPage('User not found', 'Please re-install the addon.'), 404);
 
       if (!ratingParam || !RATING_REGEX.test(ratingParam) || !likeParam || !FLAG_REGEX.test(likeParam) || !FLAG_REGEX.test(againParam)) {
