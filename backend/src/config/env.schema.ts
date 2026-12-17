@@ -33,6 +33,8 @@ export const envSchema = z.object({
   POLAR_FOUNDER_BENEFIT_ID: z.string().min(1).optional(),
   POLAR_SERVER: z.enum(['production', 'sandbox']).default('production'),
   FRONTEND_URL: z.string().url().default('https://stremboxd.com'),
+  // The Unseen site, served from its own address by the same frontend. Always an allowed origin.
+  UNSEEN_SITE_URL: z.string().url().default('https://unseen.stremboxd.com'),
 
   DATABASE_PATH: z.string().default('./data/stremio-letterboxd.db'),
 

@@ -36,6 +36,7 @@ export const polarConfig = {
   founderBenefitId: config.POLAR_FOUNDER_BENEFIT_ID,
   server: config.POLAR_SERVER,
   frontendUrl: config.FRONTEND_URL,
+  unseenSiteUrl: config.UNSEEN_SITE_URL,
 } as const;
 
 /** Optional integration: unset means billing routes return 503 and entitlement resolves to false. */
@@ -60,6 +61,7 @@ export interface ResolvedPolarConfig {
   founderBenefitId?: string;
   server: 'production' | 'sandbox';
   frontendUrl: string;
+  unseenSiteUrl: string;
 }
 
 /** Throws if Polar isn't configured — callers must check `isPolarConfigured` first. */
@@ -70,7 +72,13 @@ export function requirePolarConfig(): ResolvedPolarConfig {
   return polarConfig as ResolvedPolarConfig;
 }
 
-export const corsOrigins = config.CORS_ORIGIN.split(',').map((o) => o.trim());
+/**
+ * Origins allowed to call the API with the session cookies: CORS_ORIGIN, plus the Unseen site's
+ * own address, which the same frontend serves (so a new address needs no second setting).
+ */
+export const corsOrigins = [
+  ...new Set([...config.CORS_ORIGIN.split(',').map((o) => o.trim()), new URL(config.UNSEEN_SITE_URL).origin]),
+];
 
 export const cacheConfig = {
   maxSize: config.CACHE_MAX_SIZE,
