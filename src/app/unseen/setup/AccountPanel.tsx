@@ -14,6 +14,21 @@ import type { LinkPlatform } from "../../components/usePlatformLink";
 
 const PROVIDER_NAMES = { letterboxd: "Letterboxd", stremio: "Stremio", nuvio: "Nuvio" } as const;
 
+/**
+ * Where Letterboxd is not linked yet: the way to Stremboxd, the addon that brings a Letterboxd
+ * account to Stremio and Nuvio.
+ */
+export function StremboxdPitch() {
+  return (
+    <span className="block">
+      <a href={stremboxdUrl("/")} className="link-quiet">
+        <span translate="no">Stremboxd</span>
+      </a>
+      : your Letterboxd in Stremio and Nuvio.
+    </span>
+  );
+}
+
 /** The account's Letterboxd username, or null when Letterboxd is not linked. */
 export function letterboxdOf(session: UnseenSession): { username: string | null } | null {
   const identity = session.identities.find((i) => i.provider === "letterboxd");
@@ -159,6 +174,7 @@ export function AccountPanel({
             <p className="text-[16px] font-medium text-foreground">Letterboxd</p>
             <p className="mt-0.5 text-[14px] text-dim">
               {letterboxd ? (letterboxd.username ? `Linked · @${letterboxd.username}` : "Linked") : "Needed to count your Letterboxd films as seen."}
+              {!letterboxd && <StremboxdPitch />}
             </p>
           </div>
           {!letterboxd && <LetterboxdSignIn stremboxdUsername={stremboxdUsername} linking onSession={onSession} notify={notify} />}
