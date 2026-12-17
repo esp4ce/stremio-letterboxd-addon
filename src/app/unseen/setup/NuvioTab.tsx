@@ -12,12 +12,14 @@ import {
   toggleNuvioHidden,
   type NuvioAddon,
 } from "../../../lib/unseen-nuvio";
+import { addonSummary } from "../../../lib/unseen-collapse";
 import { EditableName } from "../../configure/components/primitives";
 import type { CheckoutOffer } from "../../../lib/billing";
 import InfoBubble from "../../components/InfoBubble";
 import {
   AddonsStatus,
   AllowanceCounter,
+  CollapseAddonButton,
   HideFromHomeButton,
   HideSeenToggle,
   PausedBadge,
@@ -26,6 +28,7 @@ import {
   SupporterOfferSection,
 } from "./ArrangementParts";
 import type { NuvioArrangement } from "./useNuvioArrangement";
+import { useAddonCollapse } from "./useAddonCollapse";
 
 /** The short label next to an addon Hide seen cannot fully filter; its InfoBubble says why (Discover, for a split addon). */
 const hideSeenLabel = (addon: NuvioAddon) => {
@@ -38,7 +41,8 @@ const hideSeenLabel = (addon: NuvioAddon) => {
  * The Addons tab under Nuvio (esp4ce/unseen-core#19): the member's Nuvio addons in their real
  * order, to arrange in one list: drag to reorder, rename or remove an addon, and per catalog: Hide
  * seen, and for a home row its name and whether it shows on the home screen. The free allowance
- * shows as "N/3 free", as under Stremio. Each addon Hide seen cannot fully filter says why. The side
+ * shows as "N/3 free", as under Stremio. Each addon Hide seen cannot fully filter says why. An addon
+ * folds down to its header line and a summary of its catalogs, as under Stremio. The side
  * panel's Apply writes the draft; when Nuvio refused Unseen's session, the member links Nuvio again.
  */
 export function NuvioTab({
@@ -58,6 +62,7 @@ export function NuvioTab({
 }) {
   const { phase, busy, state, edit, allowance, overAllowance, offerShown, closeOffer, toggleFilter } = arrangement;
   const [editing, setEditing] = useState<{ key: string; name: string } | null>(null);
+  const collapse = useAddonCollapse("nuvio");
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -115,6 +120,9 @@ export function NuvioTab({
           <ol className="mt-4 space-y-3">
             {state.addons.map((addon) => {
               const label = hideSeenLabel(addon);
+              const catalogs = addon.catalogs.filter((c) => c.arrangeable || c.filterable);
+              const collapsed = collapse.isCollapsed({ key: addon.key, catalogCount: catalogs.length });
+              const catalogsId = `unseen-nuvio-catalogs-${addon.key}`;
               return (
                 <SortableAddon
                   key={addon.key}
@@ -127,6 +135,7 @@ export function NuvioTab({
                         ) : (
                           <p className="truncate text-[14px] font-medium text-foreground">{addon.name}</p>
                         )}
+                        {collapsed && <p className="truncate text-[12px] text-dim">{addonSummary(catalogs)}</p>}
                         <div className="flex min-w-0 items-center gap-2">
                           {addon.name !== addon.defaultName && addon.manifestId !== null && (
                             <p className="min-w-0 truncate text-[12px] text-dim">{addon.defaultName}</p>
@@ -139,6 +148,14 @@ export function NuvioTab({
                           )}
                         </div>
                       </div>
+                      {catalogs.length > 0 && (
+                        <CollapseAddonButton
+                          name={addon.name}
+                          collapsed={collapsed}
+                          controls={catalogsId}
+                          onToggle={() => collapse.toggle(addon.key, state.addons.map((a) => a.key))}
+                        />
+                      )}
                       <RemoveAddonButton
                         name={addon.name}
                         onRemove={() => edit(removeNuvioAddon(state, addon.key))}
@@ -147,43 +164,41 @@ export function NuvioTab({
                     </>
                   }
                 >
-                  {addon.catalogs.some((c) => c.arrangeable || c.filterable) && (
-                    <ul className="ml-6 mt-1.5 space-y-1.5">
-                      {addon.catalogs
-                        .filter((c) => c.arrangeable || c.filterable)
-                        .map((catalog) => {
-                          const key = JSON.stringify([addon.key, catalog.type, catalog.id]);
-                          return (
-                            <li key={key} className={`flex items-center gap-2 rounded-control bg-raised px-3 py-2.5 ${catalog.hidden ? "opacity-60" : ""}`}>
-                              <div className="min-w-0 flex-1 pr-2">
-                                {catalog.arrangeable ? (
-                                  editableName(key, catalog.name, (name) => edit(renameNuvioCatalog(state, addon.key, catalog.type, catalog.id, name)))
-                                ) : (
-                                  <p className="truncate text-[14px] font-medium text-muted">{catalog.name}</p>
-                                )}
-                                <div className="flex min-w-0 items-center gap-2">
-                                  <p className="min-w-0 truncate text-[12px] text-dim">
-                                    {catalog.name !== catalog.defaultName ? `${catalog.defaultName} · ` : ""}
-                                    {catalog.type}
-                                    {catalog.arrangeable ? (catalog.hidden ? " · hidden from home" : "") : " · not on the home screen"}
-                                  </p>
-                                  <PausedBadge catalog={catalog} showInfo={showInfo} />
-                                </div>
-                              </div>
+                  {catalogs.length > 0 && (
+                    <ul id={catalogsId} hidden={collapsed} className="ml-6 mt-1.5 space-y-1.5">
+                      {catalogs.map((catalog) => {
+                        const key = JSON.stringify([addon.key, catalog.type, catalog.id]);
+                        return (
+                          <li key={key} className={`flex items-center gap-2 rounded-control bg-raised px-3 py-2.5 ${catalog.hidden ? "opacity-60" : ""}`}>
+                            <div className="min-w-0 flex-1 pr-2">
                               {catalog.arrangeable ? (
-                                <HideFromHomeButton
-                                  catalog={catalog}
-                                  onToggle={() => edit(toggleNuvioHidden(state, addon.key, catalog.type, catalog.id))}
-                                  disabled={busy}
-                                  title={catalog.hidden ? "Show on home" : "Hide from home"}
-                                />
+                                editableName(key, catalog.name, (name) => edit(renameNuvioCatalog(state, addon.key, catalog.type, catalog.id, name)))
                               ) : (
-                                <span className="w-[30px] flex-shrink-0" aria-hidden="true" />
+                                <p className="truncate text-[14px] font-medium text-muted">{catalog.name}</p>
                               )}
-                              <HideSeenToggle catalog={catalog} onToggle={() => toggleFilter(addon.key, catalog)} />
-                            </li>
-                          );
-                        })}
+                              <div className="flex min-w-0 items-center gap-2">
+                                <p className="min-w-0 truncate text-[12px] text-dim">
+                                  {catalog.name !== catalog.defaultName ? `${catalog.defaultName} · ` : ""}
+                                  {catalog.type}
+                                  {catalog.arrangeable ? (catalog.hidden ? " · hidden from home" : "") : " · not on the home screen"}
+                                </p>
+                                <PausedBadge catalog={catalog} showInfo={showInfo} />
+                              </div>
+                            </div>
+                            {catalog.arrangeable ? (
+                              <HideFromHomeButton
+                                catalog={catalog}
+                                onToggle={() => edit(toggleNuvioHidden(state, addon.key, catalog.type, catalog.id))}
+                                disabled={busy}
+                                title={catalog.hidden ? "Show on home" : "Hide from home"}
+                              />
+                            ) : (
+                              <span className="w-[30px] flex-shrink-0" aria-hidden="true" />
+                            )}
+                            <HideSeenToggle catalog={catalog} onToggle={() => toggleFilter(addon.key, catalog)} />
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </SortableAddon>

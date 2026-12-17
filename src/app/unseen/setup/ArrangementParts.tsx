@@ -62,6 +62,35 @@ export function RemoveAddonButton({ name, onRemove, disabled, title }: { name: s
   );
 }
 
+/** The chevron that folds an addon down to its header line, or opens its catalogs again. */
+export function CollapseAddonButton({
+  name,
+  collapsed,
+  controls,
+  onToggle,
+}: {
+  name: string;
+  collapsed: boolean;
+  /** The id of the addon's catalog list. */
+  controls: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={collapsed ? `Expand ${name}` : `Collapse ${name}`}
+      aria-expanded={!collapsed}
+      aria-controls={controls}
+      className="-m-1 flex-shrink-0 rounded-control p-2 text-dim transition-colors hover:text-foreground"
+    >
+      <svg className={`h-3.5 w-3.5 transition-transform ${collapsed ? "" : "rotate-180"}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+      </svg>
+    </button>
+  );
+}
+
 /** The eye that hides a catalog's row from the home screen, or shows it again. */
 export function HideFromHomeButton({
   catalog,
