@@ -98,3 +98,8 @@ export const relayConfig = {
   url: config.RELAY_URL,
   serviceSecret: config.RELAY_SERVICE_SECRET,
 } as const;
+
+/** Ratings on Unseen posters: read only while the switch is on (UNSEEN_POSTER_RATINGS). */
+export const unseenPosterConfig = {
+  ratings: config.UNSEEN_POSTER_RATINGS === 'on',
+};
