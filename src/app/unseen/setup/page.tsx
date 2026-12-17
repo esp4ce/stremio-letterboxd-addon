@@ -6,10 +6,10 @@ import Footer from "../../components/Footer";
 import { PendingLinkCodePanel, usePlatformLink, type LinkPlatform } from "../../components/usePlatformLink";
 import { ConfigureSteps } from "../../configure/components/ConfigureSteps";
 import { HideSeenStep } from "./HideSeenStep";
+import { NuvioArrangementStep } from "./NuvioArrangementStep";
 import { UnseenIntro } from "../UnseenIntro";
 import { AccountPanel, LetterboxdSignIn, letterboxdOf } from "./AccountPanel";
 import { ToastStack, useToasts } from "../../components/Toasts";
-import { stremboxdUrl } from "../../../lib/sites";
 import { readStremboxdLetterboxd, readUnseenSession, signOutOfUnseen, type UnseenSession } from "../../../lib/unseen-session";
 
 /** Unseen's setup, at /configure on Unseen's address: link, choose catalogs, settings, apply. */
@@ -107,6 +107,8 @@ export default function UnseenSetup() {
       <Frame step={2}>
         {accountPanel}
         <HideSeenStep token={token} letterboxd={{ linked: letterboxdOf(session) !== null, supporter: session.supporter }} />
+        {/* A member with both platforms arranges Nuvio too, below. */}
+        {hasIdentity(session, "nuvio") && <NuvioArrangementStep token={token} onRelink={() => void link("Nuvio")} />}
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
       </Frame>
     );
@@ -114,28 +116,9 @@ export default function UnseenSetup() {
 
   if (session && hasIdentity(session, "nuvio") && !pending && !linking) {
     return (
-      <Frame step={1}>
-        <div className="mx-auto w-full max-w-[640px] py-6">
-          <div className="validate-mark mx-auto flex h-20 w-20 items-center justify-center" role="img" aria-label="Done">
-            <svg className="h-20 w-20 text-foreground" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-              <circle className="validate-ring" cx="32" cy="32" r="28" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" transform="rotate(-90 32 32)" />
-              <path className="validate-check" d="M20 33l8 8 16-17" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </div>
-          <h1 className="mt-6 text-center text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[48px]">
-            Nuvio is linked.
-          </h1>
-          <p className="mt-4 text-center text-[18px] text-muted" role="status">
-            Your Stremboxd account is ready.
-          </p>
-          <p className="mt-8 text-center">
-            {/* Unseen has its own address: Stremboxd's pages are on the main site. */}
-            <a href={stremboxdUrl("/")} className="link-quiet py-2 text-[14px]">
-              Back to Stremboxd
-            </a>
-          </p>
-        </div>
+      <Frame step={2}>
         {accountPanel}
+        <NuvioArrangementStep token={token} onRelink={() => void link("Nuvio")} />
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
       </Frame>
     );
