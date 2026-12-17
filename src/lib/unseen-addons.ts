@@ -17,8 +17,10 @@ export interface UnseenCatalog {
   chosenRank: number | null;
 }
 
-/** One of the member's Stremio addons, in their Stremio order. */
+/** One of the member's Stremio addons, in their Stremio order, named by an opaque key (never its install URL). */
 export interface UnseenAddon {
+  key: string;
+  /** Not an identifier: two installs of one addon share it. */
   manifestId: string;
   name: string;
   /** Whether Unseen serves its catalogs: Hide seen, names and hidden rows. */
@@ -41,13 +43,14 @@ export interface UnseenAddons {
 /** Hide seen and the Arrangement, applied in one write after a backup. */
 export interface ApplyChoices {
   addons: Array<{
-    manifestId: string;
+    key: string;
     catalogs: Array<[type: string, id: string]>;
     names: Array<[type: string, id: string, name: string]>;
     hidden: Array<[type: string, id: string]>;
   }>;
-  /** Every addon kept, by manifest id, in the order wanted. */
+  /** Every addon kept, by key, in the order wanted. */
   order: string[];
+  /** The addons taken out, by key. */
   removed: string[];
 }
 
@@ -166,7 +169,7 @@ export interface AddonWatch {
   /** "Filter new addons automatically": a new catalog addon is filtered on its own, within the free allowance. */
   filterNewAddons: boolean;
   /** Addons whose Unseen version the member removed in Stremio: no longer managed, each restorable alone. */
-  unmanaged: Array<{ manifestId: string; name: string }>;
+  unmanaged: Array<{ key: string; name: string }>;
   /** What Unseen did on its own, newest first. */
   journal: Array<{ at: string; manifestId: string; name: string; reason: AddonWatchReason }>;
 }
@@ -180,6 +183,6 @@ export async function saveAddonWatchSettings(token: UnseenToken, filterNewAddons
 }
 
 /** Puts one addon no longer managed back as it was before Unseen, after a backup; the others stay filtered. */
-export async function restoreUnmanagedAddon(token: UnseenToken, manifestId: string): Promise<void> {
-  await call(token, "POST", "/unseen/stremio/addon-watch/restore", { manifestId });
+export async function restoreUnmanagedAddon(token: UnseenToken, key: string): Promise<void> {
+  await call(token, "POST", "/unseen/stremio/addon-watch/restore", { key });
 }
