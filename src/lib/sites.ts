@@ -31,7 +31,7 @@ export function unseenPageMetadata(page: { title: string; description: string; p
 }
 
 /** Unseen's short paths on its own address, and the app pages that serve them. */
-const UNSEEN_PAGES: Record<string, string> = { "/": "/unseen", "/configure": "/unseen/setup" };
+const UNSEEN_PAGES: Record<string, string> = { "/": "/unseen", "/configure": "/unseen/setup", "/faq": "/unseen/faq" };
 
 /** The app page behind one of Unseen's short paths, or null when Unseen has no such page. */
 export function unseenPagePath(publicPath: string): string | null {

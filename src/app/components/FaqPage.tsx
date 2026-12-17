@@ -4,6 +4,7 @@ import { useId, useMemo, useState, useSyncExternalStore } from "react";
 import SiteHeader from "./SiteHeader";
 import Footer from "./Footer";
 import { answerText, type FAQItem, type FAQSection } from "../../lib/faq";
+import type { Site } from "../../lib/sites";
 
 const slug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
@@ -21,9 +22,9 @@ interface Entry {
  * Categories on the left, questions in the middle, the answer on the right.
  * On small screens the same list reads as an accordion with the answer inline.
  * The category lives in the URL hash so a section can be linked directly.
- * The questions (`sections`) are passed in.
+ * Each site has its own questions (`sections`) in the same page.
  */
-export default function FaqPage({ sections }: { sections: FAQSection[] }) {
+export default function FaqPage({ sections, site = "stremboxd" }: { sections: FAQSection[]; site?: Site }) {
   const baseId = useId();
   const hash = useSyncExternalStore(
     subscribeToHash,
@@ -57,7 +58,7 @@ export default function FaqPage({ sections }: { sections: FAQSection[] }) {
 
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh">
-      <SiteHeader />
+      <SiteHeader site={site} />
 
       <main id="main" className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 pb-6 sm:px-6 lg:px-8 lg:min-h-0">
         <h1 className="sr-only">Frequently asked questions</h1>
@@ -184,7 +185,7 @@ export default function FaqPage({ sections }: { sections: FAQSection[] }) {
         </div>
       </main>
 
-      <Footer />
+      <Footer site={site} />
     </div>
   );
 }
