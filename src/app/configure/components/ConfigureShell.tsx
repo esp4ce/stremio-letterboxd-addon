@@ -4,29 +4,22 @@ import type { ReactNode } from "react";
 import SiteHeader from "../../components/SiteHeader";
 import Footer from "../../components/Footer";
 import { ConfigureSteps } from "./ConfigureSteps";
-import type { Site } from "../../../lib/sites";
 
 /**
- * The frame of a configuration once signed in, shared by Stremboxd's /configure and Unseen's: the
- * site header, the step progress, then one card with the sections as tabs on the left (a row on a
- * phone), the open section in the middle, and the side panel on the right (its action stuck to the
- * bottom of a phone's screen). Each page keeps its own sections, content and panel.
+ * The frame of the configuration once signed in: the site header, the step progress, then one card
+ * with the sections as tabs on the left (a row on a phone), the open section in the middle, and the
+ * side panel on the right (its action stuck to the bottom of a phone's screen).
  */
 export function ConfigureShell<Id extends string>({
-  site,
   header,
-  steps,
   sections,
   current,
   onSection,
   children,
   aside,
 }: {
-  site?: Site;
   /** Page-specific controls on the right of the header (who is signed in). */
   header?: ReactNode;
-  /** The step labels of the progress bar; Stremboxd's by default. */
-  steps?: readonly string[];
   sections: ReadonlyArray<{ id: Id; label: string }>;
   current: Id;
   onSection: (id: Id) => void;
@@ -35,9 +28,9 @@ export function ConfigureShell<Id extends string>({
 }) {
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground lg:h-dvh">
-      <SiteHeader site={site}>{header}</SiteHeader>
+      <SiteHeader>{header}</SiteHeader>
 
-      <ConfigureSteps current={2} steps={steps} />
+      <ConfigureSteps current={2} />
 
       <main id="main" className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 pb-4 sm:px-6 lg:px-8 lg:min-h-0">
         <div className="animate-fade-in grid flex-1 grid-cols-[minmax(0,1fr)] overflow-hidden rounded-card border border-line lg:min-h-0 lg:grid-cols-[220px_minmax(0,1fr)_320px]">
@@ -68,7 +61,7 @@ export function ConfigureShell<Id extends string>({
         </div>
       </main>
 
-      <Footer site={site} />
+      <Footer />
     </div>
   );
 }

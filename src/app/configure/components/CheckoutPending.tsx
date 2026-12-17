@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Where a checkout's return stands while supporter access is confirmed, as /configure shows it on
- * both sites: still confirming, paid but slow to show (Founder), or a tab that lost its session.
+ * Where a checkout's return stands while supporter access is confirmed, as /configure shows it:
+ * still confirming, paid but slow to show (Founder), or a tab that lost its session.
  * `onContinue` leaves this screen (to the settings, or to sign in again).
  */
 export function CheckoutPending({

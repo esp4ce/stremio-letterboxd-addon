@@ -7,7 +7,7 @@ import Footer from "../components/Footer";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { ToastStack, useToasts } from "../components/Toasts";
 import { PendingLinkCodePanel, usePlatformLink, type LinkPlatform } from "../components/usePlatformLink";
-import { LetterboxdSignIn } from "../unseen/setup/AccountPanel";
+import { LetterboxdSignIn } from "../components/LetterboxdSignIn";
 import { accountChangeMessage, deleteAccount, openAccount, PORTAL_URL, unlinkIdentity } from "../../lib/stremboxd-account";
 import { unseenUrl } from "../../lib/sites";
 import {

@@ -18,7 +18,7 @@ export type PendingLinkCode = { platform: "Stremio"; code: UnseenLinkCode } | { 
 
 /**
  * Linking Stremio (link.stremio.com code) or Nuvio (pairing code) to the Stremboxd Account, as
- * /unseen/setup and /account do it: `link` shows the code, waits for the member, and resolves to
+ * /account does it: `link` shows the code, waits for the member, and resolves to
  * the session token once linked; null when cancelled or failed (`onFailed` says why).
  */
 export function usePlatformLink({ onFailed }: { onFailed: (message: string) => void }) {

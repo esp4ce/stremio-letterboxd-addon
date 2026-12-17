@@ -5,11 +5,6 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "https://api.strembox
 
 export type CheckoutOffer = "supporter" | "founder";
 
-/** `session: "unseen"`: the checkout is for the account signed in to Unseen. */
-export interface CheckoutOptions {
-  session?: "unseen";
-}
-
 export type SupporterReason = AnalyticsEvents["supporter_reason_answered"]["reason"];
 
 /** Never throws: the answer is optional, losing it must not surface to the user. */
@@ -83,18 +78,11 @@ function cleanupStuckCheckoutEmbed(checkoutOrigin: string): void {
  * is kept, so the in-memory session token survives the payment. `onSuccess`
  * runs instead of Polar's own redirect.
  */
-export async function openCheckout(
-  onSuccess: () => void,
-  offer: CheckoutOffer = "supporter",
-  options: CheckoutOptions = {},
-): Promise<void> {
-  // From Unseen, the purchase goes to the account signed in there (its session cookie), not to a
-  // Letterboxd session that may be open on Stremboxd in the same browser.
-  const query = options.session === "unseen" ? "?session=unseen" : "";
-  const response = await fetch(`${BACKEND_URL}/billing/checkout${query}`, {
+export async function openCheckout(onSuccess: () => void, offer: CheckoutOffer = "supporter"): Promise<void> {
+  const response = await fetch(`${BACKEND_URL}/billing/checkout`, {
     method: "POST",
     credentials: "include",
-    headers: { ...(options.session === "unseen" ? {} : authHeaders()), "Content-Type": "application/json" },
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ offer }),
   });
 
