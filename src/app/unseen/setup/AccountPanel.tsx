@@ -10,6 +10,7 @@ import {
   type UnseenSession,
 } from "../../../lib/unseen-session";
 import { stremboxdUrl } from "../../../lib/sites";
+import type { LinkPlatform } from "../../components/usePlatformLink";
 
 const PROVIDER_NAMES = { letterboxd: "Letterboxd", stremio: "Stremio", nuvio: "Nuvio" } as const;
 
@@ -88,32 +89,45 @@ export function LetterboxdSignIn({
   );
 }
 
+const ROW = "flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-control bg-raised px-4 py-3.5";
+
 /**
- * Who is signed in to Unseen: the Linked Identities, sign out, and the Letterboxd block. Without
- * Letterboxd, its features say they need a link (the full account screens come with #32).
+ * The Accounts tab of Unseen's /configure: who is signed in, as rows in the look of Stremboxd's
+ * Accounts tab. Stremio and Nuvio linked or a way to link them (`onLink`, its code shown by the
+ * page), Letterboxd linked or a way to link it, supporter access, and the way to the Stremboxd
+ * Account page (unlinking, subscription, deletion) and to sign out.
  */
 export function AccountPanel({
   session,
   stremboxdUsername,
+  linking,
+  onLink,
   onSession,
   onSignOut,
   notify,
 }: {
   session: UnseenSession;
   stremboxdUsername: string | null;
+  /** The platform being linked now, if any. */
+  linking: LinkPlatform | null;
+  onLink: (platform: LinkPlatform) => void;
   onSession: (session: UnseenSession) => void;
   onSignOut: () => void;
   notify: (message: string, tone: "error" | "success") => void;
 }) {
   const letterboxd = letterboxdOf(session);
-  const others = session.identities.filter((i) => i.provider !== "letterboxd");
+  const linked = (provider: "stremio" | "nuvio") => session.identities.some((i) => i.provider === provider);
+  const platforms: Array<{ provider: "stremio" | "nuvio"; platform: LinkPlatform }> = [
+    { provider: "stremio", platform: "Stremio" },
+    { provider: "nuvio", platform: "Nuvio" },
+  ];
 
   return (
-    <section className="mx-auto mt-6 w-full max-w-[720px] rounded-card border border-line p-4 sm:p-5" aria-labelledby="unseen-account-title">
+    <section aria-labelledby="unseen-account-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="unseen-account-title" className="text-[18px] font-medium text-foreground">
+        <h3 id="unseen-account-title" className="text-[18px] font-medium text-foreground">
           Your account
-        </h2>
+        </h3>
         <div className="flex items-center gap-4">
           {/* The Stremboxd Account page lives on Stremboxd's address. */}
           <a href={stremboxdUrl("/account")} className="link-quiet py-1 text-sm">
@@ -124,36 +138,46 @@ export function AccountPanel({
           </button>
         </div>
       </div>
-      <ul className="mt-3 space-y-2 text-[14px]">
-        {others.map((identity) => (
-          <li key={identity.provider} className="flex items-center justify-between gap-3">
-            <span className="text-foreground">{PROVIDER_NAMES[identity.provider]}</span>
-            <span className="text-dim">linked</span>
+      <p className="mt-1 text-[14px] text-dim">One account for Stremboxd and Unseen. Unlink a platform or manage your subscription from your account.</p>
+
+      <ul className="mt-4 space-y-2">
+        {platforms.map(({ provider, platform }) => (
+          <li key={provider} className={ROW}>
+            <div className="min-w-0">
+              <p className="text-[16px] font-medium text-foreground">{PROVIDER_NAMES[provider]}</p>
+              <p className="mt-0.5 text-[14px] text-dim">{linked(provider) ? "Linked" : "Not linked"}</p>
+            </div>
+            {!linked(provider) && (
+              <button type="button" onClick={() => onLink(platform)} disabled={linking !== null} className="btn btn-ghost btn-sm shrink-0">
+                {linking === platform ? "Linking…" : "Link"}
+              </button>
+            )}
           </li>
         ))}
-        <li className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-foreground">
-            Letterboxd
-            {letterboxd?.username && <span className="text-dim"> · @{letterboxd.username}</span>}
-          </span>
-          {letterboxd ? (
-            <span className="text-dim">linked</span>
-          ) : (
-            <span className="text-dim">not linked</span>
+        <li className={ROW}>
+          <div className="min-w-0">
+            <p className="text-[16px] font-medium text-foreground">Letterboxd</p>
+            <p className="mt-0.5 text-[14px] text-dim">
+              {letterboxd ? (letterboxd.username ? `Linked · @${letterboxd.username}` : "Linked") : "Needed to count your Letterboxd films as seen."}
+            </p>
+          </div>
+          {!letterboxd && <LetterboxdSignIn stremboxdUsername={stremboxdUsername} linking onSession={onSession} notify={notify} />}
+        </li>
+        <li className={ROW}>
+          <div className="min-w-0">
+            <p className="text-[16px] font-medium text-foreground">{session.supporter ? "Supporter" : "Free"}</p>
+            <p className="mt-0.5 text-[14px] text-dim">
+              {session.supporter ? "Every catalog of every addon." : "Every Stremboxd catalog, plus 3 catalogs of your other addons."}
+            </p>
+          </div>
+          {!session.supporter && (
+            // eslint-disable-next-line @next/next/no-html-link-for-pages -- Unseen's pages are served under another app path: full page loads, as everywhere on Unseen's address
+            <a href="/#supporter" className="btn btn-ghost btn-sm shrink-0">
+              See what Supporter adds
+            </a>
           )}
         </li>
       </ul>
-      {!letterboxd && (
-        <div className="mt-4 border-t border-line pt-4">
-          <p className="text-[14px] text-muted">
-            Letterboxd ratings on every catalog, and your Letterboxd films counted as seen, need your Letterboxd account.
-          </p>
-          <div className="mt-3">
-            <LetterboxdSignIn stremboxdUsername={stremboxdUsername} linking onSession={onSession} notify={notify} />
-          </div>
-        </div>
-      )}
-      {session.supporter && <p className="mt-3 text-[12px] text-dim">Supporter: every catalog of every addon.</p>}
     </section>
   );
 }

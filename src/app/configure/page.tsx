@@ -9,6 +9,7 @@ import SiteHeader from "../components/SiteHeader";
 import { ToastStack, useToasts } from "../components/Toasts";
 import { OtpInput } from "./components/OtpInput";
 import { ConfigureSteps } from "./components/ConfigureSteps";
+import { CheckoutPending } from "./components/CheckoutPending";
 import { LoginSkeleton } from "./components/LoginSkeleton";
 import ConfigurationModal from "./ConfigurationModal";
 import { Toggle } from "./components/primitives";
@@ -1199,38 +1200,11 @@ function ConfigureInner() {
   if (confirmingCheckout) {
     return (
       <Frame width="max-w-md">
-        <div className="text-center" role="status">
-          {checkoutSlow ? (
-            <>
-              <h1 className="text-[28px] font-medium tracking-[-0.03em]">Payment received.</h1>
-              <p className="mt-3 text-[16px] leading-relaxed text-muted">Thanks for supporting Stremboxd.</p>
-              <p className="mt-2 text-sm leading-relaxed text-dim">
-                Founder access can take a minute to show up. Nothing else to do: reload this page in a little while.
-              </p>
-              <button type="button" onClick={() => setConfirmingCheckout(false)} className="btn btn-ghost mt-6 w-full">
-                Continue for now
-              </button>
-            </>
-          ) : checkoutNeedsLogin ? (
-            <>
-              <h1 className="text-[28px] font-medium tracking-[-0.03em]">Payment received.</h1>
-              <p className="mt-3 text-[16px] leading-relaxed text-muted">Thanks for supporting Stremboxd.</p>
-              <p className="mt-2 text-sm leading-relaxed text-dim">
-                This tab lost your session during checkout. Log back in to activate your supporter session.
-              </p>
-              <button type="button" onClick={() => setConfirmingCheckout(false)} className="btn btn-primary mt-6 w-full">
-                Log in
-              </button>
-            </>
-          ) : (
-            <>
-              <h1 className="text-[28px] font-medium tracking-[-0.03em]">Confirming your payment…</h1>
-              <p className="mt-3 text-sm leading-relaxed text-dim">
-                This can take a minute. If nothing happens, reload this page.
-              </p>
-            </>
-          )}
-        </div>
+        <CheckoutPending
+          state={checkoutSlow ? "slow" : checkoutNeedsLogin ? "needs-login" : "confirming"}
+          thanks="Thanks for supporting Stremboxd."
+          onContinue={() => setConfirmingCheckout(false)}
+        />
       </Frame>
     );
   }

@@ -43,18 +43,53 @@ export async function readUnseenSession(options: { fresh?: boolean } = {}): Prom
   return (await response.json()) as UnseenSession;
 }
 
+/** What a page load finds: a member signed in, nobody, or a backend that could not tell for now. */
+export type RestoredSession = { status: "signed-in"; session: UnseenSession } | { status: "signed-out" } | { status: "unavailable" };
+
 /**
- * After a checkout: asks billing again until Polar shows the purchase, or the deadline passes.
- * The backend asks Polar at most every 5 seconds, so the default pace matches. Never throws.
+ * The session on a page load. Only a 401 means nobody is signed in: a busy backend (429), a
+ * server error or a lost connection is tried again after each delay, then reported as
+ * `unavailable`, never as a sign-out. Never throws.
  */
-export async function waitForSupporter({ intervalMs = 5000, timeoutMs = 30000 } = {}): Promise<boolean> {
+export async function restoreUnseenSession({ retryDelaysMs = [1000, 2000, 4000] }: { retryDelaysMs?: number[] } = {}): Promise<RestoredSession> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const session = await readUnseenSession();
+      return session ? { status: "signed-in", session } : { status: "signed-out" };
+    } catch {
+      if (attempt >= retryDelaysMs.length) return { status: "unavailable" };
+      await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+    }
+  }
+}
+
+/** Where a checkout stands: confirmed (the fresh session), a tab that lost its session, or still on its way. */
+export type CheckoutConfirmation = { status: "confirmed"; session: UnseenSession } | { status: "signed-out" } | { status: "pending" };
+
+/**
+ * After a checkout: asks billing again until Polar shows the purchase, or the deadline passes. A
+ * busy backend or a lost connection is asked again; a 401 stops at once, since nothing can
+ * confirm then. The backend asks Polar at most every 5 seconds, so the default pace matches.
+ * Never throws.
+ */
+export async function confirmUnseenCheckout({ intervalMs = 5000, timeoutMs = 30000 } = {}): Promise<CheckoutConfirmation> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const session = await readUnseenSession({ fresh: true }).catch(() => null);
-    if (session?.supporter) return true;
-    if (Date.now() >= deadline) return false;
+    try {
+      const session = await readUnseenSession({ fresh: true });
+      if (!session) return { status: "signed-out" };
+      if (session.supporter) return { status: "confirmed", session };
+    } catch {
+      // Busy or unreachable for now: asked again below, until the deadline.
+    }
+    if (Date.now() >= deadline) return { status: "pending" };
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
+}
+
+/** The same, as a yes or no: whether the purchase showed before the deadline. Never throws. */
+export async function waitForSupporter(options: { intervalMs?: number; timeoutMs?: number } = {}): Promise<boolean> {
+  return (await confirmUnseenCheckout(options)).status === "confirmed";
 }
 
 export async function signOutOfUnseen(): Promise<void> {

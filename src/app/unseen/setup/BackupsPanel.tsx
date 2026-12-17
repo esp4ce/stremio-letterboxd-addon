@@ -97,11 +97,11 @@ export function BackupsPanel({
   };
 
   return (
-    <section className="mt-12 border-t border-line-strong pt-8" aria-labelledby={titleId}>
-      <h2 id={titleId} className="text-[20px] font-medium">
+    <section aria-labelledby={titleId}>
+      <h3 id={titleId} className="text-[18px] font-medium text-foreground">
         Backups
-      </h2>
-      <p className="mt-2 text-[15px] text-muted">
+      </h3>
+      <p className="mt-1 text-[14px] text-dim">
         {platform === "Nuvio"
           ? "A copy of your Nuvio addon list and home rows is saved before every change Unseen makes."
           : "A copy of your addon list is saved before every change Unseen makes."}

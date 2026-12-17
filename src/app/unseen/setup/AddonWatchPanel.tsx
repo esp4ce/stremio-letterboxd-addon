@@ -28,7 +28,7 @@ const FILTER_NEW = "Filter new addons automatically";
 /**
  * Unseen keeping the member's addons in step: "Filter new addons automatically", the addons whose
  * Unseen version they removed in Stremio (each with a Restore of its own), and what Unseen changed
- * on its own. The final screens come with esp4ce/unseen-core#32; this is the minimal control.
+ * on its own: the Settings tab of Unseen's /configure, under Stremio.
  * `refreshKey` changes whenever Unseen wrote elsewhere on the page; `onChanged` runs after a Restore here.
  */
 export function AddonWatchPanel({
@@ -86,10 +86,10 @@ export function AddonWatchPanel({
   };
 
   return (
-    <section className="mt-8" aria-labelledby="unseen-watch-title" aria-busy={busy}>
-      <h2 id="unseen-watch-title" className="text-[18px] font-medium tracking-[-0.02em]">
+    <section aria-labelledby="unseen-watch-title" aria-busy={busy}>
+      <h3 id="unseen-watch-title" className="text-[18px] font-medium text-foreground">
         Keeping your addons in step
-      </h2>
+      </h3>
       <ul className="mt-3 space-y-2">
         <li className="flex items-center justify-between gap-4 rounded-control bg-raised px-4 py-3">
           <div className="min-w-0">

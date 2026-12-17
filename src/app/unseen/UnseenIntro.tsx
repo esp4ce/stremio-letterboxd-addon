@@ -8,8 +8,8 @@ const FEATURES = [
 ] as const;
 
 /**
- * Unseen's pitch, shared by its home (/) and the first step of its setup (/configure): the
- * headline on the left, `children` (the page's actions) under it, the features on the right.
+ * Unseen's pitch on its home (/): the headline on the left, `children` (the page's actions) under
+ * it, the features on the right.
  */
 export function UnseenIntro({ children }: { children: ReactNode }) {
   return (
