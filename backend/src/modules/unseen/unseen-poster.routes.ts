@@ -10,16 +10,17 @@ const IMDB_ID = /^tt\d{1,10}$/;
 
 /**
  * How long a client keeps the image. A known rating is drawn for good, as /poster does, and so is
- * a poster with no film to rate; a film known to have no rating is asked again the next day; an
- * unknown rating, or one not read while the switch is off, within the hour, by when the
- * background read has likely cached it.
+ * a poster with no film to rate; a film known to have no rating is asked again the next day. The
+ * relay points a poster here once its rating is known (/internal/unseen/poster-ratings), so an
+ * unknown one only comes in passing, as after a restart emptied the cache: that copy, drawn
+ * without the rating, is kept a minute only, and so is one served while the switch is off.
  */
 const CACHE_CONTROL: Record<PosterRating['state'] | 'unrated' | 'off', string> = {
   known: 'public, max-age=2592000, immutable',
   unrated: 'public, max-age=2592000, immutable',
   none: 'public, max-age=86400',
-  pending: 'public, max-age=3600',
-  off: 'public, max-age=3600',
+  pending: 'public, max-age=60',
+  off: 'public, max-age=60',
 };
 
 export interface UnseenPosterRoutesOptions {
@@ -29,10 +30,11 @@ export interface UnseenPosterRoutesOptions {
 }
 
 /**
- * The poster of a title in a Supporter's catalog served through Unseen: the relay points it here
- * (ADR 0005, esp4ce/unseen-core#18) with the original poster URL, the film's IMDb id and, for a
- * title the member has seen, `seen=1`. Draws the Letterboxd average rating when known and the
- * "Seen" badge; never waits for a rating. The request carries no member id, key or addon URL.
+ * The poster of a film in a Supporter's catalog served through Unseen: the relay points it here
+ * (ADR 0005, esp4ce/unseen-core#18) with the original poster URL and the film's IMDb id. Draws the
+ * Letterboxd average rating when known, and nothing else; never waits for a rating. A page served
+ * before may still carry `seen=1`, and no film: the flag is left aside, the poster served as it
+ * is. The request carries no member id, key or addon URL.
  */
 export async function unseenPosterRoutes(app: FastifyInstance, options: UnseenPosterRoutesOptions = {}) {
   const ratings = options.ratings ?? sharedPosterRatings;
@@ -43,23 +45,21 @@ export async function unseenPosterRoutes(app: FastifyInstance, options: UnseenPo
     // Every poster of a catalog page comes at once, as for /poster: the image work is bounded
     // by the poster fetch slots and the poster cache, the rating reads by their own queue.
     { config: { rateLimit: false } },
-    async (request: FastifyRequest<{ Querystring: { url?: string; imdb?: string; seen?: string } }>, reply) => {
-      const { url, imdb, seen } = request.query;
+    async (request: FastifyRequest<{ Querystring: { url?: string; imdb?: string } }>, reply) => {
+      const { url, imdb } = request.query;
       if (typeof url !== 'string' || !isAllowedPosterUrl(url)) return reply.status(400).send({ error: 'Invalid poster URL' });
       if (imdb !== undefined && (typeof imdb !== 'string' || !IMDB_ID.test(imdb))) {
         return reply.status(400).send({ error: 'Invalid IMDb id' });
       }
-      if (seen !== undefined && seen !== '1') return reply.status(400).send({ error: 'Invalid seen parameter' });
-      if (imdb === undefined && seen === undefined) return reply.status(400).send({ error: 'Missing imdb or seen parameter' });
 
       // Off: no rating is read, not even from the cache, and none is fetched.
       const rating: PosterRating | null = imdb !== undefined && ratingsOn() ? ratings.ratingFor(imdb) : null;
       const cacheFor = rating?.state ?? (imdb === undefined ? 'unrated' : 'off');
       try {
-        const image = await generateRatedPoster(url, rating?.state === 'known' ? rating.rating : undefined, undefined, seen === '1');
+        const image = await generateRatedPoster(url, rating?.state === 'known' ? rating.rating : undefined);
         return reply.header('Content-Type', 'image/jpeg').header('Cache-Control', CACHE_CONTROL[cacheFor]).send(image);
       } catch (error) {
-        // The error's name only: the query tells which film a client shows as seen.
+        // The error's name only, as for every poster.
         logger.warn({ err: (error as Error)?.name }, 'Unseen poster failed');
         return reply.status(502).send({ error: 'Poster unavailable' });
       }

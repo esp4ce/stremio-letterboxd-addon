@@ -3,6 +3,10 @@
  * Unseen (esp4ce/unseen-core#18). The relay points those posters here; the rating comes from a
  * cache shared by every member and keyed by film, never by member.
  *
+ * A rating once read is kept in the database, so a restart loses none, and read again in the
+ * background once due: sooner while it can still move (ratingRefreshIntervalMs). Only a film still
+ * shown is read again. The rating kept is drawn meanwhile: a poster never goes without it.
+ *
  * Asking never waits: an unknown rating is answered as pending and queued for a background read,
  * one film at a time, spaced out, at the lowest priority of the shared upstream limiter (an
  * optional call: it waits behind every member request and gives up at once on a 429). A film is
@@ -10,6 +14,7 @@
  * later poster), and a failed read is never retried before its cooldown.
  */
 import { communityRatingCache, filmNotOnLetterboxdCache } from '../../lib/cache.js';
+import { findFilmRating, saveFilmRating } from '../../db/repositories/film-rating.repository.js';
 import { knownLetterboxdId } from '../../lib/film-id-map.js';
 import { appClient } from '../../lib/app-client.js';
 import { optionalUpstream } from '../../lib/retry.js';
@@ -25,6 +30,8 @@ export interface PosterRatingsOptions {
   cachedRating(imdbId: string): number | null | undefined;
   /** Reads the film's rating upstream and caches it: null when it has none. Throws when the read failed. */
   fetchRating(imdbId: string): Promise<number | null>;
+  /** Whether the rating kept for the film is due to be read again; never, by default. */
+  isDue?(imdbId: string): boolean;
   /** Least time between the starts of two reads. */
   minGapMs?: number;
   /** Most films waiting to be read; past it a film is dropped, and asked again on a later poster. */
@@ -41,6 +48,7 @@ export interface PosterRatingsOptions {
 export function createPosterRatings({
   cachedRating,
   fetchRating,
+  isDue = () => false,
   minGapMs = 10_000,
   maxQueued = 500,
   failureCooldownMs = 30 * 60 * 1000,
@@ -109,8 +117,15 @@ export function createPosterRatings({
         // Unknown for now, and not read either: a cache that cannot be read is no reason to go upstream.
         return { state: 'pending' };
       }
-      if (cached === null) return { state: 'none' };
-      if (cached !== undefined) return { state: 'known', rating: cached };
+      if (cached !== undefined) {
+        // Due: the rating kept is answered still, and read again in the background.
+        try {
+          if (isDue(imdbId)) enqueue(imdbId);
+        } catch {
+          // Read again later.
+        }
+        return cached === null ? { state: 'none' } : { state: 'known', rating: cached };
+      }
       enqueue(imdbId);
       return { state: 'pending' };
     },
@@ -127,17 +142,57 @@ export function createPosterRatings({
 
 export type PosterRatings = ReturnType<typeof createPosterRatings>;
 
-/** A film's average rating as cached: the shared community rating cache, through the IMDb to Letterboxd mapping. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How long a rating kept is drawn before it is read again: the fewer ratings a film has, the more
+ * its average still moves. A film with no average yet is read again daily, for its first one.
+ */
+export function ratingRefreshIntervalMs(rating: number | null, ratingsCount: number): number {
+  if (rating === null) return DAY_MS;
+  if (ratingsCount < 1_000) return 2 * DAY_MS;
+  if (ratingsCount < 10_000) return 7 * DAY_MS;
+  return 30 * DAY_MS;
+}
+
+/**
+ * A film's average rating as known: the shared community rating cache, else the one kept in the
+ * database, through the IMDb to Letterboxd mapping. One known in memory only is kept too.
+ */
 export function cachedPosterRating(imdbId: string): number | null | undefined {
   if (filmNotOnLetterboxdCache.has(imdbId)) return null;
   const letterboxdFilmId = knownLetterboxdId(imdbId);
   if (!letterboxdFilmId) return undefined;
-  return communityRatingCache.get(letterboxdFilmId)?.communityRating;
+  const stored = findFilmRating(letterboxdFilmId);
+  const inMemory = communityRatingCache.get(letterboxdFilmId);
+  if (inMemory) {
+    if (!stored) keep(letterboxdFilmId, inMemory.communityRating, inMemory.communityRatings);
+    return inMemory.communityRating;
+  }
+  return stored?.rating;
+}
+
+/** Whether the rating kept for the film is due to be read again. */
+export function posterRatingDue(imdbId: string): boolean {
+  if (filmNotOnLetterboxdCache.has(imdbId)) return false;
+  const letterboxdFilmId = knownLetterboxdId(imdbId);
+  const stored = letterboxdFilmId ? findFilmRating(letterboxdFilmId) : null;
+  return stored !== null && Date.now() - stored.readAt >= ratingRefreshIntervalMs(stored.rating, stored.ratingsCount);
+}
+
+/** Keeps a rating in the database; memory still has it when the write fails. */
+function keep(letterboxdFilmId: string, rating: number | null, ratingsCount: number): void {
+  try {
+    saveFilmRating(letterboxdFilmId, rating, ratingsCount, Date.now());
+  } catch (err) {
+    logger.warn({ err: err instanceof Error ? err.message : 'unknown' }, 'Film rating write failed');
+  }
 }
 
 /**
- * Reads a film's average rating upstream, every call optional. A film whose mapping is known
- * costs one call (its statistics); an unknown one costs its lookup first.
+ * Reads a film's average rating upstream, every call optional, and keeps it. A film whose mapping
+ * is known costs one call (its statistics); an unknown one costs its lookup first. Read only for a
+ * film unknown or due, so never from memory.
  */
 export function fetchPosterRating(imdbId: string): Promise<number | null> {
   return optionalUpstream(async () => {
@@ -151,7 +206,9 @@ export function fetchPosterRating(imdbId: string): Promise<number | null> {
       }
       letterboxdFilmId = found.letterboxdFilmId;
     }
-    const { communityRating } = await getCommunityRating(client, letterboxdFilmId);
+    communityRatingCache.delete(letterboxdFilmId);
+    const { communityRating, communityRatings } = await getCommunityRating(client, letterboxdFilmId);
+    keep(letterboxdFilmId, communityRating, communityRatings);
     return communityRating;
   });
 }
@@ -160,6 +217,7 @@ export function fetchPosterRating(imdbId: string): Promise<number | null> {
 export const posterRatings = createPosterRatings({
   cachedRating: cachedPosterRating,
   fetchRating: fetchPosterRating,
+  isDue: posterRatingDue,
   // The error's name only: no film or member in the log.
   onFetchFailed: (error) => logger.debug({ err: (error as Error)?.name }, 'Unseen poster rating read failed'),
 });

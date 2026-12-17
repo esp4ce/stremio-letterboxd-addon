@@ -92,10 +92,11 @@ export const communityRatingCache = createCache<CommunityRating>({
 });
 
 // IMDb ids found on no Letterboxd film page, so an Unseen poster does not look them up again
-// for a while. Shorter than a day: a lookup can also come back empty on a Cinemeta outage.
+// for a while. 15 minutes only: a lookup can also come back empty on a Cinemeta or search outage,
+// and such a film keeps its own poster, with no rating, until it is looked up again.
 export const filmNotOnLetterboxdCache = createCache<true>({
   maxSize: 20000,
-  ttl: 6 * 60 * 60 * 1000, // 6 hours
+  ttl: 15 * 60 * 1000, // 15 minutes
 });
 
 // Full film lookup result cache (avoids re-fetching on cache hit)
