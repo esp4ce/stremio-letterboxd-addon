@@ -1,5 +1,17 @@
 import TransitionLink from "../components/TransitionLink";
 import type { FAQSection } from "../../lib/faq";
+import { OFFERS } from "../../lib/offers";
+import { unseenUrl } from "../../lib/sites";
+
+const LINK = "text-foreground underline underline-offset-2 hover:text-foreground";
+
+/** What Supporter adds to the Stremboxd addon. */
+const STREMBOXD_PERKS =
+  "auto-log to diary (every film you finish lands in your Letterboxd diary, dated, automatically on Stremio Desktop and Web, or in one tap with the Diary button on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save preferences, no reinstall needed), a persistent session (no need to log back in every visit), your Letterboxd status on every film in Stremio (your rating, watched, liked and watchlist), a Watched catalog with every film you've watched, and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish)";
+
+/** What Supporter adds to Unseen, as Unseen's own FAQ and offer say it. */
+const UNSEEN_PERKS =
+  "hiding what you've seen in every catalog of every addon, where free covers Stremboxd's catalogs plus 3 others, and Add Letterboxd, which hides what you've marked watched on Letterboxd too";
 
 export const SECTIONS: FAQSection[] = [
   {
@@ -104,31 +116,32 @@ export const SECTIONS: FAQSection[] = [
     title: "Supporter",
     items: [
       {
-        q: "What does the Stremboxd Supporter subscription do?",
+        q: "What does Supporter include?",
         a: (
           <>
-            It unlocks auto-log to diary (every film you finish lands in your Letterboxd diary, dated,
-            automatically on Stremio Desktop and Web, or in one tap with the Diary button on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save
-            preferences, no reinstall needed), a persistent session (no need to log back in every visit), your Letterboxd status on every film in Stremio (your rating, watched, liked and watchlist), a Watched catalog with every film you&apos;ve watched, and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish).
-            Everything else stays free.{" "}
-            <TransitionLink
-              href="/#supporter"
-              className="text-foreground underline underline-offset-2 hover:text-foreground"
-            >
+            One subscription for Stremboxd and{" "}
+            <a href={unseenUrl("/")} className={LINK}>
+              Unseen
+            </a>
+            . On Stremboxd: {STREMBOXD_PERKS}. On Unseen: {UNSEEN_PERKS}. Everything else stays free.{" "}
+            <TransitionLink href="/#supporter" className={LINK}>
               See the Supporter offer
             </TransitionLink>
             .
           </>
         ),
-        aText:
-          "It unlocks auto-log to diary (every film you finish lands in your Letterboxd diary, dated, automatically on Stremio Desktop and Web, or in one tap with the Diary button on any device), auto-sync (your Stremio/Nuvio addon updates itself whenever you save preferences, no reinstall needed), a persistent session (no need to log back in every visit), your Letterboxd status on every film in Stremio (your rating, watched, liked and watchlist), a Watched catalog with every film you've watched, and titles in your language (film titles and synopses in Stremio in French, Spanish, Portuguese, Italian, German, Dutch or Turkish). Everything else stays free. See the Supporter offer at stremboxd.com/pricing.",
+        aText: `One subscription for Stremboxd and Unseen (unseen.stremboxd.com). On Stremboxd: ${STREMBOXD_PERKS}. On Unseen: ${UNSEEN_PERKS}. Everything else stays free. See the Supporter offer at stremboxd.com/#supporter.`,
+      },
+      {
+        q: "How much does Supporter cost?",
+        a: `${OFFERS.supporter.price} ${OFFERS.supporter.period} ${OFFERS.supporter.detail}, one subscription for Stremboxd and Unseen. Founder is ${OFFERS.founder.price} ${OFFERS.founder.period}, for as long as Stremboxd runs, while seats last.`,
       },
       {
         q: "What is a Founder?",
         a: (
           <>
-            A one-time payment of 59 € for supporter access (auto-log to diary, auto-sync, persistent session, titles in your language) for the
-            lifetime of the service. Only 20 Founder seats exist; once they are gone, the offer closes for good.
+            A one-time payment of {OFFERS.founder.price} for every Supporter feature, on Stremboxd and Unseen, for the lifetime of the
+            service. Only 20 Founder seats exist; once they are gone, the offer closes for good.
             Stremboxd depends on access to Letterboxd and Stremio, so if it shuts down, Founder access ends with it. If
             you already have a subscription, it keeps renewing until you cancel it from the portal.{" "}
             <TransitionLink
@@ -141,7 +154,7 @@ export const SECTIONS: FAQSection[] = [
           </>
         ),
         aText:
-          "A one-time payment of 59 € for supporter access (auto-log to diary, auto-sync, persistent session, titles in your language) for the lifetime of the service. Only 20 Founder seats exist; once they are gone, the offer closes for good. Stremboxd depends on access to Letterboxd and Stremio, so if it shuts down, Founder access ends with it. If you already have a subscription, it keeps renewing until you cancel it from the portal. See the Founder offer at stremboxd.com/pricing.",
+          `A one-time payment of ${OFFERS.founder.price} for every Supporter feature, on Stremboxd and Unseen, for the lifetime of the service. Only 20 Founder seats exist; once they are gone, the offer closes for good. Stremboxd depends on access to Letterboxd and Stremio, so if it shuts down, Founder access ends with it. If you already have a subscription, it keeps renewing until you cancel it from the portal. See the Founder offer at stremboxd.com/pricing.`,
       },
       {
         q: "Do I need an account to subscribe?",
@@ -154,11 +167,15 @@ export const SECTIONS: FAQSection[] = [
             >
               configure page
             </TransitionLink>{" "}
-            first. The subscription is tied to the account you&apos;re logged in with.
+            first. The subscription is tied to the account you&apos;re logged in with: sign in to{" "}
+            <a href={unseenUrl("/configure")} className={LINK}>
+              Unseen
+            </a>{" "}
+            with the same Letterboxd account and it covers Unseen too.
           </>
         ),
         aText:
-          "Yes. Log in with your Letterboxd password on the configure page first. The subscription is tied to the account you're logged in with.",
+          "Yes. Log in with your Letterboxd password on the configure page first. The subscription is tied to the account you're logged in with: sign in to Unseen with the same Letterboxd account, at unseen.stremboxd.com/configure, and it covers Unseen too.",
       },
       {
         q: "When do the features activate?",
@@ -220,7 +237,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "Is it free?",
-        a: "The addon is free and source-available: catalogs, lists, ratings and actions cost nothing. Five extra features, auto-log to diary, auto-sync, a persistent session, the Watched catalog and titles in your language, need a supporter subscription.",
+        a: "The addon is free and source-available: catalogs, lists, ratings and actions cost nothing. Unseen is free too: it hides what you've seen in every Stremboxd catalog, plus 3 catalogs of your other addons. Supporter adds the rest, one subscription for Stremboxd and Unseen.",
       },
     ],
   },
