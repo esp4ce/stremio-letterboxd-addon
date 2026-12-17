@@ -1,4 +1,4 @@
-import { SITE_URL } from "./seo";
+import { ADDON_CATALOG_URL, REDDIT_URL, REPO_URL, SITE_URL } from "./seo";
 
 /**
  * The two sites one Next.js app serves: Stremboxd and Unseen, each on its own address. Unseen's
@@ -37,3 +37,28 @@ export const unseenUrl = (path: string) => new URL(path, UNSEEN_SITE_URL).toStri
 
 /** An absolute link to a page of the Stremboxd site, for links from Unseen's pages. */
 export const stremboxdUrl = (path: string) => new URL(path, STREMBOXD_SITE_URL).toString();
+
+/** The site a shared page (header, footer, FAQ, offer) is shown on. */
+export type Site = "stremboxd" | "unseen";
+
+export type NavId = "overview" | "supporter" | "faq";
+
+/**
+ * The main menu of both sites. Its links stay on the address they are clicked from: on Unseen's,
+ * the overview, the Supporter offer and the FAQ are Unseen's own.
+ */
+export const SITE_NAV: readonly { id: NavId; label: string; href: string }[] = [
+  { id: "overview", label: "Overview", href: "/" },
+  { id: "supporter", label: "Supporter", href: "/#supporter" },
+  { id: "faq", label: "FAQ", href: "/faq" },
+];
+
+/** The footer's links: Unseen's leads back to Stremboxd first. `external` ones open in a new tab. */
+export function footerLinks(site: Site): { label: string; href: string; external: boolean }[] {
+  const shared = [
+    { href: REPO_URL, label: "GitHub", external: true },
+    { href: REDDIT_URL, label: "Reddit", external: true },
+    { href: ADDON_CATALOG_URL, label: "Addon catalog", external: true },
+  ];
+  return site === "unseen" ? [{ label: "Stremboxd", href: stremboxdUrl("/"), external: false }, ...shared] : shared;
+}

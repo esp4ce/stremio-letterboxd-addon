@@ -32,7 +32,7 @@ export default function UnseenHome() {
           </div>
         </UnseenIntro>
       </main>
-      <Footer />
+      <Footer site="unseen" />
     </div>
   );
 }

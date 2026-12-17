@@ -5,24 +5,7 @@ import { usePathname } from "next/navigation";
 import { useSyncExternalStore, type ReactNode } from "react";
 import TransitionLink from "./TransitionLink";
 import ThemeToggle from "./ThemeToggle";
-import { stremboxdUrl, unseenPublicPath } from "../../lib/sites";
-
-type NavId = "overview" | "supporter" | "faq";
-
-type Site = "stremboxd" | "unseen";
-
-const NAV: { id: NavId; label: string; href: string; short?: string }[] = [
-  { id: "overview", label: "Overview", href: "/" },
-  { id: "supporter", label: "Supporter", href: "/#supporter" },
-  { id: "faq", label: "FAQ", href: "/faq" },
-];
-
-/** Unseen's address has its own pages (/, /configure); the offer and the FAQ are still Stremboxd's. */
-const UNSEEN_NAV: typeof NAV = [
-  { id: "overview", label: "Overview", href: "/" },
-  { id: "supporter", label: "Supporter", href: stremboxdUrl("/#supporter") },
-  { id: "faq", label: "FAQ", href: stremboxdUrl("/faq") },
-];
+import { SITE_NAV, unseenPublicPath, type NavId, type Site } from "../../lib/sites";
 
 function subscribeToHash(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -58,7 +41,6 @@ export default function SiteHeader({ children, site = "stremboxd" }: { children?
 
   // Inside a setup flow (the addon's or Unseen's), the install call to action would pull the member out of it.
   const inSetupFlow = pathname.startsWith("/configure") || pathname.startsWith("/unseen/setup");
-  const nav = unseen ? UNSEEN_NAV : NAV;
 
   return (
     <header className="relative z-10 mx-auto w-full max-w-[1600px] px-4 pb-4 pt-3.5 sm:px-6 lg:px-8">
@@ -73,7 +55,7 @@ export default function SiteHeader({ children, site = "stremboxd" }: { children?
 
         <nav aria-label="Main" className="order-3 w-full sm:order-2 sm:w-auto">
           <ul className="flex gap-0.5 rounded-card border border-line p-1">
-            {nav.map((item) => (
+            {SITE_NAV.map((item) => (
               <li key={item.id} className="flex-1 sm:flex-none">
                 {item.id === "faq" && !unseen ? (
                   <TransitionLink
@@ -94,14 +76,7 @@ export default function SiteHeader({ children, site = "stremboxd" }: { children?
                       active === item.id ? "bg-raised text-foreground" : "text-muted hover:text-foreground"
                     }`}
                   >
-                    {item.short ? (
-                      <>
-                        <span className="min-[400px]:hidden">{item.short}</span>
-                        <span className="hidden min-[400px]:inline">{item.label}</span>
-                      </>
-                    ) : (
-                      item.label
-                    )}
+                    {item.label}
                   </a>
                 )}
               </li>

@@ -24,7 +24,7 @@ function Frame({ children, step }: { children: ReactNode; step: number }) {
       <main id="main" className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col justify-center px-4 sm:px-6 lg:px-8">
         {children}
       </main>
-      <Footer />
+      <Footer site="unseen" />
     </div>
   );
 }
