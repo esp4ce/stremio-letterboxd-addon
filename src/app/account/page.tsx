@@ -9,6 +9,7 @@ import { ToastStack, useToasts } from "../components/Toasts";
 import { PendingLinkCodePanel, usePlatformLink, type LinkPlatform } from "../components/usePlatformLink";
 import { LetterboxdSignIn } from "../unseen/setup/AccountPanel";
 import { accountChangeMessage, deleteAccount, openAccount, PORTAL_URL, unlinkIdentity } from "../../lib/stremboxd-account";
+import { unseenUrl } from "../../lib/sites";
 import {
   readStremboxdLetterboxd,
   readUnseenSession,
@@ -204,8 +205,7 @@ export default function AccountPage() {
         </div>
         <p className="mt-6 text-[14px] text-dim">
           Signed up with Stremio or Nuvio?{" "}
-          {/* A full page load: the proxy sends /unseen/setup to Unseen's own address. */}
-          <a href="/unseen/setup" className="link-quiet">
+          <a href={unseenUrl("/configure")} className="link-quiet">
             Sign in from Unseen
           </a>
           .

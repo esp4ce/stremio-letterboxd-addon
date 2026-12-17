@@ -23,6 +23,7 @@ import { sendSupporterReason, type CheckoutOffer, type SupporterReason } from ".
 import { browserTimeZone, withBrowserTimeZone, withNativeSync } from "../../lib/native-sync";
 import { clearPurchasedOffer, peekCheckoutIntent, readPurchasedOffer } from "../../lib/supporter-storage";
 import { retryWhileRateLimited } from "../../lib/login-retry";
+import { unseenUrl } from "../../lib/sites";
 
 const TOAST_DURATION = 3000;
 // Subscriptions usually confirm within seconds; a Founder grant can land slower.
@@ -377,12 +378,12 @@ function ConfigureInner() {
       <>
         Preferences saved. Your Stremboxd addon in Stremio is managed by Unseen, so it wasn&apos;t changed here. Link this
         Stremio account on Unseen to keep it in sync.{" "}
-        <TransitionLink
-          href="/unseen/setup"
+        <a
+          href={unseenUrl("/configure")}
           className="whitespace-nowrap text-muted underline decoration-line-strong underline-offset-2 transition-colors hover:text-foreground"
         >
           Open Unseen →
-        </TransitionLink>
+        </a>
       </>
     );
     showToast(message, "upsell", 8000);
