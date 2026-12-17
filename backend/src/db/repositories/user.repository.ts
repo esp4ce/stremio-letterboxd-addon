@@ -143,6 +143,16 @@ export function createAccountWithIdentity(provider: Exclude<IdentityProvider, 'l
   })();
 }
 
+/** Marks an account just created on Unseen, for its conversion to Supporter (see getUnseenConversion). */
+export function markCreatedOnUnseen(userId: string): void {
+  getDb().prepare("UPDATE users SET created_via = 'unseen' WHERE id = ?").run(userId);
+}
+
+/** Keeps the first time supporter access was seen on this account; later calls change nothing. */
+export function markSupporterSeen(userId: string, at: Date): void {
+  getDb().prepare('UPDATE users SET supporter_since = ? WHERE id = ? AND supporter_since IS NULL').run(at.toISOString(), userId);
+}
+
 /**
  * Links a Letterboxd account no Stremboxd Account holds yet to this account (born from Stremio or
  * Nuvio): it keeps its id, so its Polar customer and its sessions stay as they are.

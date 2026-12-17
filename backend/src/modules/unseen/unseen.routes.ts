@@ -13,10 +13,9 @@ import { loginBodySchema } from '../auth/auth.schemas.js';
 import {
   AuthenticationError,
   authenticateLetterboxd,
-  recordLetterboxdSignIn,
   sendAuthenticationError,
 } from '../auth/auth.service.js';
-import { AccountLinkError, linkLetterboxdAccount, linkLetterboxdSignIn, signInWithPlatform } from './account-link.service.js';
+import { AccountLinkError, linkLetterboxdAccount, signInWithLetterboxd, signInWithPlatform } from './account-link.service.js';
 import { serverConfig } from '../../config/index.js';
 import { getEntitlement } from '../billing/billing.service.js';
 import { clearUnseenSessionCookie } from '../../lib/session-cookie.js';
@@ -282,7 +281,7 @@ export async function unseenRoutes(app: FastifyInstance) {
       if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
       try {
         const signIn = await authenticateLetterboxd(body.data.username, body.data.password, body.data.totp);
-        const user = request.accountUser ? await linkLetterboxdSignIn(request.accountUser, signIn) : recordLetterboxdSignIn(signIn);
+        const user = await signInWithLetterboxd(signIn, request.accountUser ?? null);
         await startUnseenSession(reply, user);
         return accountView(user);
       } catch (error) {
