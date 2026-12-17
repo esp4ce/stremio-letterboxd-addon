@@ -17,6 +17,7 @@ import { AddonWatchPanel } from "./AddonWatchPanel";
 import { BackupsPanel, type BackupsSource } from "./BackupsPanel";
 import { useStremioArrangement } from "./useStremioArrangement";
 import { useNuvioArrangement } from "./useNuvioArrangement";
+import { settingsRefusalOf, useSettingsDraft } from "./useSettingsDraft";
 import {
   confirmUnseenCheckout,
   readStremboxdLetterboxd,
@@ -114,8 +115,8 @@ function PlatformSwitch({ platforms, current, onChange }: { platforms: UnseenPla
 
 /**
  * Unseen's /configure, built as Stremboxd's: first the way in (link Stremio or Nuvio, or sign in
- * with Letterboxd), then the member's configuration in tabs — Addons (Arrangement and Hide seen),
- * Settings (Seen Set, addon watch), Accounts, Backups — with a side panel summing up the draft and
+ * with Letterboxd), then the member's configuration in tabs: Addons (Arrangement and Hide seen),
+ * Settings (Seen Set, addon watch), Accounts and Backups. A side panel sums up the draft and
  * its Apply. The session is an httpOnly cookie: a reload restores it, and a backend that is busy
  * or unreachable for a moment never signs the member out. Back from a checkout
  * (?checkout=success), it waits for supporter access first.
@@ -142,6 +143,7 @@ function UnseenConfigure() {
   const platforms = linkedPlatforms(session);
   const stremio = useStremioArrangement(token, platforms.includes("stremio"), notify);
   const nuvio = useNuvioArrangement(token, platforms.includes("nuvio"), notify);
+  const settings = useSettingsDraft(token, platforms.includes("stremio"));
 
   // A reload signs the member back in; back from a checkout, it then waits for supporter access.
   useEffect(() => {
@@ -368,6 +370,28 @@ function UnseenConfigure() {
           };
         })();
   const ready = arrangement.phase === "ready" || arrangement.phase === "applying";
+  const applying = arrangement.phase === "applying" || settings.saving;
+
+  /**
+   * Apply: the Settings tab's changes first, then the addons; a refused setting writes nothing.
+   * When only settings changed, the addons are not written again.
+   */
+  const apply = async () => {
+    if (arrangement.phase !== "ready" || settings.saving) return;
+    if (settings.changed) {
+      try {
+        await settings.save();
+      } catch (error) {
+        notify(settingsRefusalOf(error), "error");
+        return;
+      }
+      if (!arrangement.changed) {
+        notify("Saved. Your catalogs follow within a minute.", "success");
+        return;
+      }
+    }
+    await arrangement.apply();
+  };
 
   return (
     <>
@@ -382,12 +406,15 @@ function UnseenConfigure() {
           <>
             <ConfigureSummary
               title="Your addons"
-              rows={ready ? summary.rows : summary.rows.slice(0, 1)}
+              rows={[
+                ...(ready ? summary.rows : summary.rows.slice(0, 1)),
+                ...(settings.changed ? [{ label: "Settings", value: <span className="text-amber-400">Changed</span> }] : []),
+              ]}
               listTitle={`In ${PLATFORM_NAMES[platform]}, in this order`}
               list={ready ? summary.order.map((name, index) => ({ key: `${index}:${name}`, name })) : []}
             />
-            <button type="button" onClick={() => void arrangement.apply()} disabled={arrangement.phase !== "ready"} className="btn btn-primary w-full">
-              {arrangement.phase === "applying" ? "Applying…" : "Apply"}
+            <button type="button" onClick={() => void apply()} disabled={arrangement.phase !== "ready" || settings.saving} className="btn btn-primary w-full">
+              {applying ? "Applying…" : "Apply"}
             </button>
           </>
         }
@@ -411,8 +438,21 @@ function UnseenConfigure() {
 
         {current === "settings" && (
           <div className="space-y-8">
-            <SeenSetSettingsPanel token={token} letterboxd={{ linked: letterboxdOf(session) !== null, supporter: session.supporter }} notify={notify} />
-            <AddonWatchPanel token={token} refreshKey={stremio.writes + stremio.reloads} onChanged={stremio.written} notify={notify} />
+            {settings.draft && (
+              <SeenSetSettingsPanel
+                settings={settings.draft.seenSet}
+                letterboxd={{ linked: letterboxdOf(session) !== null, supporter: session.supporter }}
+                onChange={(seenSet) => settings.draft && settings.edit({ ...settings.draft, seenSet })}
+              />
+            )}
+            <AddonWatchPanel
+              token={token}
+              filterNewAddons={settings.draft?.filterNewAddons ?? null}
+              onFilterNewAddons={(filterNewAddons) => settings.draft && settings.edit({ ...settings.draft, filterNewAddons })}
+              refreshKey={stremio.writes + stremio.reloads}
+              onChanged={stremio.written}
+              notify={notify}
+            />
           </div>
         )}
 

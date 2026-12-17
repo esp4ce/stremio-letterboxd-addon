@@ -165,3 +165,8 @@ export async function restoreNuvio(token: UnseenToken): Promise<"restored" | "no
   const { status } = await call<{ status: "restored" | "nothing-to-restore" }>(token, "POST", "/unseen/nuvio/restore");
   return status;
 }
+
+/** True when Apply has something to write under Nuvio: the draft asks for other than the addons as read. */
+export function nuvioArrangementChanged(read: NuvioArrangementState, draft: NuvioArrangementState): boolean {
+  return JSON.stringify(nuvioApplyRequestOf(read)) !== JSON.stringify(nuvioApplyRequestOf(draft));
+}

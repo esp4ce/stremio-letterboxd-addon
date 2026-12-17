@@ -23,7 +23,7 @@ const hideSeenLabel = (addon: NuvioAddon) =>
 
 /**
  * The Addons tab under Nuvio (esp4ce/unseen-core#19): the member's Nuvio addons in their real
- * order, to arrange in one list — drag to reorder, rename or remove an addon, and rename or hide
+ * order, to arrange in one list: drag to reorder, rename or remove an addon, and rename or hide
  * its home rows. Each addon says what Hide seen can do with it on Nuvio. The side panel's Apply
  * writes the draft; when Nuvio refused Unseen's session, the member links Nuvio again.
  */

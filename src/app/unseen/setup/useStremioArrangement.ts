@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ToastItem } from "../../components/Toasts";
 import { applyChoices, listUnseenAddons, UnseenRequestError, type UnseenAddons, type UnseenCatalog, type UnseenToken } from "../../../lib/unseen-addons";
-import { applyRequestOf, arrangementOf, type ArrangementState } from "../../../lib/unseen-arrangement";
+import { applyRequestOf, arrangementChanged, arrangementOf, type ArrangementState } from "../../../lib/unseen-arrangement";
 import { allowanceOf, filterChoice, pausedCatalogs, withFirstChoices, type Allowance } from "../../../lib/unseen-allowance";
 
 export type ArrangementPhase = "loading" | "failed" | "ready" | "applying";
@@ -24,6 +24,8 @@ export function useStremioArrangement(
 ) {
   const [phase, setPhase] = useState<ArrangementPhase>("loading");
   const [state, setState] = useState<ArrangementState>(arrangementOf([]));
+  /** The addons as read, before any choice: what Apply compares the draft with. */
+  const [read, setRead] = useState<ArrangementState>(arrangementOf([]));
   const [allowance, setAllowance] = useState<Allowance>({ free: 3, counted: true });
   /** Bumped when the addons were rewritten (Apply, Backups, addon watch), to read them again. */
   const [reloads, setReloads] = useState(0);
@@ -40,6 +42,7 @@ export function useStremioArrangement(
       .then((view: UnseenAddons) => {
         if (cancelled) return;
         // A first visit starts with Cinemeta's popular catalogs ticked; nothing is written before Apply.
+        setRead(arrangementOf(view.addons));
         setState(withFirstChoices(arrangementOf(view.addons)));
         setAllowance(allowanceOf(view));
         setPhase("ready");
@@ -69,7 +72,7 @@ export function useStremioArrangement(
     setPhase("applying");
     try {
       await applyChoices(token, applyRequestOf(state));
-      notify("Done — restart Stremio or refresh its home", "success", NOTICE_MS);
+      notify("Done. Restart Stremio or refresh its home.", "success", NOTICE_MS);
       setOverAllowance(false);
       setWrites((n) => n + 1);
       setReloads((n) => n + 1);
@@ -93,6 +96,8 @@ export function useStremioArrangement(
     phase,
     busy,
     state,
+    /** True when Apply has something to write in Stremio. */
+    changed: arrangementChanged(read, state),
     /** Every other edit of the draft (order, removal, name, hidden row), ignored while busy. */
     edit: (next: ArrangementState) => !busy && setState(next),
     allowance,
