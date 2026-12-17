@@ -25,7 +25,9 @@ export class AccountChangeError extends Error {
 
 /**
  * Stremio leaves Unseen: the relay restores the member's addons, then forgets their key and
- * Library Mirror. When the Restore fails the relay forgets nothing, and nothing changes here.
+ * Library Mirror. When the Restore fails the relay forgets nothing, and nothing changes here,
+ * unless Stremio no longer takes the key: nothing can be restored with it, so the relay forgets
+ * the member all the same (esp4ce/unseen-core#43).
  */
 async function leaveUnseenOnStremio(stremioUserId: string): Promise<void> {
   try {
@@ -76,7 +78,8 @@ export async function unlinkIdentity(user: User, provider: IdentityProvider): Pr
 /**
  * Deletes the member's Stremboxd Account: Stremio leaves Unseen first (Restore, then the relay
  * forgets it), the relay forgets the Nuvio session, then the account goes with everything kept
- * for it. When the Restore fails nothing is deleted. A subscription is not cancelled: the member
+ * for it. When the Restore fails nothing is deleted, unless Stremio no longer takes the key (see
+ * leaveUnseenOnStremio). A subscription is not cancelled: the member
  * cancels it themselves.
  */
 export async function deleteAccount(user: User): Promise<void> {

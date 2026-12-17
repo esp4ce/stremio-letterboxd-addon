@@ -347,7 +347,8 @@ export default function AccountPage() {
         onClose={() => !busy && setConfirming(null)}
       >
         <p>
-          {hasStremio && "Unseen first puts your Stremio addons back as they were; if that fails, nothing is deleted. "}
+          {hasStremio &&
+            "Unseen first puts your Stremio addons back as they were; if that fails, nothing is deleted. If Stremio no longer lets Unseen in, the account is deleted anyway: remove and reinstall in Stremio the addons Unseen changed. "}
           Your linked accounts, settings, catalogs and library copies are deleted for good, and you&apos;re signed out.
         </p>
         {session.supporter ? (
