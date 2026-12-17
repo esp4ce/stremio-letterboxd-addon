@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ToastItem } from "../../components/Toasts";
-import { listAddonBackups, restoreAddons, undoLastWrite, type AddonBackup } from "../../../lib/unseen-addons";
+import { listAddonBackups, restoreAddons, undoLastWrite, type AddonBackup, type UnseenToken } from "../../../lib/unseen-addons";
 
 const REFRESH_HINT = "restart Stremio or refresh its home";
 
@@ -37,7 +37,7 @@ export function BackupsPanel({
   onChanged,
   notify,
 }: {
-  token: string;
+  token: UnseenToken;
   refreshKey: number;
   onChanged: () => void;
   notify: (message: string, tone: ToastItem["tone"], durationMs: number) => void;

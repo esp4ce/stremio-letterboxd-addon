@@ -1,11 +1,27 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { signJwtToken, signUserToken, verifyJwtToken } from '../../lib/jwt.js';
-import { findIdentity, findIdentityOfUser, type IdentityProvider } from '../../db/repositories/identity.repository.js';
-import { accountSessionMiddleware, sessionMiddleware } from '../../middleware/auth.middleware.js';
+import { findIdentityOfUser, listIdentitiesOfUser } from '../../db/repositories/identity.repository.js';
+import {
+  accountSessionMiddleware,
+  isForeignWrite,
+  optionalAccountSessionMiddleware,
+  readStremboxdSessionMember,
+  sessionMiddleware,
+} from '../../middleware/auth.middleware.js';
+import { loginBodySchema } from '../auth/auth.schemas.js';
+import {
+  AuthenticationError,
+  authenticateLetterboxd,
+  recordLetterboxdSignIn,
+  sendAuthenticationError,
+} from '../auth/auth.service.js';
+import { AccountLinkError, linkLetterboxdAccount, linkLetterboxdSignIn, signInWithPlatform } from './account-link.service.js';
 import { serverConfig } from '../../config/index.js';
-import { getEntitlement } from '../billing/billing.service.js';
-import { createAccountWithIdentity, findUserById, updateLastLogin, type User } from '../../db/repositories/user.repository.js';
+import { getEntitlement, getEntitlementStatus } from '../billing/billing.service.js';
+import { ENTITLED_SESSION_TTL_SECONDS } from '../../lib/entitlement.js';
+import { clearUnseenSessionCookie, setUnseenSessionCookie } from '../../lib/session-cookie.js';
+import { revokeUserSessions, type User } from '../../db/repositories/user.repository.js';
 import {
   applyChoices,
   autoSyncStremboxd,
@@ -56,20 +72,45 @@ async function pairingFromTicket(ticket: string): Promise<{ deviceCode: string; 
   return typeof deviceCode === 'string' && deviceCode && typeof nonce === 'string' && nonce ? { deviceCode, nonce } : null;
 }
 
-/** The Stremboxd Account this Stremio or Nuvio account signs in to, created on first link. */
-function signInWith(provider: Exclude<IdentityProvider, 'letterboxd'>, providerUserId: string): User {
-  const identity = findIdentity(provider, providerUserId);
-  const existing = identity ? findUserById(identity.userId) : null;
-  if (existing) {
-    updateLastLogin(existing.id);
-    return existing;
-  }
-  return createAccountWithIdentity(provider, providerUserId);
+/**
+ * Signs the member in to Unseen: the same token and lifetime as a persistent Stremboxd session,
+ * in the Unseen session cookie. The token is also returned for pages that still hold it in memory.
+ */
+async function startUnseenSession(reply: FastifyReply, user: User): Promise<string> {
+  const token = await signUserToken(
+    { userId: user.id, letterboxdId: user.letterboxd_id, username: user.letterboxd_username },
+    ENTITLED_SESSION_TTL_SECONDS,
+  );
+  setUnseenSessionCookie(reply, token);
+  return token;
 }
 
-/** Like a Letterboxd sign-in without a persisted session, the token is held in the page's memory only (see /auth/login). */
-function signUser(user: User): Promise<string> {
-  return signUserToken({ userId: user.id, letterboxdId: user.letterboxd_id, username: user.letterboxd_username });
+/** Who is signed in to Unseen, as the setup page shows it: providers only, never an account id. */
+async function sessionView(user: User, options: { fresh?: boolean } = {}) {
+  const identities = listIdentitiesOfUser(user.id).map(({ provider }) =>
+    provider === 'letterboxd' && user.letterboxd_username ? { provider, username: user.letterboxd_username } : { provider },
+  );
+  const { entitled } = await getEntitlementStatus(user.id, options);
+  return { identities, supporter: entitled };
+}
+
+/** A link or merge the member asked for and that was refused; nothing was changed. */
+function sendAccountLinkError(reply: FastifyReply, error: AccountLinkError) {
+  switch (error.code) {
+    case 'SUPPORTER_ACCESS_UNKNOWN':
+      return reply
+        .status(503)
+        .header('Retry-After', '30')
+        .send({ error: 'Your supporter access could not be checked, try again shortly', code: error.code });
+    case 'MERGE_NEEDS_SUPPORT':
+      return reply
+        .status(409)
+        .send({ error: 'Both accounts have a supporter subscription: contact support to merge them', code: error.code });
+    case 'LETTERBOXD_ALREADY_LINKED':
+      return reply.status(409).send({ error: 'This account already has another Letterboxd account', code: error.code });
+    case 'IDENTITY_CONFLICT':
+      return reply.status(409).send({ error: 'Both accounts are linked to a different account on the same platform', code: error.code });
+  }
 }
 
 function sendRelayUnavailable(reply: FastifyReply) {
@@ -149,6 +190,78 @@ const autoSyncBodySchema = z.object({ manifestUrl: z.string().min(1).max(2048) }
 const installUrlOf = (userId: string) => `${serverConfig.publicUrl}/stremio/${userId}/manifest.json`;
 
 export async function unseenRoutes(app: FastifyInstance) {
+  /**
+   * Restores the Unseen session on reload, and slides it: an active member never reaches its end.
+   * `?fresh=1` asks billing again, right after a checkout.
+   */
+  app.get(
+    '/unseen/session',
+    { preHandler: accountSessionMiddleware, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request: FastifyRequest<{ Querystring: { fresh?: string } }>, reply) => {
+      const user = request.accountUser!;
+      await startUnseenSession(reply, user);
+      return sessionView(user, { fresh: request.query.fresh === '1' });
+    },
+  );
+
+  /** The Letterboxd account signed in on Stremboxd in this browser, offered for a sign-in without password. */
+  app.get('/unseen/letterboxd/stremboxd-session', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => ({
+    username: (await readStremboxdSessionMember(request))?.letterboxd_username ?? null,
+  }));
+
+  /**
+   * Signs in to Unseen with the Letterboxd account signed in on Stremboxd, or links it to the
+   * account signed in to Unseen (merging the two when it is already a Stremboxd Account).
+   */
+  app.post(
+    '/unseen/letterboxd/stremboxd-session',
+    { preHandler: optionalAccountSessionMiddleware, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      // The Stremboxd cookie is read here whatever authenticated the Unseen session.
+      if (isForeignWrite(request)) return reply.status(403).send({ error: 'Forbidden origin' });
+      const member = await readStremboxdSessionMember(request);
+      if (!member) return reply.status(401).send({ error: 'No Stremboxd session', code: 'NO_STREMBOXD_SESSION' });
+      try {
+        const user = request.accountUser ? await linkLetterboxdAccount(request.accountUser, member) : member;
+        await startUnseenSession(reply, user);
+        return sessionView(user);
+      } catch (error) {
+        if (error instanceof AccountLinkError) return sendAccountLinkError(reply, error);
+        throw error;
+      }
+    },
+  );
+
+  /** The same, with the Letterboxd username and password (and 2FA code) as on /configure. */
+  app.post(
+    '/unseen/letterboxd/login',
+    { preHandler: optionalAccountSessionMiddleware, config: { rateLimit: { max: 3, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = loginBodySchema.safeParse(request.body);
+      if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+      try {
+        const signIn = await authenticateLetterboxd(body.data.username, body.data.password, body.data.totp);
+        const user = request.accountUser ? await linkLetterboxdSignIn(request.accountUser, signIn) : recordLetterboxdSignIn(signIn);
+        await startUnseenSession(reply, user);
+        return sessionView(user);
+      } catch (error) {
+        if (error instanceof AuthenticationError) {
+          const status = error.code === '2FA_REQUIRED' ? 400 : error.code === 'INVALID_CREDENTIALS' ? 401 : 503;
+          return sendAuthenticationError(reply, status, error);
+        }
+        if (error instanceof AccountLinkError) return sendAccountLinkError(reply, error);
+        throw error;
+      }
+    },
+  );
+
+  /** Signs out everywhere, like /auth/logout: a stolen copy of the token stops working too. */
+  app.post('/unseen/logout', { preHandler: accountSessionMiddleware }, async (request, reply) => {
+    revokeUserSessions(request.accountUser!.id);
+    clearUnseenSessionCookie(reply);
+    return { success: true };
+  });
+
   /** A signed-in member's request carried to the relay, for their linked Stremio account. */
   const memberRoute = (method: 'GET' | 'POST', url: string, max: number, call: (stremioUserId: string) => Promise<unknown>) =>
     app.route({
@@ -272,7 +385,7 @@ export async function unseenRoutes(app: FastifyInstance) {
 
   app.post(
     '/unseen/stremio/links',
-    { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
+    { preHandler: optionalAccountSessionMiddleware, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
     async (request, reply) => {
       const body = linkBodySchema.safeParse(request.body);
       const code = body.success ? await codeFromTicket(body.data.ticket) : null;
@@ -282,8 +395,10 @@ export async function unseenRoutes(app: FastifyInstance) {
         const link = await readStremioLink(code);
         if (link.status === 'pending') return { status: 'pending' };
 
-        return { status: 'linked', token: await signUser(signInWith('stremio', link.stremioUserId)) };
+        const user = await signInWithPlatform('stremio', link.stremioUserId, request.accountUser ?? null);
+        return { status: 'linked', token: await startUnseenSession(reply, user) };
       } catch (error) {
+        if (error instanceof AccountLinkError) return sendAccountLinkError(reply, error);
         if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
         throw error;
       }
@@ -307,7 +422,7 @@ export async function unseenRoutes(app: FastifyInstance) {
 
   app.post(
     '/unseen/nuvio/links',
-    { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
+    { preHandler: optionalAccountSessionMiddleware, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
     async (request, reply) => {
       const body = linkBodySchema.safeParse(request.body);
       const pairing = body.success ? await pairingFromTicket(body.data.ticket) : null;
@@ -316,8 +431,10 @@ export async function unseenRoutes(app: FastifyInstance) {
       try {
         const link = await readNuvioLink(pairing.deviceCode, pairing.nonce);
         if (link.status !== 'linked') return { status: link.status };
-        return { status: 'linked', token: await signUser(signInWith('nuvio', link.nuvioUserId)) };
+        const user = await signInWithPlatform('nuvio', link.nuvioUserId, request.accountUser ?? null);
+        return { status: 'linked', token: await startUnseenSession(reply, user) };
       } catch (error) {
+        if (error instanceof AccountLinkError) return sendAccountLinkError(reply, error);
         if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
         throw error;
       }

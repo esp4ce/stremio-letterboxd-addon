@@ -7,6 +7,7 @@ import { StremioLinkCodePanel } from "../../components/StremioLinkCodePanel";
 import { NuvioLinkCodePanel } from "../../components/NuvioLinkCodePanel";
 import { ConfigureSteps } from "../../configure/components/ConfigureSteps";
 import { HideSeenStep } from "./HideSeenStep";
+import { AccountPanel, LetterboxdSignIn } from "./AccountPanel";
 import { ToastStack, useToasts } from "../../components/Toasts";
 import { SITE_URL } from "../../../lib/seo";
 import {
@@ -17,6 +18,14 @@ import {
   type UnseenLinkCode,
   type UnseenNuvioCode,
 } from "../../../lib/unseen-link";
+import {
+  accountErrorMessage,
+  readStremboxdLetterboxd,
+  readUnseenSession,
+  signOutOfUnseen,
+  UnseenAccountError,
+  type UnseenSession,
+} from "../../../lib/unseen-session";
 
 /** Unseen's setup, as on /unseen/setup: link, choose catalogs, settings, apply. */
 const UNSEEN_STEPS = ["Link", "Choose catalogs", "Settings", "Apply"] as const;
@@ -29,7 +38,7 @@ const FEATURES = [
 ] as const;
 
 type Platform = "Stremio" | "Nuvio";
-type Step = "idle" | Platform | "linked";
+type Step = "restoring" | "idle" | Platform;
 type PendingCode = { platform: "Stremio"; code: UnseenLinkCode } | { platform: "Nuvio"; code: UnseenNuvioCode };
 
 /** Same frame as /configure: header, step progress, a centred column, the shared footer. */
@@ -46,20 +55,43 @@ function Frame({ children, step }: { children: ReactNode; step: number }) {
   );
 }
 
+const NOTICE_MS = 6000;
+
+const hasIdentity = (session: UnseenSession | null, provider: "stremio" | "nuvio") =>
+  Boolean(session?.identities.some((identity) => identity.provider === provider));
+
 /**
- * Unseen setup, step 1: link Stremio or Nuvio. Linking creates the member's Stremboxd
- * Account (or signs them back in to it). The session token stays in this page's
- * memory, like a Letterboxd sign-in without "Stay signed in".
+ * Unseen setup, step 1: link Stremio or Nuvio, or sign in with Letterboxd. Linking creates the
+ * member's Stremboxd Account (or signs them back in to it, or joins the account already signed in).
+ * The session is an httpOnly cookie, as long-lived as a Stremboxd session: a reload restores it.
  */
 export default function UnseenSetup() {
-  const [step, setStep] = useState<Step>("idle");
+  const [step, setStep] = useState<Step>("restoring");
   const [pending, setPending] = useState<PendingCode | null>(null);
-  const [linked, setLinked] = useState<Platform | null>(null);
-  const [session, setSession] = useState<string | null>(null);
+  const [session, setSession] = useState<UnseenSession | null>(null);
+  /** The token the last link returned, for browsers that keep no cookie; null relies on the cookie. */
+  const [token, setToken] = useState<string | null>(null);
+  const [stremboxdUsername, setStremboxdUsername] = useState<string | null>(null);
   const { toasts, show: showToast, dismiss: dismissToast } = useToasts();
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // A reload signs the member back in: no need to link again.
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([readUnseenSession().catch(() => null), readStremboxdLetterboxd()]).then(([restored, username]) => {
+      if (cancelled) return;
+      setSession(restored);
+      setStremboxdUsername(username);
+      setStep("idle");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const notify = (message: string, tone: "error" | "success") => showToast(message, tone, NOTICE_MS);
 
   const link = async (platform: Platform) => {
     setStep(platform);
@@ -69,21 +101,22 @@ export default function UnseenSetup() {
       if (platform === "Stremio") {
         const code = await requestStremioLinkCode();
         setPending({ platform, code });
-        setSession(await waitForStremioLink(code.ticket, controller.signal));
+        setToken(await waitForStremioLink(code.ticket, controller.signal));
       } else {
         const code = await requestNuvioLinkCode();
         setPending({ platform, code });
-        setSession(await waitForNuvioLink(code.ticket, controller.signal, { intervalMs: code.pollIntervalMs }));
+        setToken(await waitForNuvioLink(code.ticket, controller.signal, { intervalMs: code.pollIntervalMs }));
       }
-      setLinked(platform);
-      setStep("linked");
-    } catch {
-      setStep("idle");
+      // Linking may have joined or merged accounts: the session says which identities are linked now.
+      setSession((await readUnseenSession().catch(() => null)) ?? { identities: [{ provider: platform === "Stremio" ? "stremio" : "nuvio" }], supporter: false });
+    } catch (error) {
       // A cancel is a deliberate abort, not a failure worth an error message.
       if (!controller.signal.aborted) {
-        showToast("Linking failed or timed out. Request a new code and try again.", "error", 6000);
+        const reason = error instanceof UnseenAccountError ? accountErrorMessage(error.code) : null;
+        notify(reason ?? "Linking failed or timed out. Request a new code and try again.", "error");
       }
     } finally {
+      setStep("idle");
       setPending(null);
       abortRef.current = null;
     }
@@ -91,15 +124,47 @@ export default function UnseenSetup() {
 
   const cancel = () => abortRef.current?.abort();
 
-  if (step === "linked" && linked === "Stremio" && session) {
+  const signOut = async () => {
+    try {
+      await signOutOfUnseen();
+      setSession(null);
+      setToken(null);
+    } catch {
+      notify("Signing out failed. Try again in a moment.", "error");
+    }
+  };
+
+  /** A sign-in or link through Letterboxd: the session may now be another account's (merge). */
+  const onSession = (next: UnseenSession) => {
+    setSession(next);
+    setToken(null);
+  };
+
+  if (step === "restoring") {
     return (
-      <Frame step={2}>
-        <HideSeenStep token={session} />
+      <Frame step={1}>
+        <p className="py-10 text-center text-[16px] text-muted" role="status">
+          Loading…
+        </p>
       </Frame>
     );
   }
 
-  if (step === "linked") {
+  const accountPanel = session && (
+    <AccountPanel session={session} stremboxdUsername={stremboxdUsername} onSession={onSession} onSignOut={() => void signOut()} notify={notify} />
+  );
+
+  if (session && hasIdentity(session, "stremio")) {
+    return (
+      <Frame step={2}>
+        {accountPanel}
+        <HideSeenStep token={token} />
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      </Frame>
+    );
+  }
+
+  if (session && hasIdentity(session, "nuvio") && !pending && step === "idle") {
     return (
       <Frame step={1}>
         <div className="mx-auto w-full max-w-[640px] py-6">
@@ -110,7 +175,7 @@ export default function UnseenSetup() {
             </svg>
           </div>
           <h1 className="mt-6 text-center text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[48px]">
-            {linked} is linked.
+            Nuvio is linked.
           </h1>
           <p className="mt-4 text-center text-[18px] text-muted" role="status">
             Your Stremboxd account is ready.
@@ -122,6 +187,8 @@ export default function UnseenSetup() {
             </a>
           </p>
         </div>
+        {accountPanel}
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
       </Frame>
     );
   }
@@ -164,6 +231,12 @@ export default function UnseenSetup() {
                     See what Supporter adds
                   </a>
                 </div>
+                {!session && (
+                  <div className="mt-6">
+                    <p className="mb-3 text-[14px] text-dim">Already on Stremboxd?</p>
+                    <LetterboxdSignIn stremboxdUsername={stremboxdUsername} linking={false} onSession={onSession} notify={notify} />
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -181,6 +254,7 @@ export default function UnseenSetup() {
           ))}
         </ol>
       </div>
+      {accountPanel}
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </Frame>
   );

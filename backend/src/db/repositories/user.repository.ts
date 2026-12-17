@@ -68,10 +68,19 @@ export interface UpdateUserInput {
   preferences?: string;
 }
 
+/**
+ * Every read of an account: its Letterboxd id comes from its Letterboxd identity (ADR 0006,
+ * step 2). users.letterboxd_id is still written, as profile data, but no longer read.
+ */
+const SELECT_USER = `
+  SELECT u.id, i.provider_user_id AS letterboxd_id, u.letterboxd_username, u.letterboxd_display_name,
+         u.encrypted_refresh_token, u.tier, u.created_at, u.updated_at, u.last_login_at, u.token_expires_at,
+         u.preferences, u.session_epoch, u.installed_at
+  FROM users u
+  LEFT JOIN identities i ON i.user_id = u.id AND i.provider = 'letterboxd'`;
+
 export function findUserById(id: string): User | null {
-  const db = getDb();
-  const stmt = db.prepare('SELECT * FROM users WHERE id = ?');
-  return (stmt.get(id) as User) ?? null;
+  return (getDb().prepare(`${SELECT_USER} WHERE u.id = ?`).get(id) as User) ?? null;
 }
 
 /** The account, only if it has a Letterboxd identity; null otherwise. */
@@ -80,15 +89,17 @@ export function findMemberById(id: string): Member | null {
   return user && isMember(user) ? user : null;
 }
 
+/** The account this Letterboxd id signs in to, found by its Letterboxd identity. */
 export function findUserByLetterboxdId(letterboxdId: string): Member | null {
-  const db = getDb();
-  const stmt = db.prepare('SELECT * FROM users WHERE letterboxd_id = ?');
-  return (stmt.get(letterboxdId) as Member) ?? null;
+  const user = getDb().prepare(`${SELECT_USER} WHERE i.provider_user_id = ?`).get(letterboxdId) as User | undefined;
+  return user && isMember(user) ? user : null;
 }
 
 export function findUserByLetterboxdUsername(username: string): Member | null {
-  const db = getDb();
-  return (db.prepare('SELECT * FROM users WHERE letterboxd_username = ?').get(username) as Member) ?? null;
+  const user = getDb()
+    .prepare(`${SELECT_USER} WHERE u.letterboxd_username = ? AND i.provider_user_id IS NOT NULL`)
+    .get(username) as User | undefined;
+  return user && isMember(user) ? user : null;
 }
 
 export function createUser(input: CreateUserInput): Member {
@@ -115,7 +126,7 @@ export function createUser(input: CreateUserInput): Member {
       input.tokenExpiresAt?.toISOString() ?? null
     ) as Member;
     linkIdentity(user.id, 'letterboxd', input.letterboxdId);
-    return user;
+    return findMemberById(user.id)!;
   })();
 }
 
@@ -126,9 +137,34 @@ export function createUser(input: CreateUserInput): Member {
 export function createAccountWithIdentity(provider: Exclude<IdentityProvider, 'letterboxd'>, providerUserId: string): User {
   const db = getDb();
   return db.transaction(() => {
-    const user = db.prepare('INSERT INTO users DEFAULT VALUES RETURNING *').get() as User;
-    linkIdentity(user.id, provider, providerUserId);
-    return user;
+    const { id } = db.prepare('INSERT INTO users DEFAULT VALUES RETURNING id').get() as { id: string };
+    linkIdentity(id, provider, providerUserId);
+    return findUserById(id)!;
+  })();
+}
+
+/**
+ * Links a Letterboxd account no Stremboxd Account holds yet to this account (born from Stremio or
+ * Nuvio): it keeps its id, so its Polar customer and its sessions stay as they are.
+ */
+export function attachLetterboxd(userId: string, input: CreateUserInput): Member {
+  const db = getDb();
+  return db.transaction(() => {
+    db.prepare(`
+      UPDATE users
+      SET letterboxd_id = ?, letterboxd_username = ?, letterboxd_display_name = ?, encrypted_refresh_token = ?,
+          token_expires_at = ?, tier = 2, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(
+      input.letterboxdId,
+      input.letterboxdUsername,
+      input.letterboxdDisplayName ?? null,
+      encrypt(input.refreshToken),
+      input.tokenExpiresAt?.toISOString() ?? null,
+      userId
+    );
+    linkIdentity(userId, 'letterboxd', input.letterboxdId);
+    return findMemberById(userId)!;
   })();
 }
 
@@ -164,14 +200,8 @@ export function updateUser(id: string, input: UpdateUserInput): User | null {
   updates.push("updated_at = datetime('now')");
   values.push(id);
 
-  const stmt = db.prepare(`
-    UPDATE users
-    SET ${updates.join(', ')}
-    WHERE id = ?
-    RETURNING *
-  `);
-
-  return (stmt.get(...values) as User) ?? null;
+  db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...values);
+  return findUserById(id);
 }
 
 export function updateLastLogin(id: string): void {
@@ -206,7 +236,7 @@ export function upsertTier1User(letterboxdId: string, username: string, displayN
       RETURNING *
     `).get(letterboxdId, username, displayName ?? null) as Member;
     linkIdentity(user.id, 'letterboxd', letterboxdId);
-    return user;
+    return findMemberById(user.id)!;
   })();
 }
 

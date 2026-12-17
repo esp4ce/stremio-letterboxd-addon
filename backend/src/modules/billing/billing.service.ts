@@ -11,6 +11,7 @@ import {
   type CheckoutOffer,
 } from '../../lib/polar.js';
 import { isSupporter } from '../../lib/entitlement.js';
+import { listAbsorbedIds } from '../../db/repositories/account-merge.repository.js';
 import { createCache } from '../../lib/cache.js';
 
 const logger = createChildLogger('billing-service');
@@ -21,6 +22,8 @@ const logger = createChildLogger('billing-service');
  * means checkout proceeds without a prefilled email.
  */
 async function fetchEmailBestEffort(user: User): Promise<string | undefined> {
+  // An account born from Stremio or Nuvio has no Letterboxd profile to read it from.
+  if (!user.encrypted_refresh_token) return undefined;
   try {
     const refreshToken = getDecryptedRefreshToken(user);
     const tokens = await callTokenEndpoint('refresh_token', () => refreshAccessToken(refreshToken));
@@ -57,7 +60,10 @@ export class FounderUnavailableError extends Error {
   }
 }
 
-export async function startCheckout(user: User, offer: CheckoutOffer = 'supporter'): Promise<string> {
+/** Where Polar sends the member back to: Stremboxd's settings, or Unseen's setup page. */
+export type BillingReturn = 'configure' | 'unseen';
+
+export async function startCheckout(user: User, offer: CheckoutOffer = 'supporter', returnTo: BillingReturn = 'configure'): Promise<string> {
   if (offer === 'founder') {
     if (!isFounderConfigured) throw new FounderUnavailableError('not_configured');
     // Checked here, not reserved: two checkouts opened at seat 19 can both complete,
@@ -65,13 +71,29 @@ export async function startCheckout(user: User, offer: CheckoutOffer = 'supporte
     if ((await countFounderSeatsSold()) >= FOUNDER_SEATS) throw new FounderUnavailableError('sold_out');
   }
   const email = await fetchEmailBestEffort(user);
-  return createCheckout({ userId: user.id, email, offer });
+  return createCheckout({ userId: user.id, email, offer, returnTo });
 }
 
 // ─── Portal ────────────────────────────────────────────────────────────────
 
-export function getPortalUrl(userId: string): Promise<string | null> {
-  return createPortalUrl(userId);
+/**
+ * The portal of the Polar customer holding this account's subscription. An account that absorbed
+ * another (account merge) may hold it under the absorbed id, which Polar never lets us change:
+ * the customer with supporter access goes first, then any customer Polar knows.
+ */
+export async function getPortalUrl(userId: string, returnTo: BillingReturn = 'configure'): Promise<string | null> {
+  const absorbed = listAbsorbedIds(userId);
+  if (absorbed.length === 0) return createPortalUrl(userId, returnTo);
+
+  const ids = [userId, ...absorbed];
+  const states = await Promise.all(ids.map((id) => getCustomerState(id)));
+  const supporterIndex = states.findIndex((state) => isSupporter(state));
+  const ordered = supporterIndex >= 0 ? [ids[supporterIndex]!, ...ids.filter((_, i) => i !== supporterIndex)] : ids;
+  for (const id of ordered) {
+    const url = await createPortalUrl(id, returnTo);
+    if (url) return url;
+  }
+  return null;
 }
 
 // ─── Entitlement ───────────────────────────────────────────────────────────
@@ -110,6 +132,21 @@ export function clearEntitlementCache(): void {
   entitlementCache.clear();
 }
 
+/** Drops what is known of one account's access, after its Polar customers changed (account merge). */
+export function forgetEntitlement(userId: string): void {
+  entitlementCache.delete(userId);
+}
+
+/**
+ * Supporter access of the account, or of any account merged into it: Polar keeps each one's
+ * subscription under its own external id.
+ */
+async function isAnySupporter(userId: string): Promise<boolean> {
+  const ids = [userId, ...listAbsorbedIds(userId)];
+  const states = await Promise.all(ids.map((id) => getCustomerState(id)));
+  return states.some((state) => isSupporter(state));
+}
+
 /** Use wherever a negative answer triggers a destructive action; see getEntitlement() for the simple case. */
 export async function getEntitlementStatus(
   userId: string,
@@ -144,7 +181,7 @@ async function lookUpEntitlement(
   now: number
 ): Promise<EntitlementStatus> {
   try {
-    const entitled = isSupporter(await getCustomerState(userId));
+    const entitled = await isAnySupporter(userId);
     entitlementCache.set(userId, { entitled, trustworthy: true, fetchedAt: now, attemptedAt: now });
     return { entitled, trustworthy: true };
   } catch (err) {

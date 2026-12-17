@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import TransitionLink from "./TransitionLink";
 import InfoBubble from "./InfoBubble";
 import CheckoutLoginDialog from "./CheckoutLoginDialog";
-import { openCheckout, fetchOffer, CheckoutError, type CheckoutOffer, type Offer } from "../../lib/billing";
+import { openCheckout, fetchOffer, CheckoutError, type CheckoutOffer, type CheckoutOptions, type Offer } from "../../lib/billing";
 import { track } from "../../lib/analytics";
 import { OFFERS } from "../../lib/offers";
 import { rememberPurchasedOffer, takeCheckoutIntent } from "../../lib/supporter-storage";
@@ -67,9 +67,14 @@ export type CheckoutNotice = (message: ReactNode, tone: "error" | "info") => voi
 
 /**
  * The checkout of either offer: offer lookup, Polar overlay and the login hand-off (401). After a
- * purchase, `onPurchased` runs; by default /configure welcomes the new Supporter.
+ * purchase, `onPurchased` runs; by default /configure welcomes the new Supporter. With
+ * `session: "unseen"`, the purchase is for the account signed in to Unseen: no Letterboxd sign-in.
  */
-export function useSupporterCheckout(notify: CheckoutNotice, onPurchased?: (offer: CheckoutOffer) => void) {
+export function useSupporterCheckout(
+  notify: CheckoutNotice,
+  onPurchased?: (offer: CheckoutOffer) => void,
+  options: CheckoutOptions = {},
+) {
   const router = useRouter();
   const [opening, setOpening] = useState(false);
   const [offer, setOffer] = useState<Offer | null>(null);
@@ -96,7 +101,7 @@ export function useSupporterCheckout(notify: CheckoutNotice, onPurchased?: (offe
         rememberPurchasedOffer(offerKind);
         if (onPurchased) onPurchased(offerKind);
         else router.push("/configure?checkout=success");
-      }, offerKind);
+      }, offerKind, options);
     } catch (err) {
       const notLoggedIn = err instanceof CheckoutError && err.status === 401;
       const soldOut = err instanceof CheckoutError && err.status === 410;
@@ -104,6 +109,8 @@ export function useSupporterCheckout(notify: CheckoutNotice, onPurchased?: (offe
       if (soldOut) {
         notify("All Founder seats are gone. The yearly plan is still here.", "info");
         setOffer((current) => (current ? { ...current, founderAvailable: false } : { founderAvailable: false }));
+      } else if (notLoggedIn && options.session === "unseen") {
+        notify("Your session ended. Reload the page to sign in again.", "error");
       } else if (notLoggedIn) {
         // Sign in right here, then the checkout reopens: no trip to /configure.
         setLoginFor(offerKind);

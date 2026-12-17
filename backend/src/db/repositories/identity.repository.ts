@@ -31,3 +31,12 @@ export function linkIdentity(userId: string, provider: IdentityProvider, provide
     .prepare('INSERT INTO identities (user_id, provider, provider_user_id) VALUES (?, ?, ?)')
     .run(userId, provider, providerUserId);
 }
+
+/** Every platform account linked to a Stremboxd Account: Letterboxd, then Stremio, then Nuvio. */
+export function listIdentitiesOfUser(userId: string): Identity[] {
+  const rows = getDb()
+    .prepare(`SELECT user_id, provider, provider_user_id FROM identities WHERE user_id = ?
+     ORDER BY CASE provider WHEN 'letterboxd' THEN 0 WHEN 'stremio' THEN 1 ELSE 2 END, created_at`)
+    .all(userId) as Array<{ user_id: string; provider: IdentityProvider; provider_user_id: string }>;
+  return rows.map((row) => ({ userId: row.user_id, provider: row.provider, providerUserId: row.provider_user_id }));
+}
