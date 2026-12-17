@@ -484,6 +484,73 @@ export function getCatalogBreakdown(days: number = 30): CatalogBreakdownEntry[] 
   ).all(since) as CatalogBreakdownEntry[];
 }
 
+// ─── Unseen conversion ─────────────────────────────────────────────────────
+
+/** A Stremboxd Account counts as converted when seen a Supporter within this many days of its creation. */
+export const CONVERSION_WINDOW_DAYS = 30;
+
+export interface ConversionCohort {
+  accounts: number;
+  converted: number;
+  /** converted / accounts, rounded to 3 decimals; null without any account. */
+  rate: number | null;
+}
+
+export interface UnseenConversion extends ConversionCohort {
+  windowDays: number;
+  /** Accounts created on Unseen less than 30 days ago: not measurable yet, left out of the rate. */
+  pending: number;
+  /** The same, per month the accounts were created (UTC, YYYY-MM). */
+  byMonth: Array<ConversionCohort & { month: string }>;
+}
+
+const rateOf = (converted: number, accounts: number) => (accounts === 0 ? null : Math.round((converted / accounts) * 1000) / 1000);
+
+/**
+ * Free → Supporter conversion at D+30 of the Stremboxd Accounts created on Unseen
+ * (users.created_via = 'unseen'): of those created at least 30 days ago, the share first seen a
+ * Supporter (users.supporter_since) within 30 days of their creation. Counts only, no account.
+ *
+ * The same, straight on the database (now = the time of the measure):
+ *   SELECT COUNT(*) AS accounts,
+ *          SUM(supporter_since IS NOT NULL AND julianday(supporter_since) - julianday(created_at) <= 30) AS converted
+ *   FROM users
+ *   WHERE created_via = 'unseen' AND julianday(created_at) <= julianday('now') - 30;
+ *
+ * supporter_since is when Stremboxd first saw the access, not when Polar took the payment: an
+ * Unseen member's access is read each time their catalogs are served, so the two are minutes
+ * apart for an active member. An account merged into a Letterboxd account is gone from both counts.
+ */
+export function getUnseenConversion(now: Date = new Date()): UnseenConversion {
+  const db = getDb();
+  const at = now.toISOString();
+  const rows = db.prepare(
+    `SELECT strftime('%Y-%m', created_at) AS month,
+            COUNT(*) AS accounts,
+            SUM(supporter_since IS NOT NULL AND julianday(supporter_since) - julianday(created_at) <= ?) AS converted
+     FROM users
+     WHERE created_via = 'unseen' AND julianday(created_at) <= julianday(?) - ?
+     GROUP BY month ORDER BY month`
+  ).all(CONVERSION_WINDOW_DAYS, at, CONVERSION_WINDOW_DAYS) as Array<{ month: string; accounts: number; converted: number }>;
+  const pending = countQuery(
+    db,
+    `SELECT COUNT(*) AS count FROM users WHERE created_via = 'unseen' AND julianday(created_at) > julianday(?) - ?`,
+    at,
+    CONVERSION_WINDOW_DAYS,
+  );
+
+  const accounts = rows.reduce((sum, row) => sum + row.accounts, 0);
+  const converted = rows.reduce((sum, row) => sum + row.converted, 0);
+  return {
+    windowDays: CONVERSION_WINDOW_DAYS,
+    accounts,
+    converted,
+    rate: rateOf(converted, accounts),
+    pending,
+    byMonth: rows.map((row) => ({ ...row, rate: rateOf(row.converted, row.accounts) })),
+  };
+}
+
 // Metrics are only read through the dashboard, whose queries scan every event
 // in the window synchronously (better-sqlite3) and freeze the whole API while
 // they run. A short window keeps those scans cheap.

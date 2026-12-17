@@ -11,6 +11,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 let db: Database.Database | null = null;
 
+/** A migration file containing this line runs with foreign keys off (see runMigrations). */
+const FOREIGN_KEYS_OFF_MARKER = /^-- migrate: foreign-keys-off$/m;
+
 export function getDb(): Database.Database {
   if (!db) {
     throw new Error('Database not initialized. Call initDb() first.');
@@ -42,7 +45,7 @@ export function initDb(): Database.Database {
   return db;
 }
 
-function runMigrations(database: Database.Database): void {
+export function runMigrations(database: Database.Database): void {
   const migrationsDir = join(__dirname, 'migrations');
 
   database.exec(`
@@ -79,11 +82,27 @@ function runMigrations(database: Database.Database): void {
     }
 
     const sql = readFileSync(join(migrationsDir, file), 'utf-8');
+    const foreignKeysOff = FOREIGN_KEYS_OFF_MARKER.test(sql);
+    // PRAGMA foreign_keys is a no-op inside a transaction, so a migration that
+    // rebuilds a referenced table asks for it here; otherwise its DROP TABLE
+    // would cascade into every table pointing at it.
+    const foreignKeysWereOn = database.pragma('foreign_keys', { simple: true }) === 1;
+    if (foreignKeysOff) database.pragma('foreign_keys = OFF');
 
-    database.transaction(() => {
-      database.exec(sql);
-      database.prepare('INSERT INTO migrations (name) VALUES (?)').run(file);
-    })();
+    try {
+      database.transaction(() => {
+        database.exec(sql);
+        if (foreignKeysOff) {
+          const violations = database.pragma('foreign_key_check') as unknown[];
+          if (violations.length > 0) {
+            throw new Error(`Migration ${file} leaves ${violations.length} foreign key violation(s)`);
+          }
+        }
+        database.prepare('INSERT INTO migrations (name) VALUES (?)').run(file);
+      })();
+    } finally {
+      if (foreignKeysOff && foreignKeysWereOn) database.pragma('foreign_keys = ON');
+    }
 
     logger.info({ migration: file }, 'Applied migration');
   }

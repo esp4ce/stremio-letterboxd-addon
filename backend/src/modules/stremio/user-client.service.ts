@@ -4,7 +4,7 @@ import {
   refreshAccessToken,
   UpstreamError,
 } from '../letterboxd/letterboxd.client.js';
-import { getDecryptedRefreshToken, updateUser, User } from '../../db/repositories/user.repository.js';
+import { getDecryptedRefreshToken, updateUser, type Member } from '../../db/repositories/user.repository.js';
 import { createCache, userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
 import { throttled } from '../../lib/retry.js';
 import { callTokenEndpoint } from '../../lib/token-endpoint.js';
@@ -28,7 +28,7 @@ const logger = createChildLogger('user-client-service');
  * Reuses a cached token if still valid (60s margin), otherwise refreshes.
  * All calls are throttled to respect rate limits.
  */
-export async function createClientForUser(user: User): Promise<AuthenticatedClient> {
+export async function createClientForUser(user: Member): Promise<AuthenticatedClient> {
   // Check cached client — reuse if token still valid (60s margin)
   const cached = userClientCache.get(user.id);
   if (cached && cached.expiresAt > Date.now() + 60_000) {
@@ -58,13 +58,13 @@ const rejectedRefreshes = createCache<{ token: string | null; until: number }>({
   ttl: REJECTED_REFRESH_TTL_MS,
 });
 
-function isKnownRejected(user: User): boolean {
+function isKnownRejected(user: Member): boolean {
   const rejected = rejectedRefreshes.get(user.id);
   return rejected?.token === user.encrypted_refresh_token && Date.now() < rejected.until;
 }
 
 /** Trades the member's refresh token for a new client and caches it. */
-async function refreshClient(user: User): Promise<AuthenticatedClient> {
+async function refreshClient(user: Member): Promise<AuthenticatedClient> {
   if (isKnownRejected(user)) throw new SessionExpiredError(user.id);
   const refreshToken = getDecryptedRefreshToken(user);
   let tokens;
@@ -144,7 +144,7 @@ function throttledClient(client: AuthenticatedClient): AuthenticatedClient {
 /**
  * Get the set of IMDb IDs the user has watched (cached 5 min).
  */
-export async function getWatchedImdbIds(user: User): Promise<Set<string>> {
+export async function getWatchedImdbIds(user: Member): Promise<Set<string>> {
   const cached = watchedImdbCache.get(user.id);
   if (cached) return cached.ids;
 

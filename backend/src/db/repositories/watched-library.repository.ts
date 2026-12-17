@@ -96,6 +96,19 @@ export function findWatchedFilms(userId: string): LibraryFilm[] {
   }));
 }
 
+/** The IMDb ids of the member's flagged films, series apart: no date, rating nor detail. */
+export function findWatchedImdbIds(userId: string): { movies: string[]; series: string[] } {
+  const rows = getDb()
+    .prepare(
+      `SELECT f.imdb_id, f.is_series FROM watched_films w JOIN films f ON f.id = w.film_id WHERE w.user_id = ?`,
+    )
+    .all(userId) as Array<{ imdb_id: string; is_series: number }>;
+  const movies: string[] = [];
+  const series: string[] = [];
+  for (const row of rows) (row.is_series === 1 ? series : movies).push(row.imdb_id);
+  return { movies, series };
+}
+
 export function findLibraryState(userId: string): LibraryState | null {
   const row = getDb().prepare('SELECT * FROM watched_libraries WHERE user_id = ?').get(userId) as
     | { watermark: number; full_cursor: string | null; complete: number; last_read_at: number;

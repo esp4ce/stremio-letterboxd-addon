@@ -1,5 +1,6 @@
 import { getDb } from '../index.js';
 import { encrypt, decrypt } from '../../lib/crypto.js';
+import { linkIdentity, unlinkIdentityUnlessLast, type IdentityProvider } from './identity.repository.js';
 
 export interface UserPreferences {
   catalogs: { watchlist: boolean; diary: boolean; friends: boolean; popular: boolean; top250: boolean; likedFilms: boolean; recommended: boolean; watched?: boolean };
@@ -30,8 +31,9 @@ export interface UserPreferences {
 
 export interface User {
   id: string;
-  letterboxd_id: string;
-  letterboxd_username: string;
+  /** null for a Stremboxd Account created from another Linked Identity (ADR 0006). */
+  letterboxd_id: string | null;
+  letterboxd_username: string | null;
   letterboxd_display_name: string | null;
   encrypted_refresh_token: string | null;
   tier: number;
@@ -42,6 +44,13 @@ export interface User {
   preferences: string | null;
   session_epoch: number;
   installed_at: string | null;
+}
+
+/** A Stremboxd Account with a Letterboxd identity: the only kind Letterboxd features serve. */
+export type Member = User & { letterboxd_id: string; letterboxd_username: string };
+
+export function isMember(user: User): user is Member {
+  return user.letterboxd_id !== null && user.letterboxd_username !== null;
 }
 
 export interface CreateUserInput {
@@ -59,24 +68,41 @@ export interface UpdateUserInput {
   preferences?: string;
 }
 
+/**
+ * Every read of an account: its Letterboxd id comes from its Letterboxd identity (ADR 0006,
+ * step 2). users.letterboxd_id is still written, as profile data, but no longer read.
+ */
+const SELECT_USER = `
+  SELECT u.id, i.provider_user_id AS letterboxd_id, u.letterboxd_username, u.letterboxd_display_name,
+         u.encrypted_refresh_token, u.tier, u.created_at, u.updated_at, u.last_login_at, u.token_expires_at,
+         u.preferences, u.session_epoch, u.installed_at
+  FROM users u
+  LEFT JOIN identities i ON i.user_id = u.id AND i.provider = 'letterboxd'`;
+
 export function findUserById(id: string): User | null {
-  const db = getDb();
-  const stmt = db.prepare('SELECT * FROM users WHERE id = ?');
-  return (stmt.get(id) as User) ?? null;
+  return (getDb().prepare(`${SELECT_USER} WHERE u.id = ?`).get(id) as User) ?? null;
 }
 
-export function findUserByLetterboxdId(letterboxdId: string): User | null {
-  const db = getDb();
-  const stmt = db.prepare('SELECT * FROM users WHERE letterboxd_id = ?');
-  return (stmt.get(letterboxdId) as User) ?? null;
+/** The account, only if it has a Letterboxd identity; null otherwise. */
+export function findMemberById(id: string): Member | null {
+  const user = findUserById(id);
+  return user && isMember(user) ? user : null;
 }
 
-export function findUserByLetterboxdUsername(username: string): User | null {
-  const db = getDb();
-  return (db.prepare('SELECT * FROM users WHERE letterboxd_username = ?').get(username) as User) ?? null;
+/** The account this Letterboxd id signs in to, found by its Letterboxd identity. */
+export function findUserByLetterboxdId(letterboxdId: string): Member | null {
+  const user = getDb().prepare(`${SELECT_USER} WHERE i.provider_user_id = ?`).get(letterboxdId) as User | undefined;
+  return user && isMember(user) ? user : null;
 }
 
-export function createUser(input: CreateUserInput): User {
+export function findUserByLetterboxdUsername(username: string): Member | null {
+  const user = getDb()
+    .prepare(`${SELECT_USER} WHERE u.letterboxd_username = ? AND i.provider_user_id IS NOT NULL`)
+    .get(username) as User | undefined;
+  return user && isMember(user) ? user : null;
+}
+
+export function createUser(input: CreateUserInput): Member {
   const db = getDb();
   const encryptedToken = encrypt(input.refreshToken);
 
@@ -91,13 +117,65 @@ export function createUser(input: CreateUserInput): User {
     RETURNING *
   `);
 
-  return stmt.get(
-    input.letterboxdId,
-    input.letterboxdUsername,
-    input.letterboxdDisplayName ?? null,
-    encryptedToken,
-    input.tokenExpiresAt?.toISOString() ?? null
-  ) as User;
+  return db.transaction(() => {
+    const user = stmt.get(
+      input.letterboxdId,
+      input.letterboxdUsername,
+      input.letterboxdDisplayName ?? null,
+      encryptedToken,
+      input.tokenExpiresAt?.toISOString() ?? null
+    ) as Member;
+    linkIdentity(user.id, 'letterboxd', input.letterboxdId);
+    return findMemberById(user.id)!;
+  })();
+}
+
+/**
+ * Creates a Stremboxd Account from a Linked Identity other than Letterboxd: the
+ * account has no Letterboxd id, and gets no Letterboxd feature until one is linked.
+ */
+export function createAccountWithIdentity(provider: Exclude<IdentityProvider, 'letterboxd'>, providerUserId: string): User {
+  const db = getDb();
+  return db.transaction(() => {
+    const { id } = db.prepare('INSERT INTO users DEFAULT VALUES RETURNING id').get() as { id: string };
+    linkIdentity(id, provider, providerUserId);
+    return findUserById(id)!;
+  })();
+}
+
+/** Marks an account just created on Unseen, for its conversion to Supporter (see getUnseenConversion). */
+export function markCreatedOnUnseen(userId: string): void {
+  getDb().prepare("UPDATE users SET created_via = 'unseen' WHERE id = ?").run(userId);
+}
+
+/** Keeps the first time supporter access was seen on this account; later calls change nothing. */
+export function markSupporterSeen(userId: string, at: Date): void {
+  getDb().prepare('UPDATE users SET supporter_since = ? WHERE id = ? AND supporter_since IS NULL').run(at.toISOString(), userId);
+}
+
+/**
+ * Links a Letterboxd account no Stremboxd Account holds yet to this account (born from Stremio or
+ * Nuvio): it keeps its id, so its Polar customer and its sessions stay as they are.
+ */
+export function attachLetterboxd(userId: string, input: CreateUserInput): Member {
+  const db = getDb();
+  return db.transaction(() => {
+    db.prepare(`
+      UPDATE users
+      SET letterboxd_id = ?, letterboxd_username = ?, letterboxd_display_name = ?, encrypted_refresh_token = ?,
+          token_expires_at = ?, tier = 2, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(
+      input.letterboxdId,
+      input.letterboxdUsername,
+      input.letterboxdDisplayName ?? null,
+      encrypt(input.refreshToken),
+      input.tokenExpiresAt?.toISOString() ?? null,
+      userId
+    );
+    linkIdentity(userId, 'letterboxd', input.letterboxdId);
+    return findMemberById(userId)!;
+  })();
 }
 
 export function updateUser(id: string, input: UpdateUserInput): User | null {
@@ -132,14 +210,8 @@ export function updateUser(id: string, input: UpdateUserInput): User | null {
   updates.push("updated_at = datetime('now')");
   values.push(id);
 
-  const stmt = db.prepare(`
-    UPDATE users
-    SET ${updates.join(', ')}
-    WHERE id = ?
-    RETURNING *
-  `);
-
-  return (stmt.get(...values) as User) ?? null;
+  db.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).run(...values);
+  return findUserById(id);
 }
 
 export function updateLastLogin(id: string): void {
@@ -156,7 +228,7 @@ export function getDecryptedRefreshToken(user: User): string {
   return decrypt(user.encrypted_refresh_token);
 }
 
-export function upsertTier1User(letterboxdId: string, username: string, displayName?: string): User {
+export function upsertTier1User(letterboxdId: string, username: string, displayName?: string): Member {
   const db = getDb();
   const existing = findUserByLetterboxdId(letterboxdId);
   if (existing) {
@@ -165,16 +237,20 @@ export function upsertTier1User(letterboxdId: string, username: string, displayN
       db.prepare("UPDATE users SET letterboxd_display_name = ?, updated_at = datetime('now') WHERE id = ?")
         .run(displayName ?? null, existing.id);
     }
-    return findUserById(existing.id) ?? existing;
+    return findMemberById(existing.id) ?? existing;
   }
-  return db.prepare(`
-    INSERT INTO users (letterboxd_id, letterboxd_username, letterboxd_display_name, encrypted_refresh_token, tier)
-    VALUES (?, ?, ?, NULL, 1)
-    RETURNING *
-  `).get(letterboxdId, username, displayName ?? null) as User;
+  return db.transaction(() => {
+    const user = db.prepare(`
+      INSERT INTO users (letterboxd_id, letterboxd_username, letterboxd_display_name, encrypted_refresh_token, tier)
+      VALUES (?, ?, ?, NULL, 1)
+      RETURNING *
+    `).get(letterboxdId, username, displayName ?? null) as Member;
+    linkIdentity(user.id, 'letterboxd', letterboxdId);
+    return findMemberById(user.id)!;
+  })();
 }
 
-export function upsertUser(input: CreateUserInput): User {
+export function upsertUser(input: CreateUserInput): Member {
   const db = getDb();
   const existing = findUserByLetterboxdId(input.letterboxdId);
 
@@ -189,7 +265,7 @@ export function upsertUser(input: CreateUserInput): User {
       tokenExpiresAt: input.tokenExpiresAt,
       letterboxdDisplayName: input.letterboxdDisplayName,
     });
-    return updated ?? existing;
+    return updated && isMember(updated) ? updated : existing;
   }
 
   return createUser(input);
@@ -225,4 +301,32 @@ export function updateUserPreferences(
   prefs: UserPreferences
 ): User | null {
   return updateUser(id, { preferences: JSON.stringify(prefs) });
+}
+
+/**
+ * Unlinks Letterboxd from the account, unless it is its last identity: the account keeps its id
+ * (its Stremboxd install URL then serves an account without Letterboxd), and its Letterboxd
+ * profile and encrypted token are erased. True when unlinked.
+ */
+export function detachLetterboxd(userId: string): boolean {
+  const db = getDb();
+  return db.transaction(() => {
+    if (!unlinkIdentityUnlessLast(userId, 'letterboxd')) return false;
+    db.prepare(`
+      UPDATE users
+      SET letterboxd_id = NULL, letterboxd_username = NULL, letterboxd_display_name = NULL,
+          encrypted_refresh_token = NULL, token_expires_at = NULL, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(userId);
+    return true;
+  })();
+}
+
+/**
+ * Deletes the account and, by cascade, everything kept for it: identities, preferences, stored
+ * catalogs, Watched Library, Native Sync jobs and the ids of the accounts merged into it. Its
+ * sessions end with it.
+ */
+export function deleteUser(userId: string): void {
+  getDb().prepare('DELETE FROM users WHERE id = ?').run(userId);
 }
