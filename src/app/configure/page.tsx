@@ -110,7 +110,7 @@ const PUBLIC_DRAFT_MAX_LENGTH = 16_384;
 
 /**
  * Snapshot of the public configurator state, distinct from PublicConfig
- * (which only carries list ids — not enough to redraw the UI). Own lists are
+ * (which only carries list ids, not enough to redraw the UI). Own lists are
  * left out and re-fetched on restore to keep the URL short.
  */
 interface PublicDraft {
@@ -244,7 +244,7 @@ export default function Configure() {
 }
 
 // useSearchParams() requires a Suspense boundary above it for the static
-// shell — the actual read never suspends at runtime, this is build-time only.
+// shell: the actual read never suspends at runtime, this is build-time only.
 const PASSWORD_NOTE = "Used once to sign in. We keep an encrypted token, never your password.";
 const PASSWORD_NOTE_SHORT = "Used once to sign in, never stored.";
 
@@ -642,7 +642,7 @@ function ConfigureInner() {
             hasSession = body?.code === "NOT_ENTITLED";
           }
         } catch {
-          // Transient network error while polling — just retry until the deadline.
+          // Transient network error while polling: just retry until the deadline.
         }
         if (cancelled) return;
         if (answered && !hasSession) {
@@ -853,7 +853,7 @@ function ConfigureInner() {
         setShowConfig(false);
         if (authKey || nuvioSession) {
           showUpsellToast(
-            "Preferences saved. Auto-sync to Stremio/Nuvio requires a Stremboxd supporter subscription — reinstall the addon manually to pick up changes, or subscribe for automatic sync.",
+            "Preferences saved. Auto-sync to Stremio/Nuvio requires a Stremboxd supporter subscription. Reinstall the addon manually to pick up changes, or subscribe for automatic sync.",
             6000
           );
         }
@@ -1180,6 +1180,16 @@ function ConfigureInner() {
     }
   };
 
+  /**
+   * The Stremboxd Account was deleted from the Accounts tab: its Stremboxd session went with it, so
+   * the page signs out here too and says so on the way in.
+   */
+  const onAccountDeleted = () => {
+    void handleLogout().then(() =>
+      showToast("Your account is deleted. Everything Stremboxd kept for you is gone; you can remove the addon from Stremio.", "success", 8000),
+    );
+  };
+
   const handleLogout = async () => {
     try {
       await fetch(`${BACKEND_URL}/auth/logout`, {
@@ -1320,6 +1330,8 @@ function ConfigureInner() {
           onAddExternalList={handleResolveExternalList}
           isResolvingList={isResolvingList}
           onUpsell={(message) => showUpsellToast(message, 6000)}
+          onNotify={(message, tone) => showToast(message, tone, 6000)}
+          onAccountDeleted={onAccountDeleted}
         />
         {renderErrorToastStack()}
       </>
@@ -1370,6 +1382,8 @@ function ConfigureInner() {
           onSave={handleInstallPublic}
           isSaving={false}
           onUpsell={(message) => showUpsellToast(message, 6000)}
+          onNotify={(message, tone) => showToast(message, tone, 6000)}
+          onAccountDeleted={onAccountDeleted}
         />
         {renderErrorToastStack()}
       </>

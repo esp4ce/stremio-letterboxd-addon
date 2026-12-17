@@ -8,7 +8,7 @@ import posthog from "posthog-js";
  * the automatic $pageview, so they are not duplicated here.
  */
 export interface AnalyticsEvents {
-  landing_cta_clicked: { target: "configure" | "pricing" | "faq" | "unseen" };
+  landing_cta_clicked: { target: "configure" | "pricing" | "faq" };
   configure_mode_chosen: { mode: "public" | "full" };
   login_succeeded: { method: "password" | "totp"; entitled: boolean; remember_me: boolean };
   install_clicked: { mode: "public" | "full"; reinstall: boolean };

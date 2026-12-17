@@ -11,15 +11,17 @@ import {
 } from "../../lib/unseen-session";
 
 /**
- * Letterboxd for the Stremboxd Account (/account): without a session, a sign-in; with one, a link.
+ * Letterboxd for the Stremboxd Account (the Accounts tab): without a session, a sign-in; with one, a link.
  * The account signed in on Stremboxd in this browser is offered first, without a password. A link
  * may merge two accounts: `onSession` gets the session afterwards, whichever account it is on.
+ * With `buttonClassName`, a single button sized like the other rows' (the Accounts tab).
  */
 export function LetterboxdSignIn({
   stremboxdUsername,
   linking,
   onSession,
   notify,
+  buttonClassName,
 }: {
   /** The Letterboxd account signed in on Stremboxd in this browser, if any. */
   stremboxdUsername: string | null;
@@ -27,6 +29,8 @@ export function LetterboxdSignIn({
   linking: boolean;
   onSession: (session: UnseenSession) => void;
   notify: (message: string, tone: "error" | "success") => void;
+  /** One button with this class: "Link @username" for the account on Stremboxd, otherwise "Link". */
+  buttonClassName?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -43,6 +47,37 @@ export function LetterboxdSignIn({
       setBusy(false);
     }
   };
+
+  const dialog = (
+    <LetterboxdLoginDialog
+      open={dialogOpen}
+      onClose={() => setDialogOpen(false)}
+      path={UNSEEN_LETTERBOXD_LOGIN_PATH}
+      submitLabel={linking ? "Link Letterboxd" : "Sign in"}
+      failureMessage={accountErrorMessage}
+      onSignedIn={(answer) => {
+        setDialogOpen(false);
+        onSession(answer as unknown as UnseenSession);
+        notify(linking ? "Letterboxd is linked." : "You're signed in.", "success");
+      }}
+    />
+  );
+
+  if (buttonClassName) {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => (stremboxdUsername ? void fromStremboxd() : setDialogOpen(true))}
+          disabled={busy}
+          className={buttonClassName}
+        >
+          {busy ? "Linking…" : stremboxdUsername ? `Link @${stremboxdUsername}` : "Link"}
+        </button>
+        {dialog}
+      </>
+    );
+  }
 
   return (
     <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center">
@@ -63,18 +98,7 @@ export function LetterboxdSignIn({
       >
         {stremboxdUsername ? "Use another Letterboxd account" : linking ? "Link Letterboxd" : "Sign in with Letterboxd"}
       </button>
-      <LetterboxdLoginDialog
-        open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        path={UNSEEN_LETTERBOXD_LOGIN_PATH}
-        submitLabel={linking ? "Link Letterboxd" : "Sign in"}
-        failureMessage={accountErrorMessage}
-        onSignedIn={(answer) => {
-          setDialogOpen(false);
-          onSession(answer as unknown as UnseenSession);
-          notify(linking ? "Letterboxd is linked." : "You're signed in.", "success");
-        }}
-      />
+      {dialog}
     </div>
   );
 }
