@@ -149,7 +149,7 @@ export function AccountPanel({
             </div>
             {!linked(provider) && (
               <button type="button" onClick={() => onLink(platform)} disabled={linking !== null} className="btn btn-ghost btn-sm shrink-0">
-                {linking === platform ? "Getting a code…" : "Link"}
+                {linking === platform ? "Linking…" : "Link"}
               </button>
             )}
           </li>

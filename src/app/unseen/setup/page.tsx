@@ -245,7 +245,7 @@ function UnseenConfigure() {
       <Frame step={1} width="max-w-md">
         <div className="text-center" role="alert">
           <h1 className="text-[28px] font-medium tracking-[-0.03em]">Unseen can&apos;t be reached right now.</h1>
-          <p className="mt-3 text-sm leading-relaxed text-dim">You are still signed in. Nothing was changed; try again in a moment.</p>
+          <p className="mt-3 text-sm leading-relaxed text-dim">Nothing was changed. Try again in a moment.</p>
           <button
             type="button"
             onClick={() => {
