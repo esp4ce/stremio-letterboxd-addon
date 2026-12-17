@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ToastItem } from "../../components/Toasts";
 import { listAddonBackups, restoreAddons, undoLastWrite, type AddonBackup, type UnseenToken } from "../../../lib/unseen-addons";
+import { undoButtonOf } from "../../../lib/unseen-backups";
 
 type Platform = "Stremio" | "Nuvio";
 type Outcome = "undone" | "addons-changed" | "nothing-to-undo" | "restored" | "nothing-to-restore";
@@ -18,9 +19,12 @@ const messagesFor = (platform: Platform): Record<Outcome, string> => {
   };
 };
 
+type Backup = Pick<AddonBackup, "id" | "takenAt" | "addonCount"> & { before: keyof typeof BEFORE };
+
 /** Where the backups come from: the member's Stremio by default. */
 export interface BackupsSource {
-  list: (token: UnseenToken) => Promise<Array<Pick<AddonBackup, "id" | "takenAt" | "addonCount"> & { before: keyof typeof BEFORE }>>;
+  /** The copies, newest first, and the one Undo would put back (null when no change of the member's is left). */
+  list: (token: UnseenToken) => Promise<{ backups: Backup[]; undo: Backup | null }>;
   undo: (token: UnseenToken) => Promise<"undone" | "addons-changed" | "nothing-to-undo">;
   restore: (token: UnseenToken) => Promise<"restored" | "nothing-to-restore">;
 }
@@ -39,8 +43,9 @@ const BEFORE = {
 } as const;
 
 /**
- * The copies of the member's addon list the relay saved before each write, with Undo (the last
- * write) and Restore (everything back as before Unseen, addons installed since kept).
+ * The copies of the member's addon list the relay saved before each write, with Undo (the
+ * member's last change, named by its time; never a write Unseen made on its own) and Restore
+ * (everything back as before Unseen, addons installed since kept).
  * `refreshKey` changes whenever Unseen wrote elsewhere on the page; `onChanged` runs after a write here.
  * Outcomes are shown as the page's toasts, through `notify`.
  */
@@ -61,7 +66,9 @@ export function BackupsPanel({
 }) {
   const MESSAGES = messagesFor(platform);
   const titleId = `backups-title-${platform.toLowerCase()}`;
-  const [backups, setBackups] = useState<Awaited<ReturnType<BackupsSource["list"]>> | null>(null);
+  const [view, setView] = useState<Awaited<ReturnType<BackupsSource["list"]>> | null>(null);
+  const backups = view?.backups ?? null;
+  const undoButton = undoButtonOf(view?.undo ?? null, new Date());
   const [busy, setBusy] = useState(false);
   // Tied to the refreshKey it was set under: a write made elsewhere on the page makes it out of date.
   const [confirmingAt, setConfirmingAt] = useState<number | null>(null);
@@ -72,8 +79,8 @@ export function BackupsPanel({
     let cancelled = false;
     source
       .list(token)
-      .then((list) => !cancelled && setBackups(list))
-      .catch(() => !cancelled && setBackups(null));
+      .then((list) => !cancelled && setView(list))
+      .catch(() => !cancelled && setView(null));
     return () => {
       cancelled = true;
     };
@@ -127,10 +134,10 @@ export function BackupsPanel({
         <button
           type="button"
           className="btn btn-ghost"
-          disabled={busy || !backups?.length}
+          disabled={busy || undoButton.disabled}
           onClick={() => run(() => source.undo(token))}
         >
-          Undo last change
+          {undoButton.label}
         </button>
         {confirmingRestore ? (
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => run(() => source.restore(token))}>

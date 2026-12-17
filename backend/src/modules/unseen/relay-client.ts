@@ -151,11 +151,12 @@ export interface AddonBackup {
   addonCount: number;
 }
 
-export function listAddonBackups(stremioUserId: string): Promise<{ backups: AddonBackup[] }> {
+/** The member's backups, newest first, and the one Undo would put back: their last change, never one of Unseen's own writes. */
+export function listAddonBackups(stremioUserId: string): Promise<{ backups: AddonBackup[]; undo: AddonBackup | null }> {
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/backups`, undefined, 'GET');
 }
 
-/** Puts back the list saved before the last write; refused once the member changed their addons since. */
+/** Puts back the list saved before the member's last change; refused once their addons changed since. */
 export function undoLastWrite(stremioUserId: string): Promise<{ status: 'undone' }> {
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/undo`);
 }
@@ -290,11 +291,20 @@ export function applyNuvioArrangement(nuvioUserId: string, arrangement: NuvioArr
   return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}/apply`, arrangement);
 }
 
-export function listNuvioBackups(nuvioUserId: string): Promise<{ backups: Array<{ id: number; takenAt: string; before: 'apply' | 'restore' | 'watcher'; addonCount: number }> }> {
+/** A copy of the member's Nuvio addons and home rows the relay took before a write. */
+export interface NuvioBackup {
+  id: number;
+  takenAt: string;
+  before: 'apply' | 'restore' | 'watcher';
+  addonCount: number;
+}
+
+/** The member's Nuvio backups, newest first, and the one Undo would put back: their last change, never the Addon Watcher's. */
+export function listNuvioBackups(nuvioUserId: string): Promise<{ backups: NuvioBackup[]; undo: NuvioBackup | null }> {
   return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}/backups`, undefined, 'GET');
 }
 
-/** Puts back the Nuvio addons and home rows saved before the last write; refused once the member changed them since. */
+/** Puts back the Nuvio addons and home rows saved before the member's last change; refused once they changed since. */
 export function undoNuvioWrite(nuvioUserId: string): Promise<{ status: 'undone' }> {
   return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}/undo`);
 }

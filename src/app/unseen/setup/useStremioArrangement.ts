@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ToastItem } from "../../components/Toasts";
 import { applyChoices, listUnseenAddons, UnseenRequestError, type UnseenAddons, type UnseenCatalog, type UnseenToken } from "../../../lib/unseen-addons";
 import { applyRequestOf, arrangementChanged, arrangementOf, type ArrangementState } from "../../../lib/unseen-arrangement";
-import { allowanceOf, filterChoice, pausedCatalogs, withFirstChoices, type Allowance } from "../../../lib/unseen-allowance";
+import { allowanceOf, draftOfRead, filterChoice, pausedCatalogs, type Allowance } from "../../../lib/unseen-allowance";
 
 export type ArrangementPhase = "loading" | "failed" | "ready" | "applying";
 
@@ -34,6 +34,8 @@ export function useStremioArrangement(
   /** The member tried to go past the free allowance: the counter stands out and the offer opens. */
   const [overAllowance, setOverAllowance] = useState(false);
   const [offerClosed, setOfferClosed] = useState(false);
+  /** Whether the addons were read yet: only the first read gets the first choices. */
+  const readOnce = useRef(false);
 
   useEffect(() => {
     if (!enabled) return;
@@ -42,8 +44,10 @@ export function useStremioArrangement(
       .then((view: UnseenAddons) => {
         if (cancelled) return;
         // A first visit starts with Cinemeta's popular catalogs ticked; nothing is written before Apply.
+        // Read again after an Apply, Undo or Restore, the addons show as they are.
         setRead(arrangementOf(view.addons));
-        setState(withFirstChoices(arrangementOf(view.addons)));
+        setState(draftOfRead(arrangementOf(view.addons), { firstRead: !readOnce.current }));
+        readOnce.current = true;
         setAllowance(allowanceOf(view));
         setPhase("ready");
       })

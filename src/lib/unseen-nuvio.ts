@@ -201,12 +201,13 @@ export interface NuvioBackup {
   addonCount: number;
 }
 
-export async function listNuvioBackups(token: UnseenToken): Promise<NuvioBackup[]> {
-  const { backups } = await call<{ backups: NuvioBackup[] }>(token, "GET", "/unseen/nuvio/backups");
-  return backups;
+/** The copies of the member's Nuvio addons and home rows, newest first, and the one Undo would put back (null when none is left). */
+export async function listNuvioBackups(token: UnseenToken): Promise<{ backups: NuvioBackup[]; undo: NuvioBackup | null }> {
+  const { backups, undo } = await call<{ backups: NuvioBackup[]; undo?: NuvioBackup | null }>(token, "GET", "/unseen/nuvio/backups");
+  return { backups, undo: undo ?? null };
 }
 
-/** Puts back what was saved before Unseen's last write; refused, without any write, once the member changed it since. */
+/** Puts back what was saved before the member's last change; refused, without any write, once it changed since. */
 export async function undoNuvioWrite(token: UnseenToken): Promise<"undone" | "addons-changed" | "nothing-to-undo"> {
   const response = await send(token, "POST", "/unseen/nuvio/undo");
   if (response.status === 409) {

@@ -90,6 +90,14 @@ export function withFirstChoices(state: ArrangementState): ArrangementState {
   return chosen.reduce((next, c) => toggleFiltered(next, c.key, c.type, c.id), state);
 }
 
+/**
+ * The draft the Addons tab starts from: the first choices on the page's first read only. Read
+ * again after a write (Apply, Undo, Restore), the addons show as they are, nothing ticked for them.
+ */
+export function draftOfRead(state: ArrangementState, { firstRead }: { firstRead: boolean }): ArrangementState {
+  return firstRead ? withFirstChoices(state) : state;
+}
+
 /** The catalogs served unfiltered for now, past a former Supporter's allowance. */
 export function pausedCatalogs(state: AllowanceState): Array<{ addon: string; catalog: string }> {
   return state.addons.flatMap((a) => a.catalogs.filter((c) => c.paused && c.filtered).map((c) => ({ addon: a.name, catalog: c.name })));
