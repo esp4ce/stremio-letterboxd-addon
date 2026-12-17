@@ -41,7 +41,11 @@ const UNLINK_EFFECTS: Record<Provider, ReactNode> = {
   stremio: (
     <>
       <p>Unseen first puts your Stremio addons back exactly as they were before it (Restore), then forgets your Stremio access and its copy of your library.</p>
-      <p>If the Restore fails, nothing is unlinked.</p>
+      <p>
+        If the Restore fails, nothing is unlinked. If Stremio no longer lets Unseen in, Stremio is unlinked anyway and the addons Unseen
+        changed (&quot;· Unseen&quot; ones included) show nothing: remove and reinstall them in Stremio, or link Stremio again in Unseen
+        first to have them put back.
+      </p>
     </>
   ),
   nuvio: (
