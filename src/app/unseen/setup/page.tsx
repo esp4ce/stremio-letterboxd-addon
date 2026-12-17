@@ -24,7 +24,7 @@ function Frame({ children, step }: { children: ReactNode; step: number }) {
       <main id="main" className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col justify-center px-4 sm:px-6 lg:px-8">
         {children}
       </main>
-      <Footer />
+      <Footer site="unseen" />
     </div>
   );
 }
@@ -157,7 +157,8 @@ export default function UnseenSetup() {
               <button type="button" onClick={() => void link("Nuvio")} disabled={linking !== null} className="btn btn-primary w-full sm:w-auto">
                 {linking === "Nuvio" ? "Getting a code…" : "Link Nuvio"}
               </button>
-              <a href={stremboxdUrl("/#supporter")} className="link-quiet py-2 text-sm">
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Unseen's pages are served under another app path: full page loads, as everywhere on Unseen's address */}
+              <a href="/#supporter" className="link-quiet py-2 text-sm">
                 See what Supporter adds
               </a>
             </div>
