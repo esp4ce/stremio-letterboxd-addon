@@ -118,8 +118,8 @@ export const UNSEEN_SECTIONS: FAQSection[] = [
         a: "Your Stremio account id and access key, encrypted with a key only Unseen holds, on a service of its own. A copy of your Stremio Library reduced to what you've seen: which titles you've watched or started, never when, how far or how many times. The addresses of the addons it filters and a copy of your addon list before each change, both encrypted. Your settings. With Nuvio linked, your Nuvio session, encrypted too, what Nuvio marks watched, reduced the same way, and a copy of your Nuvio home rows before each change. Never your password.",
       },
       {
-        q: "Does Unseen see what I play?",
-        a: "No. Unseen never sees what you play: it only serves your addons' catalogs and never relays a stream or a subtitle. To know what you've seen, it reads your Stremio Library, or what Nuvio marks watched, and keeps only whether each title was watched or started.",
+        q: "Does Unseen see what I watch?",
+        a: "Only what it needs to hide it. To know what you've seen, Unseen reads your Stremio Library, or what Nuvio marks watched, and keeps only whether each title was watched or started, never when, how far or how many times. The streams, details and subtitles of your other addons never go through Unseen. Stremboxd is the one exception: once Unseen filters it, opening a film asks Unseen for Stremboxd's streams, and Unseen points the app straight to Stremboxd, without keeping the request.",
       },
       {
         q: "How long is my data kept?",
