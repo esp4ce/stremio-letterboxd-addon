@@ -8,7 +8,7 @@ import CheckoutLoginDialog from "./CheckoutLoginDialog";
 import { openCheckout, fetchOffer, CheckoutError, type CheckoutOffer, type CheckoutOptions, type Offer } from "../../lib/billing";
 import { track } from "../../lib/analytics";
 import { OFFERS, supporterOfferContent } from "../../lib/offers";
-import type { Site } from "../../lib/sites";
+import { unseenUrl, type Site } from "../../lib/sites";
 import { rememberPurchasedOffer, takeCheckoutIntent } from "../../lib/supporter-storage";
 
 const TOAST_DURATION = 4000;
@@ -69,7 +69,17 @@ export function useSupporterCheckout(
         notify("All Founder seats are gone. The yearly plan is still here.", "info");
         setOffer((current) => (current ? { ...current, founderAvailable: false } : { founderAvailable: false }));
       } else if (notLoggedIn && options.session === "unseen") {
-        notify("Your session ended. Reload the page to sign in again.", "error");
+        // A visitor who never linked, or a session that ended: either way, sign in on Unseen's setup.
+        notify(
+          <>
+            Link Stremio or Nuvio first: your subscription goes on that account.{" "}
+            <a href={unseenUrl("/configure")} className="text-foreground underline underline-offset-2 hover:text-muted">
+              Sign in
+            </a>
+            .
+          </>,
+          "info",
+        );
       } else if (notLoggedIn) {
         // Sign in right here, then the checkout reopens: no trip to /configure.
         setLoginFor(offerKind);
