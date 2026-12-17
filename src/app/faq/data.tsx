@@ -1,18 +1,7 @@
-import type { ReactNode } from "react";
 import TransitionLink from "../components/TransitionLink";
+import type { FAQSection } from "../../lib/faq";
 
-export interface FAQItem {
-  q: string;
-  a: ReactNode;
-  /**
-   * Plain-text answer used for the schema.org FAQPage JSON-LD in layout.tsx.
-   * Required only when `a` is JSX: a React element cannot be serialised into
-   * readable structured data. Items whose `a` is already a string omit it.
-   */
-  aText?: string;
-}
-
-export const SECTIONS: { title: string; items: FAQItem[] }[] = [
+export const SECTIONS: FAQSection[] = [
   {
     title: "Getting started",
     items: [
