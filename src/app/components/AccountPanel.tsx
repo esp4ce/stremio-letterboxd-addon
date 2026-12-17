@@ -51,30 +51,13 @@ const UNLINK_EFFECTS: Record<Provider, ReactNode> = {
 };
 
 const ROW = "flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-control bg-raised px-4 py-3.5";
+/** The panel's buttons: filled, without an outline, a step lighter than the row they sit on. */
+const BUTTON = "btn btn-sm shrink-0 bg-line text-foreground hover:bg-line-strong";
 
 /** The account's Letterboxd username, or null when Letterboxd is not linked. */
 export function letterboxdOf(session: UnseenSession): { username: string | null } | null {
   const identity = session.identities.find((i) => i.provider === "letterboxd");
   return identity ? { username: identity.provider === "letterboxd" ? identity.username ?? null : null } : null;
-}
-
-/** "Cancel it yourself": nothing at Stremboxd ends a subscription. */
-function SubscriptionReminder({ supporter }: { supporter: boolean }) {
-  return (
-    <p className="text-[14px] text-dim">
-      A subscription doesn&apos;t end on its own, and Stremboxd never cancels it for you: neither unlinking an account nor deleting
-      yours stops it.
-      {supporter && (
-        <>
-          {" "}Cancel it yourself from the{" "}
-          <a href={PORTAL_URL} className="link-quiet">
-            subscription portal
-          </a>
-          .
-        </>
-      )}
-    </p>
-  );
 }
 
 type Confirming = { kind: "unlink"; provider: Provider } | { kind: "delete" } | null;
@@ -94,7 +77,6 @@ export function AccountPanel({
   onSignOut,
   onDeleted,
   notify,
-  letterboxdNote,
 }: {
   session: UnseenSession;
   /** The Letterboxd account signed in on Stremboxd in this browser, if any. */
@@ -108,8 +90,6 @@ export function AccountPanel({
   /** The account is gone, and its Unseen session with it. */
   onDeleted: () => void;
   notify: (message: string, tone: "error" | "success") => void;
-  /** A line under Letterboxd while it is not linked. */
-  letterboxdNote?: ReactNode;
 }) {
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [busy, setBusy] = useState(false);
@@ -144,12 +124,6 @@ export function AccountPanel({
     if (provider === "letterboxd") {
       const username = identity?.provider === "letterboxd" ? identity.username : undefined;
       if (identity) return username ? `Linked · @${username}` : "Linked";
-      return (
-        <>
-          Needed for your Letterboxd catalogs, and to count your Letterboxd films as seen.
-          {letterboxdNote}
-        </>
-      );
     }
     return identity ? "Linked" : "Not linked";
   };
@@ -163,7 +137,7 @@ export function AccountPanel({
           type="button"
           onClick={() => setConfirming({ kind: "unlink", provider })}
           disabled={busy || linking !== null}
-          className="btn btn-ghost btn-sm shrink-0"
+          className={BUTTON}
         >
           Unlink
         </button>
@@ -171,12 +145,12 @@ export function AccountPanel({
     }
     if (platform) {
       return (
-        <button type="button" onClick={() => onLink(platform)} disabled={busy || linking !== null} className="btn btn-ghost btn-sm shrink-0">
+        <button type="button" onClick={() => onLink(platform)} disabled={busy || linking !== null} className={BUTTON}>
           {linking === platform ? "Linking…" : "Link"}
         </button>
       );
     }
-    return <LetterboxdSignIn stremboxdUsername={stremboxdUsername} linking onSession={onSession} notify={notify} />;
+    return <LetterboxdSignIn stremboxdUsername={stremboxdUsername} linking onSession={onSession} notify={notify} buttonClassName={BUTTON} />;
   };
 
   return (
@@ -214,20 +188,17 @@ export function AccountPanel({
             </p>
           </div>
           {session.supporter ? (
-            <a href={PORTAL_URL} className="btn btn-ghost btn-sm shrink-0">
+            <a href={PORTAL_URL} className={BUTTON}>
               Manage subscription
             </a>
           ) : (
             // eslint-disable-next-line @next/next/no-html-link-for-pages -- the home's panes follow the hash, which only a full load or a real hashchange updates
-            <a href="/#supporter" className="btn btn-ghost btn-sm shrink-0">
+            <a href="/#supporter" className={BUTTON}>
               See what Supporter adds
             </a>
           )}
         </li>
       </ul>
-      <div className="mt-3">
-        <SubscriptionReminder supporter={session.supporter} />
-      </div>
 
       <div className="mt-8 border-t border-line pt-6">
         <h3 className="text-[16px] font-medium text-foreground">Delete your account</h3>
@@ -240,7 +211,7 @@ export function AccountPanel({
           type="button"
           onClick={() => setConfirming({ kind: "delete" })}
           disabled={busy || linking !== null}
-          className="btn btn-ghost btn-sm mt-4"
+          className={`${BUTTON} mt-4`}
         >
           Delete account…
         </button>
