@@ -3,11 +3,24 @@ import type { Site } from "./sites";
 /**
  * Public prices, shown on the site and in its structured data. Billing itself is handled by the
  * checkout provider: changing an amount here does not change what checkout charges.
- * `amount` is the schema.org price (EUR, dot decimal); `price` is how the site writes it.
+ * `amount` is the schema.org price (EUR, dot decimal); `price` is how the site writes it; `info` is
+ * the plan card's fine print, shown behind an "i".
  */
 export const OFFERS = {
-  supporter: { amount: "14.99", price: "14,99\u00a0€", period: "/ year", detail: "or 3\u00a0€ / month" },
-  founder: { amount: "59", price: "59\u00a0€", period: "once", detail: "Lifetime access, 20 seats in total" },
+  supporter: {
+    amount: "14.99",
+    price: "14,99\u00a0€",
+    period: "/ year",
+    detail: "or 3\u00a0€ / month",
+    info: "One subscription for Stremboxd and Unseen. On Stremboxd: auto-sync, auto-log to Diary, a persistent session, your Letterboxd status in Stremio, the Watched catalog and titles in your language. On Unseen: hide what you’ve seen in every catalog of every addon, and Add Letterboxd.",
+  },
+  founder: {
+    amount: "59",
+    price: "59\u00a0€",
+    period: "once",
+    detail: "Lifetime access, 20 seats in total",
+    info: "Everything Supporter gives on Stremboxd and Unseen, paid once. Founder access lasts as long as Stremboxd runs, which depends on Letterboxd and Stremio.",
+  },
 } as const;
 
 /** One line of the Free / Supporter comparison; `info` is its fine print, shown behind an "i". */
@@ -16,6 +29,8 @@ export interface ComparisonRow {
   free: string;
   supporter: string;
   info?: string;
+  /** The feature is the other site: its name links to that site's home. */
+  linksTo?: Site;
 }
 
 const STREMBOXD_COMPARISON: ComparisonRow[] = [
@@ -58,6 +73,13 @@ const STREMBOXD_COMPARISON: ComparisonRow[] = [
     supporter: "Film titles and synopses in your language",
     info: "French, Spanish, Portuguese, Italian, German, Dutch and Turkish, from TMDB. Where no translation exists, English is kept.",
   },
+  {
+    feature: "Unseen",
+    free: "Hide what you’ve seen in 3 catalogs of your other addons",
+    supporter: "Hide what you’ve seen in every catalog of every addon",
+    info: "Unseen hides the films and series you’ve already seen from your addons’ catalogs in Stremio. In Stremboxd’s own catalogs, that costs nothing. Supporters also get Add Letterboxd: what you’ve marked watched on Letterboxd is hidden too. Arranging your addons is free for everyone.",
+    linksTo: "unseen",
+  },
 ];
 
 /** Unseen's side of the same subscription. Only what Unseen does today (esp4ce/unseen-core). */
@@ -97,7 +119,7 @@ export function supporterOfferContent(site: Site): { lead: string; comparison: C
     };
   }
   return {
-    lead: "What is free today stays free. Supporting pays the hosting and adds features on top.",
+    lead: "One subscription for Stremboxd and Unseen. What is free today stays free.",
     comparison: STREMBOXD_COMPARISON,
     footnote: "More supporter features are on the way, included at no extra cost.",
   };

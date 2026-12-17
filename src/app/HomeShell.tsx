@@ -119,17 +119,10 @@ export default function HomeShell({ site = "stremboxd" }: { site?: Site }) {
           <ul className="mb-6 grid overflow-hidden rounded-card border border-line bg-surface/70 sm:grid-cols-3">
             <li className="border-b border-line sm:border-b-0 sm:border-r">
               <a href="/#supporter" className="grid h-full gap-1 px-4 py-4 transition-colors hover:bg-raised sm:px-5">
-                {site === "unseen" ? (
-                  <>
-                    <span className="text-[16px] font-medium">One subscription</span>
-                    <span className="text-[14px] text-dim">For Stremboxd and Unseen</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="text-[16px] font-medium">What is free stays free</span>
-                    <span className="text-[14px] text-dim">Free and Supporter, side by side</span>
-                  </>
-                )}
+                <span className="text-[16px] font-medium">One subscription</span>
+                <span className="text-[14px] text-dim">
+                  For <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>
+                </span>
               </a>
             </li>
             <li className="border-b border-line sm:border-b-0 sm:border-r">
