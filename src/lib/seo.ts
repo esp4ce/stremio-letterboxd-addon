@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { OFFERS } from "./offers";
 
 export const SITE_URL = "https://stremboxd.com";
 export const SITE_NAME = "Stremboxd";
@@ -101,7 +102,7 @@ export const siteJsonLd = {
           priceCurrency: "EUR",
           priceSpecification: {
             "@type": "UnitPriceSpecification",
-            price: "9.99",
+            price: OFFERS.supporter.amount,
             priceCurrency: "EUR",
             referenceQuantity: { "@type": "QuantitativeValue", value: 1, unitCode: "ANN" },
           },
@@ -110,7 +111,7 @@ export const siteJsonLd = {
           "@type": "Offer",
           name: "Founder",
           url: `${SITE_URL}/#supporter`,
-          price: "59",
+          price: OFFERS.founder.amount,
           priceCurrency: "EUR",
         },
       ],
