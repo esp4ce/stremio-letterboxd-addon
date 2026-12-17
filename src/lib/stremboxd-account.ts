@@ -58,7 +58,7 @@ export function accountChangeMessage(code: string | null | undefined): string {
     case "LAST_IDENTITY":
       return "This is the only way left to sign in to your account. To be rid of it, delete the account instead.";
     case "RESTORE_FAILED":
-      return "Your Stremio addons couldn't be put back as they were, so nothing was changed. Try again in a moment.";
+      return "Your addons couldn't be put back as they were, so nothing was changed. Try again in a moment.";
     case "RELAY_UNAVAILABLE":
       return "Unseen is unavailable right now, so nothing was changed. Try again in a moment.";
     case "NOT_LINKED":

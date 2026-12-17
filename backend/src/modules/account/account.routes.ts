@@ -22,7 +22,7 @@ function sendAccountChangeError(reply: FastifyReply, error: AccountChangeError) 
       return reply
         .status(503)
         .header('Retry-After', '30')
-        .send({ error: 'Your Stremio addons could not be restored, so nothing was changed: try again shortly', code: error.code });
+        .send({ error: 'Your addons could not be restored, so nothing was changed: try again shortly', code: error.code });
     case 'RELAY_UNAVAILABLE':
       return reply.status(503).header('Retry-After', '30').send({ error: 'Unseen is unavailable, try again shortly', code: error.code });
   }
