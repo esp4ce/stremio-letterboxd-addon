@@ -24,6 +24,11 @@ import { revokeUserSessions } from '../../db/repositories/user.repository.js';
 import { accountView, startUnseenSession } from '../account/account-session.js';
 import {
   applyChoices,
+  applyNuvioArrangement,
+  listNuvioAddons,
+  listNuvioBackups,
+  restoreNuvio,
+  undoNuvioWrite,
   autoSyncStremboxd,
   createStremioLinkCode,
   listAddonBackups,
@@ -162,6 +167,50 @@ function sendRelayError(reply: FastifyReply, error: unknown) {
   throw error;
 }
 
+/** The Nuvio account linked to the session's Stremboxd Account, or null. */
+function nuvioUserIdOf(userId: string): string | null {
+  return findIdentityOfUser(userId, 'nuvio')?.providerUserId ?? null;
+}
+
+function sendNoNuvio(reply: FastifyReply) {
+  return reply.status(409).send({ error: 'Link Nuvio first', code: 'NO_NUVIO' });
+}
+
+/** Relay failures on a Nuvio request, as the setup page understands them. */
+function sendNuvioRelayError(reply: FastifyReply, error: unknown) {
+  if (error instanceof RelayRejectedError && error.status === 404) return sendNoNuvio(reply);
+  // Nuvio no longer takes the relay's session: linking Nuvio again gives it a new one.
+  if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Nuvio session expired') {
+    return reply.status(409).send({ error: 'Link Nuvio again', code: 'NUVIO_SESSION_EXPIRED' });
+  }
+  if (error instanceof RelayRejectedError && error.status === 409) {
+    const code = error.reason === 'Addons changed since' ? 'ADDONS_CHANGED' : 'NOTHING_TO_UNDO';
+    return reply.status(409).send({ error: error.reason ?? 'Conflict', code });
+  }
+  if (error instanceof RelayRejectedError) return reply.status(400).send({ error: 'Invalid choice', code: 'INVALID_CHOICE' });
+  if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
+  throw error;
+}
+
+/** An addon of the member's Nuvio, by the opaque key the relay gave it. */
+const nuvioAddonKey = z.string().min(1).max(64);
+
+/** The Arrangement under Nuvio, as the relay takes it (esp4ce/unseen-core#19). */
+const nuvioArrangementSchema = z.object({
+  addons: z
+    .array(
+      z.object({
+        key: nuvioAddonKey,
+        name: catalogName.optional(),
+        names: z.array(z.tuple([catalogType, catalogId, catalogName])).max(200).optional(),
+        hidden: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
+      }),
+    )
+    .max(200),
+  order: z.array(nuvioAddonKey).max(200).optional(),
+  removed: z.array(nuvioAddonKey).max(200).optional(),
+});
+
 /**
  * "Also hide started films", "hide a series once finished / once started" (esp4ce/unseen-core#11)
  * and "Add Letterboxd" (esp4ce/unseen-core#17), which the relay keeps as it is when left out.
@@ -271,6 +320,32 @@ export async function unseenRoutes(app: FastifyInstance) {
         }
       },
     });
+
+  /** A signed-in member's request carried to the relay, for their linked Nuvio account. */
+  const nuvioRoute = (method: 'GET' | 'POST', url: string, max: number, call: (nuvioUserId: string, body: unknown) => Promise<unknown>, schema?: z.ZodType) =>
+    app.route({
+      method,
+      url,
+      preHandler: accountSessionMiddleware,
+      config: { rateLimit: { max, timeWindow: '1 minute' } },
+      handler: async (request, reply) => {
+        const body = schema?.safeParse(request.body);
+        if (body && !body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+        const nuvioUserId = nuvioUserIdOf(request.userPayload!.sub);
+        if (!nuvioUserId) return sendNoNuvio(reply);
+        try {
+          return await call(nuvioUserId, body?.data);
+        } catch (error) {
+          return sendNuvioRelayError(reply, error);
+        }
+      },
+    });
+
+  nuvioRoute('GET', '/unseen/nuvio/addons', 30, listNuvioAddons);
+  nuvioRoute('GET', '/unseen/nuvio/backups', 30, listNuvioBackups);
+  nuvioRoute('POST', '/unseen/nuvio/undo', 10, undoNuvioWrite);
+  nuvioRoute('POST', '/unseen/nuvio/restore', 10, restoreNuvio);
+  nuvioRoute('POST', '/unseen/nuvio/apply', 10, (nuvioUserId, body) => applyNuvioArrangement(nuvioUserId, body as z.infer<typeof nuvioArrangementSchema>), nuvioArrangementSchema);
 
   memberRoute('GET', '/unseen/stremio/addons', 30, listStremioAddons);
   memberRoute('GET', '/unseen/stremio/backups', 30, listAddonBackups);
