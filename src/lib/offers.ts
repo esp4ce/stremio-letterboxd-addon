@@ -31,6 +31,8 @@ export interface ComparisonRow {
   info?: string;
   /** The feature is the other site: its name links to that site's home. */
   linksTo?: Site;
+  /** Put forward: marked New and set apart from the other rows. */
+  highlight?: boolean;
 }
 
 const STREMBOXD_COMPARISON: ComparisonRow[] = [
@@ -76,9 +78,10 @@ const STREMBOXD_COMPARISON: ComparisonRow[] = [
   {
     feature: "Unseen",
     free: "Hide what you’ve seen in 3 catalogs of your other addons",
-    supporter: "Hide what you’ve seen in every catalog of every addon",
-    info: "Unseen hides the films and series you’ve already seen from your addons’ catalogs in Stremio. In Stremboxd’s own catalogs, that costs nothing. Supporters also get Add Letterboxd: what you’ve marked watched on Letterboxd is hidden too. Arranging your addons is free for everyone.",
+    supporter: "Hide what you’ve seen in every catalog of every addon, with Letterboxd ratings on every catalog",
+    info: "Unseen hides the films and series you’ve already seen from your addons’ catalogs in Stremio. In Stremboxd’s own catalogs, that costs nothing. Supporters also get the Letterboxd rating on every poster, whatever the addon, and Add Letterboxd: what you’ve marked watched on Letterboxd is hidden too. Arranging your addons is free for everyone.",
     linksTo: "unseen",
+    highlight: true,
   },
 ];
 
@@ -95,6 +98,12 @@ const UNSEEN_COMPARISON: ComparisonRow[] = [
     free: "Your Stremio Library only",
     supporter: "What you’ve marked watched on Letterboxd is hidden too",
     info: "Needs a Letterboxd account linked to your Stremboxd account.",
+  },
+  {
+    feature: "Letterboxd ratings",
+    free: "In Stremboxd’s catalogs",
+    supporter: "On every catalog, whatever the addon",
+    info: "The average Letterboxd rating on each poster.",
   },
   {
     feature: "Arrange your addons",
