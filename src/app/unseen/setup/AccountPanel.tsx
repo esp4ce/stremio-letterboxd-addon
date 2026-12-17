@@ -113,9 +113,15 @@ export function AccountPanel({
         <h2 id="unseen-account-title" className="text-[18px] font-medium text-foreground">
           Your account
         </h2>
-        <button type="button" onClick={onSignOut} className="link-quiet py-1 text-sm">
-          Sign out
-        </button>
+        <div className="flex items-center gap-4">
+          {/* A full page load: on Unseen's own address the proxy sends /account to the main site. */}
+          <a href="/account" className="link-quiet py-1 text-sm">
+            Manage account
+          </a>
+          <button type="button" onClick={onSignOut} className="link-quiet py-1 text-sm">
+            Sign out
+          </button>
+        </div>
       </div>
       <ul className="mt-3 space-y-2 text-[14px]">
         {others.map((identity) => (
