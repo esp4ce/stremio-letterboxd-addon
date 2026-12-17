@@ -57,7 +57,8 @@ export interface ApplyChoices {
  */
 export type UnseenToken = string | null;
 
-async function send(token: UnseenToken, method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
+/** A request to the backend with the Unseen session; shared by the Nuvio side (unseen-nuvio.ts). */
+export async function send(token: UnseenToken, method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
   return fetch(`${BACKEND_URL}${path}`, {
     method,
     credentials: "include",
@@ -77,7 +78,8 @@ export class UnseenRequestError extends Error {
   }
 }
 
-async function call<T>(token: UnseenToken, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+/** The same, its JSON answer, or an UnseenRequestError with the backend's code. */
+export async function call<T>(token: UnseenToken, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const response = await send(token, method, path, body);
   if (!response.ok) {
     const { code } = ((await response.json().catch(() => null)) ?? {}) as { code?: unknown };

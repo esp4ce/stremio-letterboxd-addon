@@ -4,15 +4,28 @@ import { useEffect, useState } from "react";
 import type { ToastItem } from "../../components/Toasts";
 import { listAddonBackups, restoreAddons, undoLastWrite, type AddonBackup, type UnseenToken } from "../../../lib/unseen-addons";
 
-const REFRESH_HINT = "restart Stremio or refresh its home";
+type Platform = "Stremio" | "Nuvio";
+type Outcome = "undone" | "addons-changed" | "nothing-to-undo" | "restored" | "nothing-to-restore";
 
-const MESSAGES = {
-  undone: `Undone — ${REFRESH_HINT}`,
-  "addons-changed": "Your addons changed in Stremio since, so Undo would overwrite them. Use Restore instead.",
-  "nothing-to-undo": "Nothing left to undo.",
-  restored: `Restored — ${REFRESH_HINT}`,
-  "nothing-to-restore": "No addon is filtered by Unseen: nothing to restore.",
-} as const;
+const messagesFor = (platform: Platform): Record<Outcome, string> => {
+  const refreshHint = `restart ${platform} or refresh its home`;
+  return {
+    undone: `Undone — ${refreshHint}`,
+    "addons-changed": `Your addons changed in ${platform} since, so Undo would overwrite them. Use Restore instead.`,
+    "nothing-to-undo": "Nothing left to undo.",
+    restored: `Restored — ${refreshHint}`,
+    "nothing-to-restore": platform === "Nuvio" ? "Unseen changed nothing in your Nuvio: nothing to restore." : "No addon is filtered by Unseen: nothing to restore.",
+  };
+};
+
+/** Where the backups come from: the member's Stremio by default. */
+export interface BackupsSource {
+  list: (token: UnseenToken) => Promise<Array<Pick<AddonBackup, "id" | "takenAt" | "addonCount"> & { before: keyof typeof BEFORE }>>;
+  undo: (token: UnseenToken) => Promise<"undone" | "addons-changed" | "nothing-to-undo">;
+  restore: (token: UnseenToken) => Promise<"restored" | "nothing-to-restore">;
+}
+
+const STREMIO_BACKUPS: BackupsSource = { list: listAddonBackups, undo: undoLastWrite, restore: restoreAddons };
 
 /** How long a message from this section stays on screen. */
 const NOTICE_MS = 6000;
@@ -36,13 +49,19 @@ export function BackupsPanel({
   refreshKey,
   onChanged,
   notify,
+  platform = "Stremio",
+  source = STREMIO_BACKUPS,
 }: {
   token: UnseenToken;
   refreshKey: number;
   onChanged: () => void;
   notify: (message: string, tone: ToastItem["tone"], durationMs: number) => void;
+  platform?: Platform;
+  source?: BackupsSource;
 }) {
-  const [backups, setBackups] = useState<AddonBackup[] | null>(null);
+  const MESSAGES = messagesFor(platform);
+  const titleId = `backups-title-${platform.toLowerCase()}`;
+  const [backups, setBackups] = useState<Awaited<ReturnType<BackupsSource["list"]>> | null>(null);
   const [busy, setBusy] = useState(false);
   // Tied to the refreshKey it was set under: a write made elsewhere on the page makes it out of date.
   const [confirmingAt, setConfirmingAt] = useState<number | null>(null);
@@ -51,16 +70,17 @@ export function BackupsPanel({
 
   useEffect(() => {
     let cancelled = false;
-    listAddonBackups(token)
+    source
+      .list(token)
       .then((list) => !cancelled && setBackups(list))
       .catch(() => !cancelled && setBackups(null));
     return () => {
       cancelled = true;
     };
-  }, [token, refreshKey, reloads]);
+  }, [token, refreshKey, reloads, source]);
 
 
-  const run = async (action: () => Promise<keyof typeof MESSAGES>) => {
+  const run = async (action: () => Promise<Outcome>) => {
     setBusy(true);
     setConfirmingAt(null);
     try {
@@ -77,11 +97,15 @@ export function BackupsPanel({
   };
 
   return (
-    <section className="mt-12 border-t border-line-strong pt-8" aria-labelledby="backups-title">
-      <h2 id="backups-title" className="text-[20px] font-medium">
+    <section className="mt-12 border-t border-line-strong pt-8" aria-labelledby={titleId}>
+      <h2 id={titleId} className="text-[20px] font-medium">
         Backups
       </h2>
-      <p className="mt-2 text-[15px] text-muted">A copy of your addon list is saved before every change Unseen makes.</p>
+      <p className="mt-2 text-[15px] text-muted">
+        {platform === "Nuvio"
+          ? "A copy of your Nuvio addon list and home rows is saved before every change Unseen makes."
+          : "A copy of your addon list is saved before every change Unseen makes."}
+      </p>
 
       {backups === null ? (
         <p className="mt-4 text-[14px] text-dim">Backups could not be read.</p>
@@ -104,13 +128,13 @@ export function BackupsPanel({
           type="button"
           className="btn btn-ghost"
           disabled={busy || !backups?.length}
-          onClick={() => run(() => undoLastWrite(token))}
+          onClick={() => run(() => source.undo(token))}
         >
           Undo last change
         </button>
         {confirmingRestore ? (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => run(() => restoreAddons(token))}>
-            Put every addon back as before Unseen
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => run(() => source.restore(token))}>
+            {platform === "Nuvio" ? "Take back every name and hidden row Unseen set" : "Put every addon back as before Unseen"}
           </button>
         ) : (
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmingAt(refreshKey)}>

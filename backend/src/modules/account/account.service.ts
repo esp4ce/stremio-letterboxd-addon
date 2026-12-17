@@ -35,12 +35,12 @@ async function leaveUnseenOnStremio(stremioUserId: string): Promise<void> {
   }
 }
 
-/** Nuvio leaves Unseen: the relay forgets the session. No Restore yet: Unseen writes nothing to Nuvio. */
+/** Nuvio leaves Unseen: the relay restores what it changed in the member's Nuvio, then forgets the session. */
 async function leaveUnseenOnNuvio(nuvioUserId: string): Promise<void> {
   try {
     await forgetNuvioAccount(nuvioUserId);
   } catch {
-    throw new AccountChangeError('RELAY_UNAVAILABLE');
+    throw new AccountChangeError('RESTORE_FAILED');
   }
 }
 
