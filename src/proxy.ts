@@ -1,34 +1,39 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { STREMBOXD_SITE_URL, UNSEEN_SITE_URL, unseenPagePath, unseenPublicPath } from './lib/sites';
 
-const UNSEEN_HOST = 'unseen.stremboxd.com';
-const MAIN_SITE = 'https://stremboxd.com';
-/** Unseen's pages on its own address, by their short path. */
-const UNSEEN_PAGES: Record<string, string> = { '/': '/unseen/setup', '/setup': '/unseen/setup' };
+const UNSEEN_HOST = new URL(UNSEEN_SITE_URL).host;
+/** Hosts that serve Stremboxd: production, and the address set for local work. */
+const STREMBOXD_HOSTS = new Set(['stremboxd.com', 'www.stremboxd.com', new URL(STREMBOXD_SITE_URL).host]);
 
 /** A path to a file (robots.txt, an image…) rather than a page. */
 const isFile = (path: string) => /\.[a-z0-9]+$/i.test(path);
 
-/** `/unseen/setup` → `/setup`, `/unseen` → `/`. */
-const shortUnseenPath = (path: string) => path.replace(/^\/unseen/, '') || '/';
+/** Next.js and Vercel internals (dev reload, analytics): never moved between sites. */
+const isInternal = (path: string) => path.startsWith('/_next/') || path.startsWith('/__nextjs') || path.startsWith('/_vercel/');
+
+const isUnseenAppPath = (path: string) => path === '/unseen' || path.startsWith('/unseen/');
 
 export function proxy(request: NextRequest) {
   const hostname = request.headers.get('host') || '';
   const path = request.nextUrl.pathname;
+  const search = request.nextUrl.search;
 
-  // Unseen lives at unseen.stremboxd.com: its pages under short paths, Stremboxd's pages on stremboxd.com.
+  // Unseen has its own address: its pages under short paths, Stremboxd's pages on Stremboxd's address.
   if (hostname === UNSEEN_HOST) {
-    if (path === '/unseen' || path.startsWith('/unseen/')) {
-      return NextResponse.redirect(new URL(`https://${UNSEEN_HOST}${shortUnseenPath(path)}${request.nextUrl.search}`), 308);
-    }
-    const page = UNSEEN_PAGES[path];
-    if (page) return NextResponse.rewrite(new URL(`${page}${request.nextUrl.search}`, request.url));
-    if (!isFile(path)) return NextResponse.redirect(new URL(`${MAIN_SITE}${path}${request.nextUrl.search}`), 308);
+    if (isInternal(path)) return NextResponse.next();
+    const shortPath = unseenPublicPath(path);
+    if (shortPath) return NextResponse.redirect(new URL(`${shortPath}${search}`, UNSEEN_SITE_URL), 308);
+    const page = unseenPagePath(path);
+    if (page) return NextResponse.rewrite(new URL(`${page}${search}`, request.url));
+    if (!isFile(path)) return NextResponse.redirect(new URL(`${path}${search}`, STREMBOXD_SITE_URL), 308);
     return NextResponse.next();
   }
 
-  if ((hostname === 'stremboxd.com' || hostname === 'www.stremboxd.com') && (path === '/unseen' || path.startsWith('/unseen/'))) {
-    return NextResponse.redirect(new URL(`https://${UNSEEN_HOST}${shortUnseenPath(path)}${request.nextUrl.search}`), 308);
+  // Unseen's old addresses on Stremboxd (/unseen, /unseen/setup) move to Unseen's own.
+  const unseenPath = isUnseenAppPath(path) ? unseenPublicPath(path) : null;
+  if (STREMBOXD_HOSTS.has(hostname) && unseenPath) {
+    return NextResponse.redirect(new URL(`${unseenPath}${search}`, UNSEEN_SITE_URL), 308);
   }
 
   // Redirect dashboard.stremboxd.com to /dashboard routes

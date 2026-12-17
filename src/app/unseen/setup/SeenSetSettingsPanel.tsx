@@ -10,6 +10,7 @@ import {
   type SeenSetSettings,
   type UnseenToken,
 } from "../../../lib/unseen-addons";
+import { stremboxdUrl } from "../../../lib/sites";
 
 /** How long a message from this section stays on screen. */
 const NOTICE_MS = 6000;
@@ -113,7 +114,7 @@ export function SeenSetSettingsPanel({
                 <>
                   {" "}
                   {addLetterboxd ? "Paused: " : ""}
-                  <a href="/account" className="link-quiet">
+                  <a href={stremboxdUrl("/account")} className="link-quiet">
                     {letterboxdNeeds}
                   </a>
                   .

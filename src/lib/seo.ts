@@ -25,21 +25,25 @@ export const KEYWORDS = [
 /**
  * Per-page metadata with its own canonical, Open Graph and Twitter blocks, so no page
  * inherits another page's social title. `title` is used as is (no template suffix).
+ * `siteUrl`: the address the page is served from, when it is not stremboxd.com (Unseen's pages).
  */
 export function pageMetadata({
   title,
   description,
   path,
+  siteUrl = SITE_URL,
 }: {
   title: string;
   description: string;
   path: string;
+  siteUrl?: string;
 }): Metadata {
-  const url = `${SITE_URL}${path === "/" ? "" : path}`;
+  const url = `${siteUrl}${path === "/" ? "" : path}`;
   return {
     title: { absolute: title },
     description,
-    alternates: { canonical: path },
+    // Relative on stremboxd.com (resolved by metadataBase), absolute on another address.
+    alternates: { canonical: siteUrl === SITE_URL ? path : url },
     openGraph: { type: "website", url, siteName: SITE_NAME, title, description, locale: "en_US" },
     twitter: { card: "summary_large_image", title, description },
   };
