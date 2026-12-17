@@ -1,7 +1,7 @@
 import { callTokenEndpoint } from '../../lib/token-endpoint.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { refreshAccessToken, getCurrentUser } from '../letterboxd/letterboxd.client.js';
-import { getDecryptedRefreshToken, updateUser, type User } from '../../db/repositories/user.repository.js';
+import { getDecryptedRefreshToken, markSupporterSeen, updateUser, type User } from '../../db/repositories/user.repository.js';
 import { isFounderConfigured, isPolarConfigured } from '../../config/index.js';
 import {
   countFounderSeatsSold,
@@ -183,6 +183,7 @@ async function lookUpEntitlement(
   try {
     const entitled = await isAnySupporter(userId);
     entitlementCache.set(userId, { entitled, trustworthy: true, fetchedAt: now, attemptedAt: now });
+    if (entitled) keepSupporterSince(userId);
     return { entitled, trustworthy: true };
   } catch (err) {
     const entitled = entry?.entitled ?? false;
@@ -197,6 +198,18 @@ async function lookUpEntitlement(
       attemptedAt: now,
     });
     return { entitled, trustworthy: false };
+  }
+}
+
+/**
+ * Keeps when the account was first seen a Supporter, for Unseen's conversion at D+30
+ * (getUnseenConversion). Like trackEvent, a metric never breaks supporter access.
+ */
+function keepSupporterSince(userId: string): void {
+  try {
+    markSupporterSeen(userId, new Date());
+  } catch {
+    // The measure misses this one; the answer stands.
   }
 }
 

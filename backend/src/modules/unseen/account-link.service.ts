@@ -6,6 +6,7 @@ import {
   findUserById,
   findUserByLetterboxdId,
   isMember,
+  markCreatedOnUnseen,
   updateLastLogin,
   type Member,
   type User,
@@ -80,6 +81,19 @@ export async function linkLetterboxdSignIn(sessionUser: User, signIn: Letterboxd
 }
 
 /**
+ * The Stremboxd Account a Letterboxd password sign-in on Unseen lands on: with an Unseen session
+ * open, the Letterboxd account is linked to it; otherwise the member is signed in to that
+ * Letterboxd account's own Stremboxd Account, created on Unseen when Stremboxd did not know it.
+ */
+export async function signInWithLetterboxd(signIn: LetterboxdSignIn, sessionUser: User | null): Promise<User> {
+  if (sessionUser) return linkLetterboxdSignIn(sessionUser, signIn);
+  const isNew = !findUserByLetterboxdId(signIn.member.id);
+  const user = recordLetterboxdSignIn(signIn);
+  if (isNew) markCreatedOnUnseen(user.id);
+  return user;
+}
+
+/**
  * The Stremboxd Account a Stremio or Nuvio account signs in to. With an Unseen session open, a new
  * platform account joins the signed-in account (one per platform), and an account held elsewhere
  * merges with it when exactly one of the two has Letterboxd. Otherwise the member is signed in to
@@ -98,7 +112,9 @@ export async function signInWithPlatform(
       linkIdentity(sessionUser.id, provider, providerUserId);
       return sessionUser;
     }
-    return createAccountWithIdentity(provider, providerUserId);
+    const created = createAccountWithIdentity(provider, providerUserId);
+    markCreatedOnUnseen(created.id);
+    return created;
   }
 
   if (sessionUser && sessionUser.id !== holder.id && isMember(sessionUser) !== isMember(holder)) {
