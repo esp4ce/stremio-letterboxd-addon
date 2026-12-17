@@ -101,7 +101,8 @@ function sendRelayUnavailable(reply: FastifyReply) {
 
 const catalogType = z.string().min(1).max(64);
 const catalogId = z.string().min(1).max(256);
-const manifestId = z.string().min(1).max(256);
+/** A member's addon, Stremio or Nuvio, by the opaque key the relay gave it (never its install URL). */
+const addonKey = z.string().min(1).max(64);
 /** A catalog name as the member typed it: plain text, no markup nor control characters. Empty means no rename. */
 const catalogName = z
   .string()
@@ -113,15 +114,15 @@ const applyBodySchema = z.object({
   addons: z
     .array(
       z.object({
-        manifestId,
+        key: addonKey,
         catalogs: z.array(z.tuple([catalogType, catalogId])).max(200),
         names: z.array(z.tuple([catalogType, catalogId, catalogName])).max(200).optional(),
         hidden: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
       }),
     )
     .max(200),
-  order: z.array(manifestId).max(200).optional(),
-  removed: z.array(manifestId).max(200).optional(),
+  order: z.array(addonKey).max(200).optional(),
+  removed: z.array(addonKey).max(200).optional(),
 });
 
 /** The Stremio account linked to the session's Stremboxd Account, or null. */
@@ -191,23 +192,20 @@ function sendNuvioRelayError(reply: FastifyReply, error: unknown) {
   throw error;
 }
 
-/** An addon of the member's Nuvio, by the opaque key the relay gave it. */
-const nuvioAddonKey = z.string().min(1).max(64);
-
 /** The Arrangement under Nuvio, as the relay takes it (esp4ce/unseen-core#19). */
 const nuvioArrangementSchema = z.object({
   addons: z
     .array(
       z.object({
-        key: nuvioAddonKey,
+        key: addonKey,
         name: catalogName.optional(),
         names: z.array(z.tuple([catalogType, catalogId, catalogName])).max(200).optional(),
         hidden: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
       }),
     )
     .max(200),
-  order: z.array(nuvioAddonKey).max(200).optional(),
-  removed: z.array(nuvioAddonKey).max(200).optional(),
+  order: z.array(addonKey).max(200).optional(),
+  removed: z.array(addonKey).max(200).optional(),
 });
 
 /**
@@ -222,7 +220,7 @@ const seenSetSettingsSchema = z.object({
 
 /** "Filter new addons automatically" (esp4ce/unseen-core#13). */
 const addonWatchSettingsSchema = z.object({ filterNewAddons: z.boolean() });
-const restoreAddonBodySchema = z.object({ manifestId });
+const restoreAddonBodySchema = z.object({ key: addonKey });
 
 const autoSyncBodySchema = z.object({ manifestUrl: z.string().min(1).max(2048) });
 
@@ -368,8 +366,8 @@ export async function unseenRoutes(app: FastifyInstance) {
     });
 
   memberBodyRoute('/unseen/stremio/addon-watch/settings', 30, addonWatchSettingsSchema, saveAddonWatchSettings);
-  memberBodyRoute('/unseen/stremio/addon-watch/restore', 10, restoreAddonBodySchema, (stremioUserId, { manifestId }) =>
-    restoreUnmanagedAddon(stremioUserId, manifestId),
+  memberBodyRoute('/unseen/stremio/addon-watch/restore', 10, restoreAddonBodySchema, (stremioUserId, { key }) =>
+    restoreUnmanagedAddon(stremioUserId, key),
   );
 
   app.post(

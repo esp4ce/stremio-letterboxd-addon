@@ -102,7 +102,10 @@ export interface UnseenCatalog {
   chosenRank: number | null;
 }
 
+/** One of the member's Stremio addons, in their Stremio order, named by an opaque key (never its install URL). */
 export interface UnseenAddon {
+  key: string;
+  /** For display only: two installs of one addon share it. */
   manifestId: string;
   name: string;
   wrappable: boolean;
@@ -126,11 +129,12 @@ export function listStremioAddons(stremioUserId: string): Promise<UnseenAddons> 
 /** Hide seen and the Arrangement: one Apply, one write, saved first. */
 export interface ApplyChoices {
   addons: Array<{
-    manifestId: string;
+    key: string;
     catalogs: Array<[type: string, id: string]>;
     names?: Array<[type: string, id: string, name: string]>;
     hidden?: Array<[type: string, id: string]>;
   }>;
+  /** Addons by key. */
   order?: string[];
   removed?: string[];
 }
@@ -196,7 +200,7 @@ export interface AddonWatch {
   /** "Filter new addons automatically". */
   filterNewAddons: boolean;
   /** Addons whose Wrapped Addon the member removed by hand: no longer managed, each restorable alone. */
-  unmanaged: Array<{ manifestId: string; name: string }>;
+  unmanaged: Array<{ key: string; name: string }>;
   /** What the relay did on its own, newest first. */
   journal: Array<{ at: string; manifestId: string; name: string; reason: AddonWatchReason }>;
 }
@@ -210,8 +214,8 @@ export function saveAddonWatchSettings(stremioUserId: string, settings: { filter
 }
 
 /** Restore of one addon no longer managed, saved first by the relay; the others stay filtered. */
-export function restoreUnmanagedAddon(stremioUserId: string, manifestId: string): Promise<{ status: 'restored' }> {
-  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/addon-watch/restore`, { manifestId });
+export function restoreUnmanagedAddon(stremioUserId: string, key: string): Promise<{ status: 'restored' }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/addon-watch/restore`, { key });
 }
 
 /**
