@@ -9,7 +9,7 @@ const POLAR_API_BASE = {
 
 const REQUEST_TIMEOUT_MS = 5000;
 
-// Only the fields we actually read — Zod strips everything else.
+// Only the fields we actually read: Zod strips everything else.
 const checkoutResponseSchema = z.object({ url: z.string().url() });
 const customerSessionResponseSchema = z.object({ customer_portal_url: z.string().url() });
 const customerStateResponseSchema = z.object({
@@ -93,13 +93,28 @@ async function polarRequest(
 
 export type CheckoutOffer = 'supporter' | 'founder';
 
-/** The page Polar sends the member back to: Stremboxd's settings, Unseen's setup, or the account page. */
-const RETURN_PATHS = { configure: '/configure', unseen: '/configure', account: '/account' } as const;
+/**
+ * The page Polar sends the member back to: Stremboxd's settings, Unseen's setup, or the Accounts
+ * tab of either site's settings.
+ */
+const RETURN_PATHS = {
+  configure: '/configure',
+  unseen: '/configure',
+  account: '/configure?section=accounts',
+  'unseen-account': '/configure?section=accounts',
+} as const;
 export type PolarReturn = keyof typeof RETURN_PATHS;
 
-/** The site of that page: Unseen's setup is on Unseen's own address, the others on Stremboxd's. */
+/** The site of that page: Unseen's pages are on Unseen's own address, the others on Stremboxd's. */
 function siteOf(polar: ResolvedPolarConfig, returnTo: PolarReturn): URL {
-  return new URL(returnTo === 'unseen' ? polar.unseenSiteUrl : polar.frontendUrl);
+  return new URL(returnTo === 'unseen' || returnTo === 'unseen-account' ? polar.unseenSiteUrl : polar.frontendUrl);
+}
+
+/** The address of that page, with `extra` added to its own query. */
+function returnUrl(polar: ResolvedPolarConfig, returnTo: PolarReturn, extra: Record<string, string> = {}): string {
+  const url = new URL(RETURN_PATHS[returnTo], siteOf(polar, returnTo));
+  for (const [name, value] of Object.entries(extra)) url.searchParams.set(name, value);
+  return url.toString();
 }
 
 export async function createCheckout(params: { userId: string; email?: string; offer?: CheckoutOffer; returnTo?: PolarReturn }): Promise<string> {
@@ -112,7 +127,7 @@ export async function createCheckout(params: { userId: string; email?: string; o
     products,
     external_customer_id: params.userId,
     ...(params.email ? { customer_email: params.email } : {}),
-    success_url: new URL(`${RETURN_PATHS[returnTo]}?checkout=success`, site).toString(),
+    success_url: returnUrl(polar, returnTo, { checkout: 'success' }),
     // The page that embeds the checkout: Polar only talks to that origin.
     embed_origin: site.origin,
   });
@@ -128,7 +143,7 @@ export async function createPortalUrl(userId: string, returnTo: PolarReturn = 'c
 
   const response = await polarRequest('customer_session', 'POST', '/v1/customer-sessions/', {
     external_customer_id: userId,
-    return_url: new URL(RETURN_PATHS[returnTo], siteOf(polar, returnTo)).toString(),
+    return_url: returnUrl(polar, returnTo),
   });
 
   if (response.status === 404) return null;
