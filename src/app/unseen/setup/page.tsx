@@ -6,7 +6,7 @@ import Footer from "../../components/Footer";
 import { PendingLinkCodePanel, usePlatformLink, type LinkPlatform } from "../../components/usePlatformLink";
 import { ConfigureSteps } from "../../configure/components/ConfigureSteps";
 import { HideSeenStep } from "./HideSeenStep";
-import { AccountPanel, LetterboxdSignIn } from "./AccountPanel";
+import { AccountPanel, LetterboxdSignIn, letterboxdOf } from "./AccountPanel";
 import { ToastStack, useToasts } from "../../components/Toasts";
 import { SITE_URL } from "../../../lib/seo";
 import { readStremboxdLetterboxd, readUnseenSession, signOutOfUnseen, type UnseenSession } from "../../../lib/unseen-session";
@@ -113,7 +113,7 @@ export default function UnseenSetup() {
     return (
       <Frame step={2}>
         {accountPanel}
-        <HideSeenStep token={token} />
+        <HideSeenStep token={token} letterboxd={{ linked: letterboxdOf(session) !== null, supporter: session.supporter }} />
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
       </Frame>
     );

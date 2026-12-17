@@ -140,6 +140,11 @@ export interface SeenSetSettings {
   hideStartedFilms: boolean;
   /** Hide a series once every aired episode is watched, or once one is. */
   hideSeries: "finished" | "started";
+  /**
+   * Letterboxd Watch Flags count as seen too (esp4ce/unseen-core#17): a Supporter with Letterboxd
+   * linked can turn it on. Left out of a save, it is kept.
+   */
+  addLetterboxd?: boolean;
 }
 
 export async function readSeenSetSettings(token: UnseenToken): Promise<SeenSetSettings> {
