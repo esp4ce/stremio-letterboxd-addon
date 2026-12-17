@@ -24,9 +24,7 @@ import { DisplayOptionsSection } from "./components/DisplayOptionsSection";
 import { ExternalCatalogsSection } from "./components/ExternalCatalogsSection";
 import { UserListsSection } from "./components/UserListsSection";
 import { AccountLinkSection } from "./components/AccountLinkSection";
-import SiteHeader from "../components/SiteHeader";
-import { ConfigureSteps } from "./components/ConfigureSteps";
-import Footer from "../components/Footer";
+import { ConfigureShell, ConfigureSummary } from "./components/ConfigureShell";
 import { NativeSyncRow } from "./components/NativeSyncRow";
 import { MetadataLanguageRow } from "./components/MetadataLanguageRow";
 import { LikedListsSection } from "./components/LikedListsSection";
@@ -730,227 +728,186 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
   const current = sections.some((s) => s.id === section) ? section : "catalogs";
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground lg:h-dvh">
-      <SiteHeader>
+    <ConfigureShell
+      header={
         <span className="hidden max-w-[40vw] truncate text-[14px] text-dim sm:inline">
           {user ? user.displayName || user.username : "Public mode"}
         </span>
-      </SiteHeader>
+      }
+      sections={sections}
+      current={current}
+      onSection={setSection}
+      aside={
+        <>
+          <ConfigureSummary
+            title="Your addon"
+            rows={[
+              { label: "Catalogs", value: `${activeCount} on`, numeric: true },
+              { label: "Mode", value: isPublic ? "Username only" : "Full access" },
+              { label: "Player sync", value: isPublic ? "Reinstall" : isLinked ? "Automatic" : "Not linked" },
+            ]}
+            listTitle="In Stremio and Nuvio, in this order"
+            list={sortedActiveItems.map((item) => ({ key: item.id, name: getItemDisplayName(item) }))}
+          />
+          <button type="button" onClick={onSave} disabled={isSaving} className="btn btn-primary w-full">
+            {isSaving ? "Saving…" : saveLabel}
+          </button>
+          <button type="button" onClick={onBack} className="link-quiet justify-self-center py-1 text-[14px]">
+            {isPublic ? "Change username" : "Use another account"}
+          </button>
+        </>
+      }
+    >
+      {current === "catalogs" && (
+        <div className="space-y-8">
+          <ExternalCatalogsSection
+            externalListUrl={externalListUrl}
+            onExternalListUrlChange={onExternalListUrlChange}
+            onAddExternalList={onAddExternalList}
+            isResolvingList={isResolvingList}
+          />
+        <CatalogsSection
+          sortedActiveItems={sortedActiveItems}
+          disabledBaseItems={disabledBaseItems}
+          effectiveCatalogOrder={effectiveCatalogOrder}
+          sensors={sensors}
+          onDragEnd={handleDragEnd}
+          editingCatalogId={editingCatalogId}
+          editingName={editingName}
+          onEditingNameChange={setEditingName}
+          onStartEditingName={startEditingCatalogName}
+          onSaveName={saveCatalogName}
+          onCancelEditing={() => setEditingCatalogId(null)}
+          expandedVariantCatalog={expandedVariantCatalog}
+          onToggleVariantExpand={setExpandedVariantCatalog}
+          availableVariantOptions={availableVariantOptions}
+          canHaveVariants={canHaveVariants}
+          getCatalogVariants={getCatalogVariants}
+          getItemDisplayName={getItemDisplayName}
+          getItemDefaultName={getItemDefaultName}
+          getItemSubtext={getItemSubtext}
+          renderActiveItemAction={renderActiveItemAction}
+          onToggleCatalog={toggleCatalog}
+          onToggleCatalogVariant={toggleCatalogVariant}
+        />
 
-      <ConfigureSteps current={2} />
-
-      <main id="main" className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 pb-4 sm:px-6 lg:px-8 lg:min-h-0">
-        <div className="animate-fade-in grid flex-1 grid-cols-[minmax(0,1fr)] overflow-hidden rounded-card border border-line lg:min-h-0 lg:grid-cols-[220px_minmax(0,1fr)_320px]">
-          <nav
-            aria-label="Configuration sections"
-            className="flex gap-1 overflow-x-auto border-b border-line p-2 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:p-3"
-          >
-            {sections.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setSection(s.id)}
-                aria-current={current === s.id ? "true" : undefined}
-                className={`shrink-0 rounded-control px-4 py-3 text-left text-[16px] transition-colors ${
-                  current === s.id ? "bg-raised text-foreground" : "text-muted hover:text-foreground"
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
-          </nav>
-
-          <div className="panel-scroll min-w-0 p-4 sm:p-6 lg:overflow-y-auto">
-            {current === "catalogs" && (
-              <div className="space-y-8">
-                <ExternalCatalogsSection
-                  externalListUrl={externalListUrl}
-                  onExternalListUrlChange={onExternalListUrlChange}
-                  onAddExternalList={onAddExternalList}
-                  isResolvingList={isResolvingList}
+          {hasUsername && user && lists.length > 0 && (
+            <details className="group rounded-card border border-line">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-[16px] font-medium [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 truncate">{user.displayName || user.username}&apos;s lists</span>
+                <span className="flex shrink-0 items-center gap-3 text-[14px] font-normal text-dim">
+                  <span className="tabular-nums">
+                    {selectedOwnListIds.length} / {lists.length}
+                  </span>
+                  <svg
+                    className="h-4 w-4 transition-transform group-open:rotate-180"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </span>
+              </summary>
+              <div className="border-t border-line p-4">
+                <UserListsSection
+                  lists={lists}
+                  selectedListIds={selectedOwnListIds}
+                  editingCatalogId={editingCatalogId}
+                  editingName={editingName}
+                  onEditingNameChange={setEditingName}
+                  onStartEditingName={startEditingCatalogName}
+                  onSaveName={saveCatalogName}
+                  onCancelEditing={() => setEditingCatalogId(null)}
+                  getCatalogDisplayName={getCatalogDisplayName}
+                  isOwnListSelected={isOwnListSelected}
+                  onToggleOwnList={toggleOwnList}
+                  onSelectAll={selectAllOwnLists}
+                  onDeselectAll={deselectAllOwnLists}
                 />
-              <CatalogsSection
-                sortedActiveItems={sortedActiveItems}
-                disabledBaseItems={disabledBaseItems}
-                effectiveCatalogOrder={effectiveCatalogOrder}
-                sensors={sensors}
-                onDragEnd={handleDragEnd}
-                editingCatalogId={editingCatalogId}
-                editingName={editingName}
-                onEditingNameChange={setEditingName}
-                onStartEditingName={startEditingCatalogName}
-                onSaveName={saveCatalogName}
-                onCancelEditing={() => setEditingCatalogId(null)}
-                expandedVariantCatalog={expandedVariantCatalog}
-                onToggleVariantExpand={setExpandedVariantCatalog}
-                availableVariantOptions={availableVariantOptions}
-                canHaveVariants={canHaveVariants}
-                getCatalogVariants={getCatalogVariants}
-                getItemDisplayName={getItemDisplayName}
-                getItemDefaultName={getItemDefaultName}
-                getItemSubtext={getItemSubtext}
-                renderActiveItemAction={renderActiveItemAction}
-                onToggleCatalog={toggleCatalog}
-                onToggleCatalogVariant={toggleCatalogVariant}
-              />
-
-                {hasUsername && user && lists.length > 0 && (
-                  <details className="group rounded-card border border-line">
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-[16px] font-medium [&::-webkit-details-marker]:hidden">
-                      <span className="min-w-0 truncate">{user.displayName || user.username}&apos;s lists</span>
-                      <span className="flex shrink-0 items-center gap-3 text-[14px] font-normal text-dim">
-                        <span className="tabular-nums">
-                          {selectedOwnListIds.length} / {lists.length}
-                        </span>
-                        <svg
-                          className="h-4 w-4 transition-transform group-open:rotate-180"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                          aria-hidden="true"
-                        >
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M19 9l-7 7-7-7" />
-                        </svg>
-                      </span>
-                    </summary>
-                    <div className="border-t border-line p-4">
-                      <UserListsSection
-                        lists={lists}
-                        selectedListIds={selectedOwnListIds}
-                        editingCatalogId={editingCatalogId}
-                        editingName={editingName}
-                        onEditingNameChange={setEditingName}
-                        onStartEditingName={startEditingCatalogName}
-                        onSaveName={saveCatalogName}
-                        onCancelEditing={() => setEditingCatalogId(null)}
-                        getCatalogDisplayName={getCatalogDisplayName}
-                        isOwnListSelected={isOwnListSelected}
-                        onToggleOwnList={toggleOwnList}
-                        onSelectAll={selectAllOwnLists}
-                        onDeselectAll={deselectAllOwnLists}
-                      />
-                    </div>
-                  </details>
-                )}
-
-                {!isPublic && (
-                  <LikedListsSection
-                    backendUrl={BACKEND_URL}
-                    entitled={fullProps.entitled}
-                    isIncluded={(id) =>
-                      fullProps.preferences.ownLists.includes(id) ||
-                      fullProps.preferences.externalLists.some((l) => l.id === id)
-                    }
-                    isOwned={(id) => fullProps.preferences.ownLists.includes(id)}
-                    onAdd={addLikedList}
-                    onRemove={removeExternalList}
-                    onBlocked={blockLikedLists}
-                  />
-                )}
               </div>
-            )}
+            </details>
+          )}
 
-            {current === "display" &&
-              (isPublic ? (
-                <DisplayOptionsSection
-                  mode="public"
-                  showRatings={publicProps.showRatings}
-                  onShowRatingsChange={publicProps.onShowRatingsChange}
-                  hideUnreleased={publicProps.hideUnreleased}
-                  onHideUnreleasedChange={publicProps.onHideUnreleasedChange}
-                  hideNoHomeRelease={publicProps.hideNoHomeRelease}
-                  onHideNoHomeReleaseChange={publicProps.onHideNoHomeReleaseChange}
-                  publicSearch={publicProps.publicSearch}
-                  onPublicSearchChange={publicProps.onPublicSearchChange}
-                >
-                  <NativeSyncRow preferences={null} signedIn={false} entitled={false} onBlocked={props.onUpsell} />
-                  <MetadataLanguageRow preferences={null} signedIn={false} entitled={false} onBlocked={props.onUpsell} />
-                </DisplayOptionsSection>
-              ) : (
-                <DisplayOptionsSection
-                  mode="full"
-                  preferences={fullProps.preferences}
-                  onPreferencesChange={fullProps.onPreferencesChange}
-                  entitled={fullProps.entitled}
-                  onBlocked={props.onUpsell}
-                >
-                  <NativeSyncRow
-                    preferences={fullProps.preferences}
-                    onPreferencesChange={fullProps.onPreferencesChange}
-                    signedIn
-                    entitled={fullProps.entitled}
-                    onBlocked={props.onUpsell}
-                  />
-                  <MetadataLanguageRow
-                    preferences={fullProps.preferences}
-                    onPreferencesChange={fullProps.onPreferencesChange}
-                    signedIn
-                    entitled={fullProps.entitled}
-                    suggestion={fullProps.suggestedMetadataLanguage}
-                    onBlocked={props.onUpsell}
-                  />
-                </DisplayOptionsSection>
-              ))}
-
-            {current === "accounts" &&
-              (isPublic ? (
-                // Username-only mode has no session, so nothing can be linked: the section shows the Supporter message.
-                <AccountLinkSection
-                  stremioLinked={false}
-                  onStremioLinkedChange={() => undefined}
-                  nuvioLinked={false}
-                  onNuvioLinkedChange={() => undefined}
-                  entitled={false}
-                />
-              ) : (
-                <AccountLinkSection
-                  stremioLinked={fullProps.isStremioLinked}
-                  onStremioLinkedChange={fullProps.onStremioLinkedChange}
-                  nuvioLinked={fullProps.isNuvioLinked}
-                  onNuvioLinkedChange={fullProps.onNuvioLinkedChange}
-                  entitled={fullProps.entitled}
-                />
-              ))}
-          </div>
-
-          <aside className="sticky bottom-0 flex min-h-0 flex-col gap-4 border-t border-line bg-background p-4 lg:static lg:border-l lg:border-t-0 lg:bg-transparent lg:p-5">
-            <div className="hidden min-h-0 flex-1 flex-col lg:flex">
-              <p className="font-mono text-xs text-dim">Your addon</p>
-              <dl className="mt-3 divide-y divide-line border-y border-line text-[14px]">
-                <div className="flex justify-between py-2.5">
-                  <dt className="text-muted">Catalogs</dt>
-                  <dd className="tabular-nums">{activeCount} on</dd>
-                </div>
-                <div className="flex justify-between py-2.5">
-                  <dt className="text-muted">Mode</dt>
-                  <dd>{isPublic ? "Username only" : "Full access"}</dd>
-                </div>
-                <div className="flex justify-between py-2.5">
-                  <dt className="text-muted">Player sync</dt>
-                  <dd>{isPublic ? "Reinstall" : isLinked ? "Automatic" : "Not linked"}</dd>
-                </div>
-              </dl>
-              <p className="mt-5 font-mono text-xs text-dim">In Stremio and Nuvio, in this order</p>
-              <ol className="panel-scroll mt-2 min-h-0 flex-1 overflow-y-auto text-[14px]">
-                {sortedActiveItems.map((item, index) => (
-                  <li key={item.id} className="flex gap-3 border-b border-line py-2 text-muted">
-                    <span className="w-5 shrink-0 text-right font-mono text-[12px] tabular-nums text-dim">{index + 1}</span>
-                    <span className="min-w-0 truncate">{getItemDisplayName(item)}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-            <button type="button" onClick={onSave} disabled={isSaving} className="btn btn-primary w-full">
-              {isSaving ? "Saving…" : saveLabel}
-            </button>
-            <button type="button" onClick={onBack} className="link-quiet justify-self-center py-1 text-[14px]">
-              {isPublic ? "Change username" : "Use another account"}
-            </button>
-          </aside>
+          {!isPublic && (
+            <LikedListsSection
+              backendUrl={BACKEND_URL}
+              entitled={fullProps.entitled}
+              isIncluded={(id) =>
+                fullProps.preferences.ownLists.includes(id) ||
+                fullProps.preferences.externalLists.some((l) => l.id === id)
+              }
+              isOwned={(id) => fullProps.preferences.ownLists.includes(id)}
+              onAdd={addLikedList}
+              onRemove={removeExternalList}
+              onBlocked={blockLikedLists}
+            />
+          )}
         </div>
-      </main>
+      )}
 
-      <Footer />
-    </div>
+      {current === "display" &&
+        (isPublic ? (
+          <DisplayOptionsSection
+            mode="public"
+            showRatings={publicProps.showRatings}
+            onShowRatingsChange={publicProps.onShowRatingsChange}
+            hideUnreleased={publicProps.hideUnreleased}
+            onHideUnreleasedChange={publicProps.onHideUnreleasedChange}
+            hideNoHomeRelease={publicProps.hideNoHomeRelease}
+            onHideNoHomeReleaseChange={publicProps.onHideNoHomeReleaseChange}
+            publicSearch={publicProps.publicSearch}
+            onPublicSearchChange={publicProps.onPublicSearchChange}
+          >
+            <NativeSyncRow preferences={null} signedIn={false} entitled={false} onBlocked={props.onUpsell} />
+            <MetadataLanguageRow preferences={null} signedIn={false} entitled={false} onBlocked={props.onUpsell} />
+          </DisplayOptionsSection>
+        ) : (
+          <DisplayOptionsSection
+            mode="full"
+            preferences={fullProps.preferences}
+            onPreferencesChange={fullProps.onPreferencesChange}
+            entitled={fullProps.entitled}
+            onBlocked={props.onUpsell}
+          >
+            <NativeSyncRow
+              preferences={fullProps.preferences}
+              onPreferencesChange={fullProps.onPreferencesChange}
+              signedIn
+              entitled={fullProps.entitled}
+              onBlocked={props.onUpsell}
+            />
+            <MetadataLanguageRow
+              preferences={fullProps.preferences}
+              onPreferencesChange={fullProps.onPreferencesChange}
+              signedIn
+              entitled={fullProps.entitled}
+              suggestion={fullProps.suggestedMetadataLanguage}
+              onBlocked={props.onUpsell}
+            />
+          </DisplayOptionsSection>
+        ))}
+
+      {current === "accounts" &&
+        (isPublic ? (
+          // Username-only mode has no session, so nothing can be linked: the section shows the Supporter message.
+          <AccountLinkSection
+            stremioLinked={false}
+            onStremioLinkedChange={() => undefined}
+            nuvioLinked={false}
+            onNuvioLinkedChange={() => undefined}
+            entitled={false}
+          />
+        ) : (
+          <AccountLinkSection
+            stremioLinked={fullProps.isStremioLinked}
+            onStremioLinkedChange={fullProps.onStremioLinkedChange}
+            nuvioLinked={fullProps.isNuvioLinked}
+            onNuvioLinkedChange={fullProps.onNuvioLinkedChange}
+            entitled={fullProps.entitled}
+          />
+        ))}
+    </ConfigureShell>
   );
 }
