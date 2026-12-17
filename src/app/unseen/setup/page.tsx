@@ -1,31 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import SiteHeader from "../../components/SiteHeader";
 import Footer from "../../components/Footer";
-import { StremioLinkCodePanel } from "../../components/StremioLinkCodePanel";
-import { NuvioLinkCodePanel } from "../../components/NuvioLinkCodePanel";
+import { PendingLinkCodePanel, usePlatformLink, type LinkPlatform } from "../../components/usePlatformLink";
 import { ConfigureSteps } from "../../configure/components/ConfigureSteps";
 import { HideSeenStep } from "./HideSeenStep";
 import { AccountPanel, LetterboxdSignIn } from "./AccountPanel";
 import { ToastStack, useToasts } from "../../components/Toasts";
 import { SITE_URL } from "../../../lib/seo";
-import {
-  requestNuvioLinkCode,
-  requestStremioLinkCode,
-  waitForNuvioLink,
-  waitForStremioLink,
-  type UnseenLinkCode,
-  type UnseenNuvioCode,
-} from "../../../lib/unseen-link";
-import {
-  accountErrorMessage,
-  readStremboxdLetterboxd,
-  readUnseenSession,
-  signOutOfUnseen,
-  UnseenAccountError,
-  type UnseenSession,
-} from "../../../lib/unseen-session";
+import { readStremboxdLetterboxd, readUnseenSession, signOutOfUnseen, type UnseenSession } from "../../../lib/unseen-session";
 
 /** Unseen's setup, as on /unseen/setup: link, choose catalogs, settings, apply. */
 const UNSEEN_STEPS = ["Link", "Choose catalogs", "Settings", "Apply"] as const;
@@ -37,9 +21,6 @@ const FEATURES = [
   { title: "Arrange your home", text: "Order, rename and hide rows, free for everyone" },
 ] as const;
 
-type Platform = "Stremio" | "Nuvio";
-type Step = "restoring" | "idle" | Platform;
-type PendingCode = { platform: "Stremio"; code: UnseenLinkCode } | { platform: "Nuvio"; code: UnseenNuvioCode };
 
 /** Same frame as /configure: header, step progress, a centred column, the shared footer. */
 function Frame({ children, step }: { children: ReactNode; step: number }) {
@@ -66,16 +47,12 @@ const hasIdentity = (session: UnseenSession | null, provider: "stremio" | "nuvio
  * The session is an httpOnly cookie, as long-lived as a Stremboxd session: a reload restores it.
  */
 export default function UnseenSetup() {
-  const [step, setStep] = useState<Step>("restoring");
-  const [pending, setPending] = useState<PendingCode | null>(null);
+  const [restoring, setRestoring] = useState(true);
   const [session, setSession] = useState<UnseenSession | null>(null);
   /** The token the last link returned, for browsers that keep no cookie; null relies on the cookie. */
   const [token, setToken] = useState<string | null>(null);
   const [stremboxdUsername, setStremboxdUsername] = useState<string | null>(null);
   const { toasts, show: showToast, dismiss: dismissToast } = useToasts();
-  const abortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => () => abortRef.current?.abort(), []);
 
   // A reload signs the member back in: no need to link again.
   useEffect(() => {
@@ -84,7 +61,7 @@ export default function UnseenSetup() {
       if (cancelled) return;
       setSession(restored);
       setStremboxdUsername(username);
-      setStep("idle");
+      setRestoring(false);
     });
     return () => {
       cancelled = true;
@@ -92,37 +69,15 @@ export default function UnseenSetup() {
   }, []);
 
   const notify = (message: string, tone: "error" | "success") => showToast(message, tone, NOTICE_MS);
+  const { linking, pending, link: linkPlatform, cancel } = usePlatformLink({ onFailed: (message) => notify(message, "error") });
 
-  const link = async (platform: Platform) => {
-    setStep(platform);
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      if (platform === "Stremio") {
-        const code = await requestStremioLinkCode();
-        setPending({ platform, code });
-        setToken(await waitForStremioLink(code.ticket, controller.signal));
-      } else {
-        const code = await requestNuvioLinkCode();
-        setPending({ platform, code });
-        setToken(await waitForNuvioLink(code.ticket, controller.signal, { intervalMs: code.pollIntervalMs }));
-      }
-      // Linking may have joined or merged accounts: the session says which identities are linked now.
-      setSession((await readUnseenSession().catch(() => null)) ?? { identities: [{ provider: platform === "Stremio" ? "stremio" : "nuvio" }], supporter: false });
-    } catch (error) {
-      // A cancel is a deliberate abort, not a failure worth an error message.
-      if (!controller.signal.aborted) {
-        const reason = error instanceof UnseenAccountError ? accountErrorMessage(error.code) : null;
-        notify(reason ?? "Linking failed or timed out. Request a new code and try again.", "error");
-      }
-    } finally {
-      setStep("idle");
-      setPending(null);
-      abortRef.current = null;
-    }
+  const link = async (platform: LinkPlatform) => {
+    const linkedToken = await linkPlatform(platform);
+    if (!linkedToken) return;
+    setToken(linkedToken);
+    // Linking may have joined or merged accounts: the session says which identities are linked now.
+    setSession((await readUnseenSession().catch(() => null)) ?? { identities: [{ provider: platform === "Stremio" ? "stremio" : "nuvio" }], supporter: false });
   };
-
-  const cancel = () => abortRef.current?.abort();
 
   const signOut = async () => {
     try {
@@ -140,7 +95,7 @@ export default function UnseenSetup() {
     setToken(null);
   };
 
-  if (step === "restoring") {
+  if (restoring) {
     return (
       <Frame step={1}>
         <p className="py-10 text-center text-[16px] text-muted" role="status">
@@ -164,7 +119,7 @@ export default function UnseenSetup() {
     );
   }
 
-  if (session && hasIdentity(session, "nuvio") && !pending && step === "idle") {
+  if (session && hasIdentity(session, "nuvio") && !pending && !linking) {
     return (
       <Frame step={1}>
         <div className="mx-auto w-full max-w-[640px] py-6">
@@ -212,20 +167,16 @@ export default function UnseenSetup() {
           <div className="mt-7">
             {pending ? (
               <div className="max-w-[520px]">
-                {pending.platform === "Stremio" ? (
-                  <StremioLinkCodePanel code={pending.code} onCancel={cancel} />
-                ) : (
-                  <NuvioLinkCodePanel code={pending.code} onCancel={cancel} />
-                )}
+                <PendingLinkCodePanel pending={pending} onCancel={cancel} />
               </div>
             ) : (
               <>
                 <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-3">
-                  <button type="button" onClick={() => link("Stremio")} disabled={step !== "idle"} className="btn btn-primary w-full sm:w-auto">
-                    {step === "Stremio" ? "Getting a code…" : "Link Stremio"}
+                  <button type="button" onClick={() => void link("Stremio")} disabled={linking !== null} className="btn btn-primary w-full sm:w-auto">
+                    {linking === "Stremio" ? "Getting a code…" : "Link Stremio"}
                   </button>
-                  <button type="button" onClick={() => link("Nuvio")} disabled={step !== "idle"} className="btn btn-primary w-full sm:w-auto">
-                    {step === "Nuvio" ? "Getting a code…" : "Link Nuvio"}
+                  <button type="button" onClick={() => void link("Nuvio")} disabled={linking !== null} className="btn btn-primary w-full sm:w-auto">
+                    {linking === "Nuvio" ? "Getting a code…" : "Link Nuvio"}
                   </button>
                   <a href={`${SITE_URL}/#supporter`} className="link-quiet py-2 text-sm">
                     See what Supporter adds

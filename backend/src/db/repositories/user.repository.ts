@@ -1,6 +1,6 @@
 import { getDb } from '../index.js';
 import { encrypt, decrypt } from '../../lib/crypto.js';
-import { linkIdentity, type IdentityProvider } from './identity.repository.js';
+import { linkIdentity, unlinkIdentityUnlessLast, type IdentityProvider } from './identity.repository.js';
 
 export interface UserPreferences {
   catalogs: { watchlist: boolean; diary: boolean; friends: boolean; popular: boolean; top250: boolean; likedFilms: boolean; recommended: boolean; watched?: boolean };
@@ -291,4 +291,32 @@ export function updateUserPreferences(
   prefs: UserPreferences
 ): User | null {
   return updateUser(id, { preferences: JSON.stringify(prefs) });
+}
+
+/**
+ * Unlinks Letterboxd from the account, unless it is its last identity: the account keeps its id
+ * (its Stremboxd install URL then serves an account without Letterboxd), and its Letterboxd
+ * profile and encrypted token are erased. True when unlinked.
+ */
+export function detachLetterboxd(userId: string): boolean {
+  const db = getDb();
+  return db.transaction(() => {
+    if (!unlinkIdentityUnlessLast(userId, 'letterboxd')) return false;
+    db.prepare(`
+      UPDATE users
+      SET letterboxd_id = NULL, letterboxd_username = NULL, letterboxd_display_name = NULL,
+          encrypted_refresh_token = NULL, token_expires_at = NULL, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(userId);
+    return true;
+  })();
+}
+
+/**
+ * Deletes the account and, by cascade, everything kept for it: identities, preferences, stored
+ * catalogs, Watched Library, Native Sync jobs and the ids of the accounts merged into it. Its
+ * sessions end with it.
+ */
+export function deleteUser(userId: string): void {
+  getDb().prepare('DELETE FROM users WHERE id = ?').run(userId);
 }

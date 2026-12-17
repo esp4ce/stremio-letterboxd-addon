@@ -28,9 +28,13 @@ function billingSessionMiddleware(request: FastifyRequest, reply: FastifyReply) 
   return isUnseen(request) ? accountSessionMiddleware(request, reply) : sessionMiddleware(request, reply);
 }
 
+/** `&return=account`: the Unseen session's request comes from /account, and Polar sends the member back there. */
+const isFromAccountPage = (request: FastifyRequest) => (request.query as { return?: unknown } | undefined)?.return === 'account';
+
 /** The account the billing request is for, and where Polar sends the member back to. */
 function billingAccountOf(request: FastifyRequest): { user: User; returnTo: BillingReturn } {
-  return isUnseen(request) ? { user: request.accountUser!, returnTo: 'unseen' } : { user: request.sessionUser!, returnTo: 'configure' };
+  if (!isUnseen(request)) return { user: request.sessionUser!, returnTo: 'configure' };
+  return { user: request.accountUser!, returnTo: isFromAccountPage(request) ? 'account' : 'unseen' };
 }
 
 export async function billingRoutes(app: FastifyInstance) {

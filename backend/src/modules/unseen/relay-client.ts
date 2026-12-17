@@ -25,7 +25,7 @@ export class RelayRejectedError extends Error {
   }
 }
 
-async function callRelay<T>(path: string, body?: unknown, method: 'GET' | 'POST' = 'POST'): Promise<T> {
+async function callRelay<T>(path: string, body?: unknown, method: 'GET' | 'POST' | 'DELETE' = 'POST'): Promise<T> {
   const { url, serviceSecret } = relayConfig;
   if (!url || !serviceSecret) throw new RelayUnavailableError();
 
@@ -208,4 +208,18 @@ export function saveAddonWatchSettings(stremioUserId: string, settings: { filter
 /** Restore of one addon no longer managed, saved first by the relay; the others stay filtered. */
 export function restoreUnmanagedAddon(stremioUserId: string, manifestId: string): Promise<{ status: 'restored' }> {
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/addon-watch/restore`, { manifestId });
+}
+
+/**
+ * The member leaves Unseen on Stremio (Stremio unlinked, account deleted): the relay restores
+ * their addons, then forgets their key, Library Mirror, wraps, backups and settings. When the
+ * Restore fails it forgets nothing, and this throws.
+ */
+export function forgetStremioMember(stremioUserId: string): Promise<{ status: 'forgotten' }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}`, undefined, 'DELETE');
+}
+
+/** The relay forgets the member's Nuvio session. Nothing to restore yet: Unseen writes nothing to Nuvio. */
+export function forgetNuvioAccount(nuvioUserId: string): Promise<{ status: 'forgotten' }> {
+  return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}`, undefined, 'DELETE');
 }

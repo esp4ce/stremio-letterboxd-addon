@@ -93,8 +93,8 @@ async function polarRequest(
 
 export type CheckoutOffer = 'supporter' | 'founder';
 
-/** The page Polar sends the member back to: Stremboxd's settings, or Unseen's setup. */
-const RETURN_PATHS = { configure: '/configure', unseen: '/unseen/setup' } as const;
+/** The page Polar sends the member back to: Stremboxd's settings, Unseen's setup, or the account page. */
+const RETURN_PATHS = { configure: '/configure', unseen: '/unseen/setup', account: '/account' } as const;
 export type PolarReturn = keyof typeof RETURN_PATHS;
 
 export async function createCheckout(params: { userId: string; email?: string; offer?: CheckoutOffer; returnTo?: PolarReturn }): Promise<string> {

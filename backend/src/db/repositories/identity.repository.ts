@@ -40,3 +40,18 @@ export function listIdentitiesOfUser(userId: string): Identity[] {
     .all(userId) as Array<{ user_id: string; provider: IdentityProvider; provider_user_id: string }>;
   return rows.map((row) => ({ userId: row.user_id, provider: row.provider, providerUserId: row.provider_user_id }));
 }
+
+/**
+ * Detaches the account's identity on a platform, unless it is the account's last one: a Stremboxd
+ * Account always keeps one to sign in with. Checked and done in one statement. True when detached.
+ */
+export function unlinkIdentityUnlessLast(userId: string, provider: IdentityProvider): boolean {
+  return (
+    getDb()
+      .prepare(
+        `DELETE FROM identities WHERE user_id = ? AND provider = ?
+         AND (SELECT COUNT(*) FROM identities WHERE user_id = ?) > 1`,
+      )
+      .run(userId, provider, userId).changes === 1
+  );
+}
