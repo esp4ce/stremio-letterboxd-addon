@@ -8,7 +8,7 @@ import CheckoutLoginDialog from "./CheckoutLoginDialog";
 import { openCheckout, fetchOffer, CheckoutError, type CheckoutOffer, type CheckoutOptions, type Offer } from "../../lib/billing";
 import { track } from "../../lib/analytics";
 import { OFFERS, supporterOfferContent } from "../../lib/offers";
-import { unseenUrl, type Site } from "../../lib/sites";
+import { siteUrl, unseenUrl, type Site } from "../../lib/sites";
 import { rememberPurchasedOffer, takeCheckoutIntent } from "../../lib/supporter-storage";
 
 const TOAST_DURATION = 4000;
@@ -125,7 +125,8 @@ export function useSupporterCheckout(
 /**
  * The Free / Supporter comparison and the two offers, with the whole checkout
  * flow: offer lookup, Polar overlay, login hand-off (401) and resume after login.
- * `site="unseen"`: Unseen's features first, and the checkout is for the account signed in to
+ * One subscription for both sites: each site lists its own features first, then the other's.
+ * `site="unseen"`: the checkout is for the account signed in to
  * Unseen, as on Unseen's setup (no Letterboxd sign-in).
  */
 export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) {
@@ -183,15 +184,7 @@ export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) 
     <div className="grid flex-1 gap-8 lg:grid-rows-[auto_minmax(0,2fr)_minmax(150px,1fr)] lg:gap-10">
       <div>
         <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px]">
-          {site === "unseen" ? (
-            <>
-              Support <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>.
-            </>
-          ) : (
-            <>
-              Support <span translate="no">Stremboxd</span>.
-            </>
-          )}
+          Support <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>.
         </h2>
         <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap">{content.lead}</p>
       </div>
@@ -217,7 +210,15 @@ export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) 
               className="grid grid-cols-1 gap-1 border-b border-line py-3 sm:grid-cols-3 sm:items-center sm:gap-x-12 sm:py-4 lg:py-0"
             >
               <InfoBubble info={row.info} onOpen={showInfo}>
-                <h4 className="text-[16px] lg:text-[18px]">{row.feature}</h4>
+                <h4 className="text-[16px] lg:text-[18px]">
+                  {row.linksTo ? (
+                    <a href={siteUrl(row.linksTo, "/")} className="underline decoration-dim underline-offset-4 transition-colors hover:decoration-foreground">
+                      <span translate="no">{row.feature}</span>
+                    </a>
+                  ) : (
+                    row.feature
+                  )}
+                </h4>
               </InfoBubble>
               {/* Phones show only what Supporter adds: the free side is what they already have. */}
               <p className="hidden text-[14px] text-dim sm:block lg:text-[16px]">{row.free}</p>
@@ -295,6 +296,7 @@ export function SupporterPlanCards({
         price={OFFERS.supporter.price}
         period={OFFERS.supporter.period}
         detail={OFFERS.supporter.detail}
+        info={OFFERS.supporter.info}
         cta={opening ? "Opening checkout\u2026" : "Become a Supporter"}
         disabled={opening}
         onClick={() => subscribe("supporter")}
@@ -307,7 +309,7 @@ export function SupporterPlanCards({
         price={OFFERS.founder.price}
         period={OFFERS.founder.period}
         detail={OFFERS.founder.detail}
-        info="Founder access lasts as long as Stremboxd runs, which depends on Letterboxd and Stremio."
+        info={OFFERS.founder.info}
         onInfo={onInfo}
         stacked={stacked}
         cta={founderGone ? "No longer available" : opening ? "Opening checkout\u2026" : "Become a Founder"}

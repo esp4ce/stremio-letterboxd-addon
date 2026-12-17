@@ -64,6 +64,9 @@ export const stremboxdUrl = (path: string) => new URL(path, STREMBOXD_SITE_URL).
 /** The site a shared page (header, footer, FAQ, offer) is shown on. */
 export type Site = "stremboxd" | "unseen";
 
+/** An absolute link to a page of either site. */
+export const siteUrl = (site: Site, path: string) => (site === "unseen" ? unseenUrl(path) : stremboxdUrl(path));
+
 export type NavId = "overview" | "supporter" | "faq";
 
 /**
