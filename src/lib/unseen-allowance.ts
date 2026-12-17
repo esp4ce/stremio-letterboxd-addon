@@ -1,5 +1,5 @@
 import { toggleFiltered, type ArrangementState } from "./unseen-arrangement";
-import type { UnseenAddons, UnseenCatalog } from "./unseen-addons";
+import type { UnseenAddons } from "./unseen-addons";
 
 /**
  * The free allowance as /unseen/setup shows it: a free member filters every Stremboxd catalog plus
@@ -26,18 +26,27 @@ const FIRST_CHOICES: Array<[type: string, id: string]> = [
 ];
 const FIRST_CHOICE_COUNT = 3;
 
+/** What the allowance reads of a draft, Stremio's or Nuvio's: each addon's filtered catalogs. */
+export interface AllowanceState {
+  addons: Array<{
+    name: string;
+    countsTowardAllowance: boolean;
+    catalogs: Array<{ name: string; filtered: boolean; paused: boolean; chosenRank: number | null }>;
+  }>;
+}
+
 /** Every catalog filtered outside Stremboxd, with whether the relay already filters it. */
-function counted(state: ArrangementState): UnseenCatalog[] {
+function counted(state: AllowanceState): AllowanceState["addons"][number]["catalogs"] {
   return state.addons.filter((a) => a.countsTowardAllowance).flatMap((a) => a.catalogs.filter((c) => c.filtered));
 }
 
 /** The catalogs filtered now that count toward the allowance (every addon's but Stremboxd's). */
-export function catalogsUsed(state: ArrangementState): number {
+export function catalogsUsed(state: AllowanceState): number {
   return counted(state).length;
 }
 
 /** Whether the state adds a catalog past the allowance, as the relay would refuse it. */
-function addsPastAllowance(state: ArrangementState, allowance: Allowance): boolean {
+export function addsPastAllowance(state: AllowanceState, allowance: Allowance): boolean {
   if (!allowance.counted) return false;
   const filtered = counted(state);
   // A catalog with a rank of choice is one the relay filters already: keeping it adds nothing.
@@ -82,6 +91,6 @@ export function withFirstChoices(state: ArrangementState): ArrangementState {
 }
 
 /** The catalogs served unfiltered for now, past a former Supporter's allowance. */
-export function pausedCatalogs(state: ArrangementState): Array<{ addon: string; catalog: string }> {
+export function pausedCatalogs(state: AllowanceState): Array<{ addon: string; catalog: string }> {
   return state.addons.flatMap((a) => a.catalogs.filter((c) => c.paused && c.filtered).map((c) => ({ addon: a.name, catalog: c.name })));
 }

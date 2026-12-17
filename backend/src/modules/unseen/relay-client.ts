@@ -227,7 +227,7 @@ export function forgetStremioMember(stremioUserId: string): Promise<{ status: 'f
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}`, undefined, 'DELETE');
 }
 
-/** A home row of a Nuvio addon: it can be renamed and hidden from the home screen when arrangeable. */
+/** A catalog of a Nuvio addon: Hide seen, and, for a home row, its name and whether it is hidden from the home screen. */
 export interface NuvioCatalog {
   type: string;
   id: string;
@@ -235,6 +235,12 @@ export interface NuvioCatalog {
   defaultName: string;
   arrangeable: boolean;
   hidden: boolean;
+  filterable: boolean;
+  filtered: boolean;
+  /** Filtered past a free member's allowance: served unfiltered until supporter access is back. */
+  paused: boolean;
+  /** Where the member's first choice of it falls among the catalogs they filter (1 = first); null when not filtered. */
+  chosenRank: number | null;
 }
 
 /** One of the member's Nuvio addons, in their Nuvio order, named by an opaque key (never its install URL). */
@@ -244,24 +250,37 @@ export interface NuvioAddon {
   name: string;
   defaultName: string;
   enabled: boolean;
-  /** How Hide seen would filter it on Nuvio; null when it cannot. */
+  /** How Hide seen filters it on Nuvio (split: its own catalogs stay unfiltered in Discover); null when it cannot. */
   hideSeen: 'in-place' | 'split' | 'single-entry' | null;
-  /** Why it cannot be filtered on Nuvio, or the limit it has there. */
-  limit: 'home-only' | 'no-catalogs' | 'out-of-reach' | 'unreadable' | null;
+  /** Why it cannot be filtered on Nuvio. */
+  limit: 'no-catalogs' | 'out-of-reach' | 'unreadable' | null;
+  /** Whether its filtered catalogs count toward the free allowance: every addon's but Stremboxd's. */
+  countsTowardAllowance: boolean;
   catalogs: NuvioCatalog[];
 }
 
-export function listNuvioAddons(nuvioUserId: string): Promise<{ addons: NuvioAddon[] }> {
+/** The member's Nuvio addons, with their supporter access as the relay knows it (null: unknown) and the free allowance. */
+export interface NuvioAddons {
+  addons: NuvioAddon[];
+  supporter: boolean | null;
+  freeCatalogs: number;
+}
+
+export function listNuvioAddons(nuvioUserId: string): Promise<NuvioAddons> {
   return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}/addons`, undefined, 'GET');
 }
 
-/** The Arrangement under Nuvio: addon order, names and removals, rows' names and hidden rows. Saved first by the relay. */
+/**
+ * Hide seen and the Arrangement under Nuvio: addon order, names and removals, rows' names and
+ * hidden rows, and the catalogs that hide seen titles (left out, kept as they are). Saved first by the relay.
+ */
 export interface NuvioArrangement {
   addons: Array<{
     key: string;
     name?: string;
     names?: Array<[type: string, id: string, name: string]>;
     hidden?: Array<[type: string, id: string]>;
+    catalogs?: Array<[type: string, id: string]>;
   }>;
   order?: string[];
   removed?: string[];
@@ -271,7 +290,7 @@ export function applyNuvioArrangement(nuvioUserId: string, arrangement: NuvioArr
   return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}/apply`, arrangement);
 }
 
-export function listNuvioBackups(nuvioUserId: string): Promise<{ backups: Array<{ id: number; takenAt: string; before: 'apply' | 'restore'; addonCount: number }> }> {
+export function listNuvioBackups(nuvioUserId: string): Promise<{ backups: Array<{ id: number; takenAt: string; before: 'apply' | 'restore' | 'watcher'; addonCount: number }> }> {
   return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}/backups`, undefined, 'GET');
 }
 
@@ -280,15 +299,15 @@ export function undoNuvioWrite(nuvioUserId: string): Promise<{ status: 'undone' 
   return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}/undo`);
 }
 
-/** Restore under Nuvio: takes back the names and hidden rows Unseen set, saved first. */
+/** Restore under Nuvio: every addon back on its origin, copies gone, the names and rows Unseen set taken back, saved first. */
 export function restoreNuvio(nuvioUserId: string): Promise<{ status: 'restored' | 'nothing-to-restore' }> {
   return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}/restore`);
 }
 
 /**
- * The member leaves Unseen on Nuvio: the relay takes back what it changed in their Nuvio, then
- * forgets their session, Arrangement and backups. When that Restore fails it forgets nothing, and
- * this throws.
+ * The member leaves Unseen on Nuvio: the relay takes back what it changed in their Nuvio, signs its
+ * own session out, then forgets their session, Arrangement, wraps and backups. When that Restore
+ * fails it forgets nothing, and this throws.
  */
 export function forgetNuvioAccount(nuvioUserId: string): Promise<{ status: 'forgotten' }> {
   return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}`, undefined, 'DELETE');

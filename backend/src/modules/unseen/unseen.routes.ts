@@ -179,6 +179,9 @@ function sendNoNuvio(reply: FastifyReply) {
 /** Relay failures on a Nuvio request, as the setup page understands them. */
 function sendNuvioRelayError(reply: FastifyReply, error: unknown) {
   if (error instanceof RelayRejectedError && error.status === 404) return sendNoNuvio(reply);
+  // Hide seen: the free allowance, and the supporter access it needs known, as under Stremio.
+  if (error instanceof RelayRejectedError && error.reason === 'Free allowance exceeded') return sendRelayError(reply, error);
+  if (error instanceof RelayRejectedError && error.reason === 'Supporter access unknown') return sendRelayError(reply, error);
   // Nuvio no longer takes the relay's session: linking Nuvio again gives it a new one.
   if (error instanceof RelayRejectedError && error.status === 409 && error.reason === 'Nuvio session expired') {
     return reply.status(409).send({ error: 'Link Nuvio again', code: 'NUVIO_SESSION_EXPIRED' });
@@ -192,7 +195,7 @@ function sendNuvioRelayError(reply: FastifyReply, error: unknown) {
   throw error;
 }
 
-/** The Arrangement under Nuvio, as the relay takes it (esp4ce/unseen-core#19). */
+/** Hide seen and the Arrangement under Nuvio, as the relay takes them (esp4ce/unseen-core#19). */
 const nuvioArrangementSchema = z.object({
   addons: z
     .array(
@@ -201,6 +204,7 @@ const nuvioArrangementSchema = z.object({
         name: catalogName.optional(),
         names: z.array(z.tuple([catalogType, catalogId, catalogName])).max(200).optional(),
         hidden: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
+        catalogs: z.array(z.tuple([catalogType, catalogId])).max(200).optional(),
       }),
     )
     .max(200),

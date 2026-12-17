@@ -10,9 +10,15 @@ import { findWatchedImdbIds } from '../../db/repositories/watched-library.reposi
 const bodySchema = z.object({ stremioUserId: z.string().min(1).max(64) });
 
 /**
+ * The member's platform account: their Stremio one, or their Nuvio one for a member the relay
+ * knows by Nuvio alone (esp4ce/unseen-core#19).
+ */
+const accountSchema = z.union([z.object({ stremioUserId: z.string().min(1).max(64) }), z.object({ nuvioUserId: z.string().min(1).max(64) })]);
+
+/**
  * Service routes for the Unseen relay only (ADR 0005): over the private network, with the service
  * secret. One subscription covers Stremboxd and Unseen, so the relay reads each member's supporter
- * access here, by the Stremio account it knows them by.
+ * access here, by the Stremio or Nuvio account it knows them by.
  */
 export async function unseenServiceRoutes(app: FastifyInstance) {
   app.addHook('onRequest', requirePrivateNetwork());
@@ -27,10 +33,11 @@ export async function unseenServiceRoutes(app: FastifyInstance) {
     // One caller, from one address, for every member: the per-address limit is not for it.
     { config: { rateLimit: false } },
     async (request, reply) => {
-      const body = bodySchema.safeParse(request.body);
+      const body = accountSchema.safeParse(request.body);
       if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
-      const identity = findIdentity('stremio', body.data.stremioUserId);
-      // A Stremio account no Stremboxd Account holds has no supporter access.
+      const identity =
+        'stremioUserId' in body.data ? findIdentity('stremio', body.data.stremioUserId) : findIdentity('nuvio', body.data.nuvioUserId);
+      // A platform account no Stremboxd Account holds has no supporter access.
       if (!identity) return { supporter: false, confirmed: true };
       const { entitled, trustworthy } = await getEntitlementStatus(identity.userId);
       return { supporter: entitled, confirmed: trustworthy };

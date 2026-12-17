@@ -4,19 +4,19 @@ import { useState, type ReactNode } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { catalogRowKey, moveAddon, removeAddon, renameCatalog, toggleHidden } from "../../../lib/unseen-arrangement";
-import { catalogsUsed, pausedCatalogs } from "../../../lib/unseen-allowance";
-import { catalogLabel } from "../../../lib/unseen-configure";
-import { EditableName, Toggle } from "../../configure/components/primitives";
-import InfoBubble from "../../components/InfoBubble";
-import { SupporterPlanCards, useSupporterCheckout } from "../../components/SupporterOffer";
+import { EditableName } from "../../configure/components/primitives";
 import type { CheckoutOffer } from "../../../lib/billing";
-import { AddonsStatus, HideFromHomeButton, RemoveAddonButton, SortableAddon } from "./ArrangementParts";
+import {
+  AddonsStatus,
+  AllowanceCounter,
+  HideFromHomeButton,
+  HideSeenToggle,
+  PausedBadge,
+  RemoveAddonButton,
+  SortableAddon,
+  SupporterOfferSection,
+} from "./ArrangementParts";
 import type { StremioArrangement } from "./useStremioArrangement";
-
-const ALLOWANCE_INFO =
-  "Free: every Stremboxd catalog, plus 3 catalogs of your other addons, Cinemeta included. Supporter: every catalog of every addon, with one subscription for Stremboxd and Unseen.";
-const PAUSED_INFO =
-  "Your supporter access ended, so this catalog shows everything for now. Your first 3 catalogs keep hiding what you've seen, and nothing was removed: it filters again as soon as you support.";
 
 /**
  * The Addons tab under Stremio: the member's addons in their real Stremio order, to arrange in one
@@ -39,12 +39,6 @@ export function StremioTab({
 }) {
   const { phase, busy, state, edit, allowance, overAllowance, offerShown, closeOffer, toggleFilter } = arrangement;
   const [editing, setEditing] = useState<{ key: string; name: string } | null>(null);
-  const checkout = useSupporterCheckout(
-    (message, tone) => notify(message, tone === "info" ? "upsell" : "error"),
-    onPurchased,
-    // The purchase is for the account signed in to Unseen, whatever is signed in on Stremboxd.
-    { session: "unseen" },
-  );
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -52,7 +46,6 @@ export function StremioTab({
 
   if (phase === "loading" || phase === "failed") return <AddonsStatus phase={phase} platform="Stremio" />;
 
-  const paused = pausedCatalogs(state);
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
     const ids = state.addons.map((a) => a.key);
@@ -65,18 +58,7 @@ export function StremioTab({
         <h3 className="text-[18px] font-medium text-foreground">Addons</h3>
         <div className="flex items-center gap-3">
           {state.addons.length > 1 && <p className="hidden text-[12px] text-dim sm:block">drag to reorder</p>}
-          {allowance.counted && (
-            <InfoBubble info={ALLOWANCE_INFO} onOpen={showInfo}>
-              <p
-                className={`rounded-full border px-2.5 py-0.5 font-mono text-[12px] tabular-nums transition-colors ${
-                  overAllowance ? "border-amber-500/60 text-amber-400" : "border-line text-dim"
-                }`}
-                aria-live="polite"
-              >
-                {catalogsUsed(state)}/{allowance.free} free
-              </p>
-            </InfoBubble>
-          )}
+          <AllowanceCounter state={state} allowance={allowance} overAllowance={overAllowance} showInfo={showInfo} />
         </div>
       </div>
       <p className="mt-1 text-[14px] text-dim">
@@ -135,13 +117,7 @@ export function StremioTab({
                                 {catalog.type}
                                 {catalog.hidden ? " · hidden from home" : ""}
                               </p>
-                              {catalog.paused && catalog.filtered && (
-                                <InfoBubble info={PAUSED_INFO} onOpen={showInfo}>
-                                  <span className="flex-shrink-0 rounded-full border border-amber-500/40 px-1.5 text-[11px] leading-[18px] text-amber-400">
-                                    Paused
-                                  </span>
-                                </InfoBubble>
-                              )}
+                              <PausedBadge catalog={catalog} showInfo={showInfo} />
                             </div>
                           </div>
                           <HideFromHomeButton
@@ -150,18 +126,7 @@ export function StremioTab({
                             disabled={!catalog.hidable || busy}
                             title={catalog.hidable ? (catalog.hidden ? "Show on home" : "Hide from home, keep in Discover") : "Not on the home screen"}
                           />
-                          {catalog.filterable ? (
-                            <span className="flex flex-shrink-0 items-center gap-2">
-                              <span className="hidden text-[12px] text-dim sm:inline">Hide seen</span>
-                              <Toggle
-                                enabled={catalog.filtered}
-                                onToggle={() => toggleFilter(addon.key, catalog)}
-                                label={`Hide seen in ${catalogLabel(catalog)}`}
-                              />
-                            </span>
-                          ) : (
-                            <span className="w-11 flex-shrink-0" aria-hidden="true" />
-                          )}
+                          <HideSeenToggle catalog={catalog} onToggle={() => toggleFilter(addon.key, catalog)} />
                         </li>
                       );
                     })}
@@ -174,35 +139,14 @@ export function StremioTab({
       </DndContext>
 
       {offerShown && (
-        <section className="animate-fade-in mt-6 rounded-card border border-line p-4 sm:p-5" aria-labelledby="unseen-offer-title">
-          <div className="flex items-start justify-between gap-3">
-            <InfoBubble info={paused.length > 0 && !overAllowance ? PAUSED_INFO : ALLOWANCE_INFO} onOpen={showInfo}>
-              <h3 id="unseen-offer-title" className="text-[18px] font-medium tracking-[-0.02em] sm:text-[20px]">
-                Hide what you have seen, everywhere
-              </h3>
-            </InfoBubble>
-            <button
-              type="button"
-              onClick={closeOffer}
-              className="-m-1.5 flex h-9 w-9 flex-shrink-0 items-center justify-center text-dim transition-colors hover:text-foreground"
-              aria-label="Close the offer"
-            >
-              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-          {paused.length > 0 && <p className="mt-1 text-[14px] text-muted">Paused: {paused.map((p) => p.catalog).join(", ")}</p>}
-          <SupporterPlanCards
-            className="mt-4"
-            stacked
-            opening={checkout.opening}
-            founderGone={checkout.founderGone}
-            subscribe={(offer) => void checkout.subscribe(offer)}
-            onInfo={showInfo}
-          />
-          {checkout.loginDialog}
-        </section>
+        <SupporterOfferSection
+          state={state}
+          overAllowance={overAllowance}
+          onClose={closeOffer}
+          showInfo={showInfo}
+          notify={notify}
+          onPurchased={onPurchased}
+        />
       )}
     </div>
   );

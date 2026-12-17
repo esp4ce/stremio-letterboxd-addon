@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import {
@@ -13,22 +13,50 @@ import {
   type NuvioAddon,
 } from "../../../lib/unseen-nuvio";
 import { EditableName } from "../../configure/components/primitives";
+import type { CheckoutOffer } from "../../../lib/billing";
 import InfoBubble from "../../components/InfoBubble";
-import { AddonsStatus, HideFromHomeButton, RemoveAddonButton, SortableAddon } from "./ArrangementParts";
+import {
+  AddonsStatus,
+  AllowanceCounter,
+  HideFromHomeButton,
+  HideSeenToggle,
+  PausedBadge,
+  RemoveAddonButton,
+  SortableAddon,
+  SupporterOfferSection,
+} from "./ArrangementParts";
 import type { NuvioArrangement } from "./useNuvioArrangement";
 
-/** The short label next to an addon; its InfoBubble says the rest. */
-const hideSeenLabel = (addon: NuvioAddon) =>
-  addon.limit === "home-only" ? "Hide seen: home screen only" : addon.hideSeen === null ? "Can't be filtered on Nuvio" : null;
+/** The short label next to an addon Hide seen cannot fully filter; its InfoBubble says why (Discover, for a split addon). */
+const hideSeenLabel = (addon: NuvioAddon) => {
+  if (addon.hideSeen === null) return "Can't be filtered on Nuvio";
+  if (addon.hideSeen === "split") return "Hide seen through a copy";
+  return null;
+};
 
 /**
  * The Addons tab under Nuvio (esp4ce/unseen-core#19): the member's Nuvio addons in their real
- * order, to arrange in one list: drag to reorder, rename or remove an addon, and rename or hide
- * its home rows. Each addon says what Hide seen can do with it on Nuvio. The side panel's Apply
- * writes the draft; when Nuvio refused Unseen's session, the member links Nuvio again.
+ * order, to arrange in one list: drag to reorder, rename or remove an addon, and per catalog: Hide
+ * seen, and for a home row its name and whether it shows on the home screen. The free allowance
+ * shows as "N/3 free", as under Stremio. Each addon Hide seen cannot fully filter says why. The side
+ * panel's Apply writes the draft; when Nuvio refused Unseen's session, the member links Nuvio again.
  */
-export function NuvioTab({ arrangement, showInfo, onRelink }: { arrangement: NuvioArrangement; showInfo: (info: string) => void; onRelink: () => void }) {
-  const { phase, busy, state, edit } = arrangement;
+export function NuvioTab({
+  arrangement,
+  showInfo,
+  onRelink,
+  notify,
+  onPurchased,
+}: {
+  arrangement: NuvioArrangement;
+  showInfo: (info: string) => void;
+  onRelink: () => void;
+  /** A checkout message (an error, or a heads-up). */
+  notify: (message: ReactNode, tone: "error" | "upsell") => void;
+  /** A purchase made from the offer here. */
+  onPurchased: (offer: CheckoutOffer) => void;
+}) {
+  const { phase, busy, state, edit, allowance, overAllowance, offerShown, closeOffer, toggleFilter } = arrangement;
   const [editing, setEditing] = useState<{ key: string; name: string } | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -39,7 +67,7 @@ export function NuvioTab({ arrangement, showInfo, onRelink }: { arrangement: Nuv
   if (phase === "relink") {
     return (
       <div className="py-10 text-center" role="alert">
-        <p className="text-[16px] text-muted">Nuvio no longer lets Unseen in. Link Nuvio again to arrange your addons.</p>
+        <p className="text-[16px] text-muted">Nuvio no longer lets Unseen in. Link Nuvio again to filter and arrange your addons.</p>
         <button type="button" onClick={onRelink} className="btn btn-primary mt-4">
           Link Nuvio again
         </button>
@@ -72,11 +100,14 @@ export function NuvioTab({ arrangement, showInfo, onRelink }: { arrangement: Nuv
     <div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h3 className="text-[18px] font-medium text-foreground">Addons</h3>
-        {state.addons.length > 1 && <p className="hidden text-[12px] text-dim sm:block">drag to reorder</p>}
+        <div className="flex items-center gap-3">
+          {state.addons.length > 1 && <p className="hidden text-[12px] text-dim sm:block">drag to reorder</p>}
+          <AllowanceCounter state={state} allowance={allowance} overAllowance={overAllowance} showInfo={showInfo} />
+        </div>
       </div>
       <p className="mt-1 text-[14px] text-dim">
-        Your Nuvio addons, in your Nuvio order. Drag to reorder, rename an addon, rename or hide rows from your home. Your home rows follow your
-        addons&apos; order.
+        Your Nuvio addons, in your Nuvio order. Drag to reorder, rename an addon, rename or hide rows from your home, and tick the catalogs that
+        should hide what you have seen. Your home rows follow your addons&apos; order.
       </p>
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
@@ -116,28 +147,40 @@ export function NuvioTab({ arrangement, showInfo, onRelink }: { arrangement: Nuv
                     </>
                   }
                 >
-                  {addon.catalogs.some((c) => c.arrangeable) && (
+                  {addon.catalogs.some((c) => c.arrangeable || c.filterable) && (
                     <ul className="ml-6 mt-1.5 space-y-1.5">
                       {addon.catalogs
-                        .filter((c) => c.arrangeable)
+                        .filter((c) => c.arrangeable || c.filterable)
                         .map((catalog) => {
                           const key = JSON.stringify([addon.key, catalog.type, catalog.id]);
                           return (
                             <li key={key} className={`flex items-center gap-2 rounded-control bg-raised px-3 py-2.5 ${catalog.hidden ? "opacity-60" : ""}`}>
                               <div className="min-w-0 flex-1 pr-2">
-                                {editableName(key, catalog.name, (name) => edit(renameNuvioCatalog(state, addon.key, catalog.type, catalog.id, name)))}
-                                <p className="min-w-0 truncate text-[12px] text-dim">
-                                  {catalog.name !== catalog.defaultName ? `${catalog.defaultName} · ` : ""}
-                                  {catalog.type}
-                                  {catalog.hidden ? " · hidden from home" : ""}
-                                </p>
+                                {catalog.arrangeable ? (
+                                  editableName(key, catalog.name, (name) => edit(renameNuvioCatalog(state, addon.key, catalog.type, catalog.id, name)))
+                                ) : (
+                                  <p className="truncate text-[14px] font-medium text-muted">{catalog.name}</p>
+                                )}
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <p className="min-w-0 truncate text-[12px] text-dim">
+                                    {catalog.name !== catalog.defaultName ? `${catalog.defaultName} · ` : ""}
+                                    {catalog.type}
+                                    {catalog.arrangeable ? (catalog.hidden ? " · hidden from home" : "") : " · not on the home screen"}
+                                  </p>
+                                  <PausedBadge catalog={catalog} showInfo={showInfo} />
+                                </div>
                               </div>
-                              <HideFromHomeButton
-                                catalog={catalog}
-                                onToggle={() => edit(toggleNuvioHidden(state, addon.key, catalog.type, catalog.id))}
-                                disabled={busy}
-                                title={catalog.hidden ? "Show on home" : "Hide from home"}
-                              />
+                              {catalog.arrangeable ? (
+                                <HideFromHomeButton
+                                  catalog={catalog}
+                                  onToggle={() => edit(toggleNuvioHidden(state, addon.key, catalog.type, catalog.id))}
+                                  disabled={busy}
+                                  title={catalog.hidden ? "Show on home" : "Hide from home"}
+                                />
+                              ) : (
+                                <span className="w-[30px] flex-shrink-0" aria-hidden="true" />
+                              )}
+                              <HideSeenToggle catalog={catalog} onToggle={() => toggleFilter(addon.key, catalog)} />
                             </li>
                           );
                         })}
@@ -149,6 +192,17 @@ export function NuvioTab({ arrangement, showInfo, onRelink }: { arrangement: Nuv
           </ol>
         </SortableContext>
       </DndContext>
+
+      {offerShown && (
+        <SupporterOfferSection
+          state={state}
+          overAllowance={overAllowance}
+          onClose={closeOffer}
+          showInfo={showInfo}
+          notify={notify}
+          onPurchased={onPurchased}
+        />
+      )}
     </div>
   );
 }
