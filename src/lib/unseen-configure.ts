@@ -84,3 +84,6 @@ export function accountLabelOf(session: UnseenSession): string {
   const platforms = linkedPlatforms(session);
   return platforms.length > 0 ? platforms.map((platform) => PLATFORM_NAMES[platform]).join(" · ") : PLATFORM_NAMES.letterboxd;
 }
+
+/** A figure and its noun, singular for one: "1 catalog", "3 rows". */
+export const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
