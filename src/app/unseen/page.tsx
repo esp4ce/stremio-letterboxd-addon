@@ -2,14 +2,12 @@ import type { Metadata } from "next";
 import SiteHeader from "../components/SiteHeader";
 import Footer from "../components/Footer";
 import { UnseenIntro } from "./UnseenIntro";
-import { pageMetadata } from "../../lib/seo";
-import { UNSEEN_SITE_URL, stremboxdUrl } from "../../lib/sites";
+import { stremboxdUrl, unseenPageMetadata } from "../../lib/sites";
 
-export const metadata: Metadata = pageMetadata({
+export const metadata: Metadata = unseenPageMetadata({
   title: "Unseen by Stremboxd | Hide what you have seen in Stremio",
   description: "Link Stremio to hide what you have already seen, in every catalog of every addon.",
   path: "/",
-  siteUrl: UNSEEN_SITE_URL,
 });
 
 /**

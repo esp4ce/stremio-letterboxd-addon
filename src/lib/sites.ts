@@ -1,4 +1,5 @@
-import { ADDON_CATALOG_URL, REDDIT_URL, REPO_URL, SITE_URL } from "./seo";
+import type { Metadata } from "next";
+import { ADDON_CATALOG_URL, REDDIT_URL, REPO_URL, SITE_URL, pageMetadata } from "./seo";
 
 /**
  * The two sites one Next.js app serves: Stremboxd and Unseen, each on its own address. Unseen's
@@ -9,6 +10,25 @@ import { ADDON_CATALOG_URL, REDDIT_URL, REPO_URL, SITE_URL } from "./seo";
  */
 export const UNSEEN_SITE_URL = new URL(process.env.NEXT_PUBLIC_UNSEEN_SITE_URL || "https://unseen.stremboxd.com").origin;
 export const STREMBOXD_SITE_URL = new URL(process.env.NEXT_PUBLIC_STREMBOXD_SITE_URL || SITE_URL).origin;
+
+/** The name the social cards of Unseen's pages give their site. */
+const UNSEEN_SITE_NAME = "Unseen by Stremboxd";
+
+/**
+ * Stremboxd's social image (app/opengraph-image), until Unseen has its own (esp4ce/unseen-core#20).
+ * Unseen's pages set it themselves: their own metadata replaces the one that carries it.
+ */
+const SHARED_SOCIAL_IMAGE = {
+  url: `${SITE_URL}/opengraph-image`,
+  width: 1200,
+  height: 630,
+  alt: "Stremboxd: Letterboxd addon for Stremio and Nuvio",
+};
+
+/** The metadata of a page of the Unseen site: canonical on Unseen's address, Unseen's name, a social image. */
+export function unseenPageMetadata(page: { title: string; description: string; path: string }): Metadata {
+  return pageMetadata({ ...page, siteUrl: UNSEEN_SITE_URL, siteName: UNSEEN_SITE_NAME, image: SHARED_SOCIAL_IMAGE });
+}
 
 /** Unseen's short paths on its own address, and the app pages that serve them. */
 const UNSEEN_PAGES: Record<string, string> = { "/": "/unseen", "/configure": "/unseen/setup" };
