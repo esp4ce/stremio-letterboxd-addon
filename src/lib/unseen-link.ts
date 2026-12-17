@@ -1,4 +1,5 @@
 import { sleepOrAbort, type LinkCode, type PollOptions } from "./stremio-sync";
+import { UnseenAccountError } from "./unseen-session";
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001";
 
@@ -10,11 +11,17 @@ export interface UnseenLinkCode extends LinkCode {
 async function post<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${BACKEND_URL}${path}`, {
     method: "POST",
+    // Linking sets the Unseen session cookie, and joins the account already signed in, if any.
+    credentials: "include",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   });
-  if (!response.ok) throw new Error(`Unseen request failed with status ${response.status}`);
+  if (!response.ok) {
+    // The code says why a link was refused (a merge of two Supporters…); see accountErrorMessage.
+    const failure = (await response.json().catch(() => null)) as { code?: unknown } | null;
+    throw new UnseenAccountError(response.status, typeof failure?.code === "string" ? failure.code : null);
+  }
   return (await response.json()) as T;
 }
 

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { ToastItem } from "../../components/Toasts";
 import { Toggle } from "../../configure/components/primitives";
-import { readSeenSetSettings, saveSeenSetSettings, type SeenSetSettings } from "../../../lib/unseen-addons";
+import { readSeenSetSettings, saveSeenSetSettings, type SeenSetSettings, type UnseenToken } from "../../../lib/unseen-addons";
 
 /** How long a message from this section stays on screen. */
 const NOTICE_MS = 6000;
@@ -17,7 +17,7 @@ export function SeenSetSettingsPanel({
   token,
   notify,
 }: {
-  token: string;
+  token: UnseenToken;
   notify: (message: string, tone: ToastItem["tone"], durationMs: number) => void;
 }) {
   const [settings, setSettings] = useState<SeenSetSettings | null>(null);

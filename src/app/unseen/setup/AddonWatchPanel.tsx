@@ -9,6 +9,7 @@ import {
   saveAddonWatchSettings,
   type AddonWatch,
   type AddonWatchReason,
+  type UnseenToken,
 } from "../../../lib/unseen-addons";
 
 /** How long a message from this section stays on screen. */
@@ -36,7 +37,7 @@ export function AddonWatchPanel({
   onChanged,
   notify,
 }: {
-  token: string;
+  token: UnseenToken;
   refreshKey: number;
   onChanged: () => void;
   notify: (message: string, tone: ToastItem["tone"], durationMs: number) => void;

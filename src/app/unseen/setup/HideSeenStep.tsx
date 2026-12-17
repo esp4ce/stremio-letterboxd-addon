@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { applyChoices, listUnseenAddons, UnseenRequestError, type UnseenAddons, type UnseenCatalog } from "../../../lib/unseen-addons";
+import { applyChoices, listUnseenAddons, UnseenRequestError, type UnseenAddons, type UnseenCatalog, type UnseenToken } from "../../../lib/unseen-addons";
 import {
   applyRequestOf,
   arrangementOf,
@@ -23,6 +23,7 @@ import { AddonWatchPanel } from "./AddonWatchPanel";
 import InfoBubble from "../../components/InfoBubble";
 import { ToastStack, useToasts } from "../../components/Toasts";
 import { SupporterPlanCards, useSupporterCheckout } from "../../components/SupporterOffer";
+import { waitForSupporter } from "../../../lib/unseen-session";
 
 type Phase = "loading" | "failed" | "ready" | "applying";
 
@@ -71,7 +72,7 @@ function SortableAddon({ id, header, children }: { id: string; header: ReactNode
  * on the home screen. One Apply writes it all; the relay saves a copy of the addon list first, and
  * the Backups section below takes changes back.
  */
-export function HideSeenStep({ token }: { token: string }) {
+export function HideSeenStep({ token }: { token: UnseenToken }) {
   const [phase, setPhase] = useState<Phase>("loading");
   const [state, setState] = useState<ArrangementState>(arrangementOf([]));
   /** Bumped when the addons were rewritten (Apply, or the Backups section), to read them again. */
@@ -90,8 +91,11 @@ export function HideSeenStep({ token }: { token: string }) {
     () => {
       showToast("Thank you! Every catalog you tick hides what you have seen within a few minutes.", "success", NOTICE_MS);
       setOverAllowance(false);
-      setReloads((n) => n + 1);
+      // Asks billing again until Polar shows the purchase, so the relay sees it at its next check.
+      void waitForSupporter().finally(() => setReloads((n) => n + 1));
     },
+    // The purchase is for the account signed in to Unseen, whatever is signed in on Stremboxd.
+    { session: "unseen" },
   );
 
   const sensors = useSensors(

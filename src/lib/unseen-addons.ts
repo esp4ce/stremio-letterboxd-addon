@@ -51,10 +51,17 @@ export interface ApplyChoices {
   removed: string[];
 }
 
-async function send(token: string, method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
+/**
+ * The member's session: the Unseen session cookie, always sent, or a token the page still holds in
+ * memory (null once it relies on the cookie alone).
+ */
+export type UnseenToken = string | null;
+
+async function send(token: UnseenToken, method: "GET" | "POST", path: string, body?: unknown): Promise<Response> {
   return fetch(`${BACKEND_URL}${path}`, {
     method,
-    headers: { Authorization: `Bearer ${token}`, ...(body !== undefined && { "Content-Type": "application/json" }) },
+    credentials: "include",
+    headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(body !== undefined && { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
@@ -70,7 +77,7 @@ export class UnseenRequestError extends Error {
   }
 }
 
-async function call<T>(token: string, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function call<T>(token: UnseenToken, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const response = await send(token, method, path, body);
   if (!response.ok) {
     const { code } = ((await response.json().catch(() => null)) ?? {}) as { code?: unknown };
@@ -80,7 +87,7 @@ async function call<T>(token: string, method: "GET" | "POST", path: string, body
 }
 
 /** The member's Stremio addons, read by the Unseen relay with the key only it holds, and their free allowance. */
-export async function listUnseenAddons(token: string): Promise<UnseenAddons> {
+export async function listUnseenAddons(token: UnseenToken): Promise<UnseenAddons> {
   return call<UnseenAddons>(token, "GET", "/unseen/stremio/addons");
 }
 
@@ -88,7 +95,7 @@ export async function listUnseenAddons(token: string): Promise<UnseenAddons> {
  * Saves a copy of the member's addon list, then writes their choices: every addon with catalogs
  * served by Unseen, in their order, with their names and hidden rows, without the removed ones.
  */
-export async function applyChoices(token: string, choices: ApplyChoices): Promise<void> {
+export async function applyChoices(token: UnseenToken, choices: ApplyChoices): Promise<void> {
   await call(token, "POST", "/unseen/stremio/apply", choices);
 }
 
@@ -98,7 +105,7 @@ export type UndoOutcome = "undone" | "addons-changed" | "nothing-to-undo";
  * Puts back the addon list saved before Unseen's last write. Refused, without any write, when
  * the member changed their addons since (a Restore still works then) or nothing is left to undo.
  */
-export async function undoLastWrite(token: string): Promise<UndoOutcome> {
+export async function undoLastWrite(token: UnseenToken): Promise<UndoOutcome> {
   const response = await send(token, "POST", "/unseen/stremio/undo");
   if (response.status === 409) {
     const { code } = (await response.json()) as { code?: string };
@@ -116,13 +123,13 @@ export interface AddonBackup {
   addonCount: number;
 }
 
-export async function listAddonBackups(token: string): Promise<AddonBackup[]> {
+export async function listAddonBackups(token: UnseenToken): Promise<AddonBackup[]> {
   const { backups } = await call<{ backups: AddonBackup[] }>(token, "GET", "/unseen/stremio/backups");
   return backups;
 }
 
 /** Restore: every addon Unseen wrapped points at its origin again, in place, after a backup. */
-export async function restoreAddons(token: string): Promise<"restored" | "nothing-to-restore"> {
+export async function restoreAddons(token: UnseenToken): Promise<"restored" | "nothing-to-restore"> {
   const { status } = await call<{ status: "restored" | "nothing-to-restore" }>(token, "POST", "/unseen/stremio/restore");
   return status;
 }
@@ -135,12 +142,12 @@ export interface SeenSetSettings {
   hideSeries: "finished" | "started";
 }
 
-export async function readSeenSetSettings(token: string): Promise<SeenSetSettings> {
+export async function readSeenSetSettings(token: UnseenToken): Promise<SeenSetSettings> {
   return call<SeenSetSettings>(token, "GET", "/unseen/stremio/seen-set-settings");
 }
 
 /** Saved on the relay; the member's catalogs follow from the next one Stremio loads, with no write to their addons. */
-export async function saveSeenSetSettings(token: string, settings: SeenSetSettings): Promise<SeenSetSettings> {
+export async function saveSeenSetSettings(token: UnseenToken, settings: SeenSetSettings): Promise<SeenSetSettings> {
   return call<SeenSetSettings>(token, "POST", "/unseen/stremio/seen-set-settings", settings);
 }
 
@@ -157,15 +164,15 @@ export interface AddonWatch {
   journal: Array<{ at: string; manifestId: string; name: string; reason: AddonWatchReason }>;
 }
 
-export async function readAddonWatch(token: string): Promise<AddonWatch> {
+export async function readAddonWatch(token: UnseenToken): Promise<AddonWatch> {
   return call<AddonWatch>(token, "GET", "/unseen/stremio/addon-watch");
 }
 
-export async function saveAddonWatchSettings(token: string, filterNewAddons: boolean): Promise<AddonWatch> {
+export async function saveAddonWatchSettings(token: UnseenToken, filterNewAddons: boolean): Promise<AddonWatch> {
   return call<AddonWatch>(token, "POST", "/unseen/stremio/addon-watch/settings", { filterNewAddons });
 }
 
 /** Puts one addon no longer managed back as it was before Unseen, after a backup; the others stay filtered. */
-export async function restoreUnmanagedAddon(token: string, manifestId: string): Promise<void> {
+export async function restoreUnmanagedAddon(token: UnseenToken, manifestId: string): Promise<void> {
   await call(token, "POST", "/unseen/stremio/addon-watch/restore", { manifestId });
 }
