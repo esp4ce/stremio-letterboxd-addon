@@ -5,10 +5,9 @@ import { useRouter } from "next/navigation";
 import TransitionLink from "./TransitionLink";
 import InfoBubble from "./InfoBubble";
 import CheckoutLoginDialog from "./CheckoutLoginDialog";
-import { openCheckout, fetchOffer, CheckoutError, type CheckoutOffer, type CheckoutOptions, type Offer } from "../../lib/billing";
+import { openCheckout, fetchOffer, CheckoutError, type CheckoutOffer, type Offer } from "../../lib/billing";
 import { track } from "../../lib/analytics";
-import { OFFERS, supporterOfferContent } from "../../lib/offers";
-import { siteUrl, unseenUrl, type Site } from "../../lib/sites";
+import { OFFERS, SUPPORTER_OFFER } from "../../lib/offers";
 import { rememberPurchasedOffer, takeCheckoutIntent } from "../../lib/supporter-storage";
 
 const TOAST_DURATION = 4000;
@@ -26,14 +25,9 @@ export type CheckoutNotice = (message: ReactNode, tone: "error" | "info") => voi
 
 /**
  * The checkout of either offer: offer lookup, Polar overlay and the login hand-off (401). After a
- * purchase, `onPurchased` runs; by default /configure welcomes the new Supporter. With
- * `session: "unseen"`, the purchase is for the account signed in to Unseen: no Letterboxd sign-in.
+ * purchase, /configure welcomes the new Supporter.
  */
-export function useSupporterCheckout(
-  notify: CheckoutNotice,
-  onPurchased?: (offer: CheckoutOffer) => void,
-  options: CheckoutOptions = {},
-) {
+export function useSupporterCheckout(notify: CheckoutNotice) {
   const router = useRouter();
   const [opening, setOpening] = useState(false);
   const [offer, setOffer] = useState<Offer | null>(null);
@@ -58,9 +52,8 @@ export function useSupporterCheckout(
       // session and applies the supporter session once Polar confirms.
       await openCheckout(() => {
         rememberPurchasedOffer(offerKind);
-        if (onPurchased) onPurchased(offerKind);
-        else router.push("/configure?checkout=success");
-      }, offerKind, options);
+        router.push("/configure?checkout=success");
+      }, offerKind);
     } catch (err) {
       const notLoggedIn = err instanceof CheckoutError && err.status === 401;
       const soldOut = err instanceof CheckoutError && err.status === 410;
@@ -68,18 +61,6 @@ export function useSupporterCheckout(
       if (soldOut) {
         notify("All Founder seats are gone. The yearly plan is still here.", "info");
         setOffer((current) => (current ? { ...current, founderAvailable: false } : { founderAvailable: false }));
-      } else if (notLoggedIn && options.session === "unseen") {
-        // A visitor who never linked, or a session that ended: either way, sign in on Unseen's setup.
-        notify(
-          <>
-            Link Stremio or Nuvio first: your subscription goes on that account.{" "}
-            <a href={unseenUrl("/configure")} className="text-foreground underline underline-offset-2 hover:text-muted">
-              Sign in
-            </a>
-            .
-          </>,
-          "info",
-        );
       } else if (notLoggedIn) {
         // Sign in right here, then the checkout reopens: no trip to /configure.
         setLoginFor(offerKind);
@@ -125,12 +106,10 @@ export function useSupporterCheckout(
 /**
  * The Free / Supporter comparison and the two offers, with the whole checkout
  * flow: offer lookup, Polar overlay, login hand-off (401) and resume after login.
- * One subscription for both sites: each site lists its own features first, then the other's.
- * `site="unseen"`: the checkout is for the account signed in to
- * Unseen, as on Unseen's setup (no Letterboxd sign-in).
+ * One subscription for Stremboxd and Unseen: Stremboxd's features first, then Unseen's.
  */
-export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) {
-  const content = supporterOfferContent(site);
+export default function SupporterOffer() {
+  const content = SUPPORTER_OFFER;
   // A group's name takes its own height; its rows share the rest.
   const comparisonRows = content.groups.map((group) => `auto repeat(${group.rows.length}, minmax(0, 1fr))`).join(" ");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -160,11 +139,7 @@ export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) 
   // Every "i" on the page shows its fine print as a toast, so the one-screen layout never shifts.
   const showInfo = (info: string) => showToast(info, "info", INFO_TOAST_DURATION);
 
-  const { opening, founderGone, subscribe, loginDialog } = useSupporterCheckout(
-    showToast,
-    undefined,
-    site === "unseen" ? { session: "unseen" } : {},
-  );
+  const { opening, founderGone, subscribe, loginDialog } = useSupporterCheckout(showToast);
 
   // Back from /configure after a login that a 401 asked for: reopen the
   // checkout the user had picked, once. The ref guards the dev double-mount.
@@ -210,8 +185,8 @@ export default function SupporterOffer({ site = "stremboxd" }: { site?: Site }) 
             <Fragment key={group.product}>
               <li className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line pb-2 pt-5 lg:pt-4">
                 <h4 className="font-mono text-[12px] uppercase tracking-[0.04em] text-foreground">
-                  {group.linksTo ? (
-                    <a href={siteUrl(group.linksTo, "/")} className="underline decoration-dim underline-offset-4 transition-colors hover:decoration-foreground">
+                  {group.href ? (
+                    <a href={group.href} className="underline decoration-dim underline-offset-4 transition-colors hover:decoration-foreground">
                       <span translate="no">{group.name}</span>
                     </a>
                   ) : (

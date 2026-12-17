@@ -1,4 +1,4 @@
-import type { Site } from "./sites";
+import { unseenUrl } from "./sites";
 
 /**
  * Public prices, shown on the site and in its structured data. Billing itself is handled by the
@@ -33,11 +33,11 @@ export interface ComparisonRow {
 
 /** The comparison's rows of one product, under that product's name. */
 export interface ComparisonGroup {
-  product: Site;
+  product: "stremboxd" | "unseen";
   name: string;
   rows: ComparisonRow[];
-  /** The product is the other site: its name links to that site's home. */
-  linksTo?: Site;
+  /** The product has its own site: its name links to that site's home. */
+  href?: string;
   /** A short tag next to the name. */
   chip?: string;
   /** One line under the name, shown at every width. */
@@ -110,38 +110,23 @@ const UNSEEN_ROWS: ComparisonRow[] = [
   },
 ];
 
-/** What Supporter adds to each product, as each site shows it: its own product first, the other one linked. */
-function comparisonGroups(site: Site): ComparisonGroup[] {
-  const stremboxd: ComparisonGroup = {
-    product: "stremboxd",
-    name: "Stremboxd",
-    rows: STREMBOXD_ROWS,
-    freeOnPhones: false,
-    ...(site === "unseen" && { linksTo: "stremboxd" as const, chip: "Included in Supporter" }),
-  };
-  const unseen: ComparisonGroup = {
-    product: "unseen",
-    name: "Unseen",
-    rows: UNSEEN_ROWS,
-    subline: "Free to start, every catalog with Supporter",
-    freeOnPhones: true,
-    ...(site === "stremboxd" && { linksTo: "unseen" as const, chip: "New · included in Supporter" }),
-  };
-  return site === "unseen" ? [unseen, stremboxd] : [stremboxd, unseen];
-}
-
-/** What the Supporter offer says on each site: same plans and prices, each site's own features first. */
-export function supporterOfferContent(site: Site): { lead: string; groups: ComparisonGroup[]; footnote: string | null } {
-  if (site === "unseen") {
-    return {
-      lead: "One subscription for Stremboxd and Unseen. Supporting pays the hosting and adds features on top.",
-      groups: comparisonGroups(site),
-      footnote: null,
-    };
-  }
-  return {
-    lead: "One subscription for Stremboxd and Unseen. What is free today stays free.",
-    groups: comparisonGroups(site),
-    footnote: "More supporter features are on the way, included at no extra cost.",
-  };
-}
+/**
+ * What the Supporter offer says on Stremboxd: Stremboxd's features first, then Unseen's, linked to
+ * Unseen's site. Unseen's own site shows the same plans and prices, its features first.
+ */
+export const SUPPORTER_OFFER: { lead: string; groups: ComparisonGroup[]; footnote: string } = {
+  lead: "One subscription for Stremboxd and Unseen. What is free today stays free.",
+  groups: [
+    { product: "stremboxd", name: "Stremboxd", rows: STREMBOXD_ROWS, freeOnPhones: false },
+    {
+      product: "unseen",
+      name: "Unseen",
+      rows: UNSEEN_ROWS,
+      subline: "Free to start, every catalog with Supporter",
+      freeOnPhones: true,
+      href: unseenUrl("/"),
+      chip: "New · included in Supporter",
+    },
+  ],
+  footnote: "More supporter features are on the way, included at no extra cost.",
+};
