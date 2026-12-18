@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* A computer screen tall enough for the one-screen panes to breathe: below it, they tighten to fit 1280x720 without scrolling. */
+@custom-variant tall (@media (min-width: 64rem) and (min-height: 65rem));
+
 /*
  * Design tokens. Dark is always the default; light only applies when the visitor
  * picks it with the header toggle (data-theme="light" on <html>).

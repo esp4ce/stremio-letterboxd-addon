@@ -111,7 +111,7 @@ export function useSupporterCheckout(notify: CheckoutNotice) {
 export default function SupporterOffer() {
   const content = SUPPORTER_OFFER;
   // A group's name takes its own height; its rows share the rest.
-  const comparisonRows = content.groups.map((group) => `auto repeat(${group.rows.length}, minmax(0, 1fr))`).join(" ");
+  const comparisonRows = content.groups.map((group) => `auto repeat(${group.rows.length}, 1fr)`).join(" ");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastIdRef = useRef(0);
   // Phone only: the bottom bar keeps the offer in reach until the plan cards scroll into view.
@@ -157,19 +157,23 @@ export default function SupporterOffer() {
   }, []);
 
   return (
-    // One-screen pane: header, then the comparison and the offers sharing the screen height.
-    <div className="grid flex-1 gap-8 lg:grid-rows-[auto_minmax(0,2fr)_minmax(150px,1fr)] lg:gap-10">
-      <div>
-        <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px]">
-          Support <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>.
-        </h2>
-        <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap">{content.lead}</p>
+    // One screen on a computer, from 1280x720: header, then the comparison and the offers sharing
+    // the screen height. Every track keeps its content's height, so nothing overlaps when it is short.
+    <div className="grid flex-1 gap-8 lg:grid-rows-[auto_minmax(auto,1fr)_auto] lg:gap-4 tall:gap-8">
+      <div className="lg:flex lg:items-end lg:justify-between lg:gap-8">
+        <div>
+          <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px] lg:text-[32px] tall:text-[40px]">
+            Support <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>.
+          </h2>
+          <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap lg:mt-1 lg:leading-normal tall:mt-3 tall:leading-relaxed">{content.lead}</p>
+        </div>
+        {content.footnote && <p className="hidden text-right text-[14px] leading-6 text-dim lg:block">{content.footnote}</p>}
       </div>
 
       <div className="flex min-h-0 flex-col">
         <h3 className="sr-only">Free compared to Supporter</h3>
         <div
-          className="hidden grid-cols-3 gap-x-12 border-b border-line pb-3 font-mono text-[12px] text-dim sm:grid"
+          className={`hidden ${COLUMNS} border-b border-line pb-3 font-mono text-[12px] text-dim sm:grid lg:pb-2`}
           aria-hidden="true"
         >
           <span>Feature</span>
@@ -183,7 +187,7 @@ export default function SupporterOffer() {
         >
           {content.groups.map((group) => (
             <Fragment key={group.product}>
-              <li className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line pb-2 pt-5 lg:pt-4">
+              <li className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line pb-2 pt-5 lg:pb-1 lg:pt-1.5 tall:pb-2 tall:pt-4">
                 <h4 className="font-mono text-[12px] uppercase tracking-[0.04em] text-foreground">
                   {group.href ? (
                     <a href={group.href} className="underline decoration-dim underline-offset-4 transition-colors hover:decoration-foreground">
@@ -194,27 +198,27 @@ export default function SupporterOffer() {
                   )}
                 </h4>
                 {group.chip && (
-                  <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[11px] text-foreground">{group.chip}</span>
+                  <span className="rounded-full border border-line px-2 py-0.5 font-mono lg:py-0 tall:py-0.5 text-[11px] text-foreground">{group.chip}</span>
                 )}
                 {group.subline && <p className="basis-full text-[13px] text-dim sm:ml-2 sm:basis-auto">{group.subline}</p>}
               </li>
               {group.rows.map((row) => (
                 <li
                   key={row.feature}
-                  className="grid grid-cols-1 gap-1 border-b border-line py-3 sm:grid-cols-3 sm:items-center sm:gap-x-12 sm:py-4 lg:py-0"
+                  className={`grid grid-cols-1 gap-1 border-b border-line py-3 ${COLUMNS} sm:items-center sm:py-4 lg:py-0.5 tall:py-1`}
                 >
                   <InfoBubble info={row.info} onOpen={showInfo}>
-                    <h5 className="text-[16px] lg:text-[18px]">{row.feature}</h5>
+                    <h5 className="text-[16px] lg:leading-snug tall:text-[18px] tall:leading-normal">{row.feature}</h5>
                   </InfoBubble>
                   {/* Phones show only what Supporter adds, but where the free side is a reason to start. */}
-                  <p className={`text-[14px] text-dim lg:text-[16px] ${group.freeOnPhones ? "" : "hidden sm:block"}`}>{row.free}</p>
-                  <p className={`text-[14px] lg:text-[16px] ${group.freeOnPhones ? "text-foreground" : "text-muted sm:text-foreground"}`}>{row.supporter}</p>
+                  <p className={`text-[14px] text-dim lg:text-[15px] lg:leading-snug tall:text-[16px] tall:leading-normal ${group.freeOnPhones ? "" : "hidden sm:block"}`}>{row.free}</p>
+                  <p className={`text-[14px] lg:text-[15px] lg:leading-snug tall:text-[16px] tall:leading-normal ${group.freeOnPhones ? "text-foreground" : "text-muted sm:text-foreground"}`}>{row.supporter}</p>
                 </li>
               ))}
             </Fragment>
           ))}
         </ul>
-        {content.footnote && <p className="mt-3 text-[14px] text-dim">{content.footnote}</p>}
+        {content.footnote && <p className="mt-3 text-[14px] text-dim lg:hidden">{content.footnote}</p>}
       </div>
 
       <SupporterPlanCards
@@ -253,6 +257,9 @@ export default function SupporterOffer() {
     </div>
   );
 }
+
+/** The comparison's three columns, the Supporter one widest so its lines hold on one line on a computer. */
+const COLUMNS = "sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)_minmax(0,1.25fr)] sm:gap-x-8";
 
 /**
  * The two offers side by side, on an equal footing: same card, same button. `className` sizes the
@@ -338,14 +345,17 @@ function PlanCard({
 }) {
   return (
     <li
-      className={`flex min-w-0 flex-col justify-center gap-5 p-5 sm:p-6 ${stacked ? "" : "lg:flex-row lg:items-center lg:justify-between lg:p-8"} ${divider ? "border-b border-line sm:border-b-0 sm:border-r" : ""}`}
+      className={`flex min-w-0 flex-col justify-center gap-5 p-5 sm:p-6 ${stacked ? "" : "lg:flex-row lg:items-center lg:justify-between lg:gap-6 lg:px-6 lg:py-2.5 tall:p-8"} ${divider ? "border-b border-line sm:border-b-0 sm:border-r" : ""}`}
     >
       <div className="flex min-w-0 flex-col gap-1.5">
-        <h3 className="text-[18px] font-medium tracking-[-0.02em] lg:text-[24px]">{name}</h3>
-        <p className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[24px] font-medium leading-none tracking-[-0.04em] tabular-nums lg:text-[28px]">{price}</span>
-          <span className="text-[14px] text-dim">{period}</span>
-        </p>
+        {/* Side by side on a computer, the name and the price take one line. */}
+        <div className={`flex min-w-0 flex-col gap-1.5 ${stacked ? "" : "lg:flex-row lg:flex-wrap lg:items-baseline lg:gap-x-4 tall:flex-col tall:gap-1.5"}`}>
+          <h3 className="text-[18px] font-medium tracking-[-0.02em] lg:text-[22px] tall:text-[24px]">{name}</h3>
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-[24px] font-medium leading-none tracking-[-0.04em] tabular-nums tall:text-[28px]">{price}</span>
+            <span className="text-[14px] text-dim">{period}</span>
+          </p>
+        </div>
         <InfoBubble info={info} onOpen={onInfo}>
           <p className="min-w-0 text-[14px] text-dim lg:text-[16px]">{detail}</p>
         </InfoBubble>

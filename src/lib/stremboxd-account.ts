@@ -9,11 +9,20 @@ import {
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001";
 
-/** The subscription portal of the account signed in to Unseen; Polar sends the member back to /account. */
+/** The Accounts tab of the settings, where the Stremboxd Account is managed: old /account links land here. */
+export const ACCOUNTS_TAB_PATH = "/configure?section=accounts";
+
+/** The settings tab an address names with `?section=`, among `sections`; null for none or another. */
+export function sectionOf<Section extends string>(search: string, sections: readonly Section[]): Section | null {
+  const requested = new URLSearchParams(search).get("section");
+  return sections.find((section) => section === requested) ?? null;
+}
+
+/** The subscription portal of the account signed in to Unseen; Polar sends the member back to the Accounts tab. */
 export const PORTAL_URL = `${BACKEND_URL}/billing/portal?session=unseen&return=account`;
 
 /**
- * The Stremboxd Account /account manages: the one signed in to Unseen, or else the Letterboxd
+ * The Stremboxd Account the Accounts tab manages: the one signed in to Unseen, or else the Letterboxd
  * account signed in on Stremboxd in this browser, which this signs in to Unseen (same account,
  * no password). Null when neither is open.
  */
