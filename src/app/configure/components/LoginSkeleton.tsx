@@ -34,9 +34,8 @@ export function LoginSkeleton() {
         <div className="surface grid gap-6 p-5 sm:p-8">
           <div className="grid gap-3 sm:grid-cols-2">
             {[0, 1].map((tile) => (
-              <div key={tile} className="grid content-start gap-1 rounded-card border border-line p-4">
+              <div key={tile} className="grid justify-items-center rounded-card border border-line p-4">
                 <Bar className="h-6 w-28" />
-                <Bar className="h-5 w-full" />
               </div>
             ))}
           </div>
