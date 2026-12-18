@@ -1,4 +1,4 @@
-import { unseenUrl } from "./sites";
+import { unseenUrl, type ProductId } from "./sites";
 
 /**
  * Public prices, shown on the site and in its structured data. Billing itself is handled by the
@@ -33,17 +33,18 @@ export interface ComparisonRow {
 
 /** The comparison's rows of one product, under that product's name. */
 export interface ComparisonGroup {
-  product: "stremboxd" | "unseen";
+  product: ProductId;
   name: string;
   rows: ComparisonRow[];
-  /** The product has its own site: its name links to that site's home. */
-  href?: string;
-  /** A short tag next to the name. */
-  chip?: string;
-  /** One line under the name, shown at every width. */
-  subline?: string;
-  /** Phones show the Free column of this group too: its free side is a reason to start. */
-  freeOnPhones: boolean;
+}
+
+/** The other product, included in the same plan: one box under the comparison, linked to its site. */
+export interface IncludedProduct {
+  product: ProductId;
+  title: string;
+  body: string;
+  label: string;
+  href: string;
 }
 
 const STREMBOXD_ROWS: ComparisonRow[] = [
@@ -88,45 +89,19 @@ const STREMBOXD_ROWS: ComparisonRow[] = [
   },
 ];
 
-/** Only what Unseen does today (esp4ce/unseen-core). */
-const UNSEEN_ROWS: ComparisonRow[] = [
-  {
-    feature: "Hide what you’ve seen",
-    free: "In 3 catalogs of your other addons",
-    supporter: "In every catalog of every addon",
-    info: "Every Stremboxd catalog is free on top, and Cinemeta counts among your other addons. If your supporter access ends, the catalogs past your first 3 show everything again, and nothing is removed. Arranging your addons is free for everyone.",
-  },
-  {
-    feature: "Add Letterboxd",
-    free: "Your Stremio Library only",
-    supporter: "What you’ve marked watched on Letterboxd too",
-    info: "Needs a Letterboxd account linked to your Stremboxd account. Stremio only for now.",
-  },
-  {
-    feature: "Letterboxd ratings",
-    free: "In Stremboxd’s catalogs",
-    supporter: "On every catalog",
-    info: "The average Letterboxd rating on each poster, whatever the addon.",
-  },
-];
-
 /**
- * What the Supporter offer says on Stremboxd: Stremboxd's features first, then Unseen's, linked to
- * Unseen's site. Unseen's own site shows the same plans and prices, its features first.
+ * What the Supporter offer says on Stremboxd: Stremboxd's features compared, then one box for
+ * Unseen, included in the plan. Unseen's own site shows the same plans and prices.
  */
-export const SUPPORTER_OFFER: { lead: string; groups: ComparisonGroup[]; footnote: string } = {
+export const SUPPORTER_OFFER: { lead: string; groups: ComparisonGroup[]; included: IncludedProduct; footnote: string } = {
   lead: "One subscription for Stremboxd and Unseen. What is free today stays free.",
-  groups: [
-    { product: "stremboxd", name: "Stremboxd", rows: STREMBOXD_ROWS, freeOnPhones: false },
-    {
-      product: "unseen",
-      name: "Unseen",
-      rows: UNSEEN_ROWS,
-      subline: "Free to start, every catalog with Supporter",
-      freeOnPhones: true,
-      href: unseenUrl("/"),
-      chip: "New · included in Supporter",
-    },
-  ],
+  groups: [{ product: "stremboxd", name: "Stremboxd", rows: STREMBOXD_ROWS }],
+  included: {
+    product: "unseen",
+    title: "Unseen Supporter is included",
+    body: "Hide what you've seen and get Letterboxd ratings in every catalog of every addon, not only Stremboxd's.",
+    label: "See Unseen",
+    href: unseenUrl("/"),
+  },
   footnote: "More supporter features are on the way, included at no extra cost.",
 };

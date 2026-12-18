@@ -4,10 +4,11 @@ import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNo
 import { useRouter } from "next/navigation";
 import TransitionLink from "./TransitionLink";
 import InfoBubble from "./InfoBubble";
+import ProductMark from "./ProductMark";
 import CheckoutLoginDialog from "./CheckoutLoginDialog";
 import { openCheckout, fetchOffer, CheckoutError, type CheckoutOffer, type Offer } from "../../lib/billing";
 import { track } from "../../lib/analytics";
-import { OFFERS, SUPPORTER_OFFER } from "../../lib/offers";
+import { OFFERS, SUPPORTER_OFFER, type IncludedProduct } from "../../lib/offers";
 import { rememberPurchasedOffer, takeCheckoutIntent } from "../../lib/supporter-storage";
 
 const TOAST_DURATION = 4000;
@@ -189,18 +190,8 @@ export default function SupporterOffer() {
             <Fragment key={group.product}>
               <li className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line pb-2 pt-5 lg:pb-1 lg:pt-1.5 tall:pb-2 tall:pt-4">
                 <h4 className="font-mono text-[12px] uppercase tracking-[0.04em] text-foreground">
-                  {group.href ? (
-                    <a href={group.href} className="underline decoration-dim underline-offset-4 transition-colors hover:decoration-foreground">
-                      <span translate="no">{group.name}</span>
-                    </a>
-                  ) : (
-                    <span translate="no">{group.name}</span>
-                  )}
+                  <span translate="no">{group.name}</span>
                 </h4>
-                {group.chip && (
-                  <span className="rounded-full border border-line px-2 py-0.5 font-mono lg:py-0 tall:py-0.5 text-[11px] text-foreground">{group.chip}</span>
-                )}
-                {group.subline && <p className="basis-full text-[13px] text-dim sm:ml-2 sm:basis-auto">{group.subline}</p>}
               </li>
               {group.rows.map((row) => (
                 <li
@@ -210,14 +201,15 @@ export default function SupporterOffer() {
                   <InfoBubble info={row.info} onOpen={showInfo}>
                     <h5 className="text-[16px] lg:leading-snug tall:text-[18px] tall:leading-normal">{row.feature}</h5>
                   </InfoBubble>
-                  {/* Phones show only what Supporter adds, but where the free side is a reason to start. */}
-                  <p className={`text-[14px] text-dim lg:text-[15px] lg:leading-snug tall:text-[16px] tall:leading-normal ${group.freeOnPhones ? "" : "hidden sm:block"}`}>{row.free}</p>
-                  <p className={`text-[14px] lg:text-[15px] lg:leading-snug tall:text-[16px] tall:leading-normal ${group.freeOnPhones ? "text-foreground" : "text-muted sm:text-foreground"}`}>{row.supporter}</p>
+                  {/* Phones show only what Supporter adds. */}
+                  <p className={`text-[14px] text-dim lg:text-[15px] lg:leading-snug tall:text-[16px] tall:leading-normal hidden sm:block`}>{row.free}</p>
+                  <p className={`text-[14px] lg:text-[15px] lg:leading-snug tall:text-[16px] tall:leading-normal text-muted sm:text-foreground`}>{row.supporter}</p>
                 </li>
               ))}
             </Fragment>
           ))}
         </ul>
+        <IncludedProductBox included={content.included} />
         {content.footnote && <p className="mt-3 text-[14px] text-dim lg:hidden">{content.footnote}</p>}
       </div>
 
@@ -254,6 +246,27 @@ export default function SupporterOffer() {
       {loginDialog}
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}
+
+/** The other product, included in the same plan: its mark, one sentence and a link to its site. */
+function IncludedProductBox({ included }: { included: IncludedProduct }) {
+  return (
+    <div className="mt-4 flex flex-col gap-4 rounded-card border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between lg:mt-3 lg:p-3 tall:mt-5 tall:p-5">
+      <div className="flex items-center gap-4">
+        <ProductMark product={included.product} size={32} />
+        <div className="min-w-0">
+          <h4 className="text-[16px] font-medium">{included.title}</h4>
+          <p className="mt-0.5 text-[14px] leading-snug text-muted">{included.body}</p>
+        </div>
+      </div>
+      <a href={included.href} className="btn btn-ghost btn-sm shrink-0 self-start sm:self-auto">
+        {included.label}
+        <svg aria-hidden="true" viewBox="0 0 16 16" className="ml-1.5 h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 11 11 5M6 5h5v5" />
+        </svg>
+      </a>
     </div>
   );
 }
