@@ -6,20 +6,36 @@ import { LetterboxdSignIn } from "../../components/LetterboxdSignIn";
 import { PendingLinkCodePanel, usePlatformLink, type LinkPlatform } from "../../components/usePlatformLink";
 import { openAccount } from "../../../lib/stremboxd-account";
 import { unseenUrl } from "../../../lib/sites";
+import { stremioSyncsThroughAccount } from "../../../lib/player-sync";
 import { readStremboxdLetterboxd, readUnseenSession, signOutOfUnseen, type UnseenSession } from "../../../lib/unseen-session";
 
 type Notify = (message: string, tone: "error" | "success") => void;
 
 /**
  * The Stremboxd Account behind the Accounts tab, read the first time the tab opens and kept while
- * the settings stay open, so a link waiting for its code survives a trip to another tab.
+ * the settings stay open, so a link waiting for its code survives a trip to another tab. Before
+ * that, a plain read of the session (it links nothing) tells the summary whether Stremio syncs
+ * through the account.
  */
 export function useStremboxdAccount({ active, notify }: { active: boolean; notify: Notify }) {
   const [state, setState] = useState<"idle" | "loading" | "ready" | "signed-out">("idle");
   const [session, setSession] = useState<UnseenSession | null>(null);
   const [stremboxdUsername, setStremboxdUsername] = useState<string | null>(null);
+  const [glimpse, setGlimpse] = useState<UnseenSession | null>(null);
   const started = useRef(false);
   const platformLink = usePlatformLink({ onFailed: (message) => notify(message, "error") });
+
+  useEffect(() => {
+    let cancelled = false;
+    void readUnseenSession()
+      .catch(() => null)
+      .then((read) => {
+        if (!cancelled) setGlimpse(read);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!active || started.current) return;
@@ -74,7 +90,10 @@ export function useStremboxdAccount({ active, notify }: { active: boolean; notif
   };
 
   const { linking, pending, cancel } = platformLink;
-  return { state, session, stremboxdUsername, onSession, link, signOut, forget, linking, pending, cancel };
+  // Once the tab has read the account, it is the truth, links and unlinks included.
+  const known = state === "ready" || state === "signed-out" ? session : glimpse;
+  const stremioOnAccount = stremioSyncsThroughAccount(known);
+  return { state, session, stremboxdUsername, onSession, link, signOut, forget, linking, pending, cancel, stremioOnAccount };
 }
 
 export type StremboxdAccount = ReturnType<typeof useStremboxdAccount>;

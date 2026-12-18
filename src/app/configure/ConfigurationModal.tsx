@@ -25,6 +25,7 @@ import { ExternalCatalogsSection } from "./components/ExternalCatalogsSection";
 import { UserListsSection } from "./components/UserListsSection";
 import { AccountLinkSection } from "./components/AccountLinkSection";
 import { AccountSection, useStremboxdAccount } from "./components/AccountSection";
+import { playerSyncSummary } from "../../lib/player-sync";
 import { ConfigureShell, ConfigureSummary } from "./components/ConfigureShell";
 import { NativeSyncRow } from "./components/NativeSyncRow";
 import { MetadataLanguageRow } from "./components/MetadataLanguageRow";
@@ -726,10 +727,6 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
 
   const fullProps = props as FullModeProps;
   const publicProps = props as PublicModeProps;
-  const isLinked = !isPublic && (fullProps.isStremioLinked || fullProps.isNuvioLinked);
-  const saveLabel = isPublic ? "Generate & Install" : isLinked ? "Save" : "Save & Install";
-  const activeCount = sortedActiveItems.length;
-
   const sections: { id: ConfigSection; label: string }[] = [
     { id: "catalogs", label: "Catalogs" },
     { id: "display", label: "Display" },
@@ -737,6 +734,15 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
   ];
   const current = sections.some((s) => s.id === section) ? section : "catalogs";
   const account = useStremboxdAccount({ active: current === "accounts", notify: props.onNotify });
+  const playerSync = playerSyncSummary({
+    isPublic,
+    stremioOnAccount: account.stremioOnAccount,
+    stremioInBrowser: !isPublic && fullProps.isStremioLinked,
+    nuvioInBrowser: !isPublic && fullProps.isNuvioLinked,
+  });
+  const isLinked = playerSync === "Automatic";
+  const saveLabel = isPublic ? "Generate & Install" : isLinked ? "Save" : "Save & Install";
+  const activeCount = sortedActiveItems.length;
 
   return (
     <ConfigureShell
@@ -755,7 +761,7 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
             rows={[
               { label: "Catalogs", value: `${activeCount} on`, numeric: true },
               { label: "Mode", value: isPublic ? "Username only" : "Full access" },
-              { label: "Player sync", value: isPublic ? "Reinstall" : isLinked ? "Automatic" : "Not linked" },
+              { label: "Player sync", value: playerSync },
             ]}
             listTitle="In Stremio and Nuvio, in this order"
             list={sortedActiveItems.map((item) => ({ key: item.id, name: getItemDisplayName(item) }))}
@@ -908,6 +914,7 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
               // Username-only mode has no session, so nothing can be linked: the section shows the Supporter message.
               <AccountLinkSection
                 stremioLinked={false}
+                stremioOnAccount={false}
                 onStremioLinkedChange={() => undefined}
                 nuvioLinked={false}
                 onNuvioLinkedChange={() => undefined}
@@ -916,6 +923,7 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
             ) : (
               <AccountLinkSection
                 stremioLinked={fullProps.isStremioLinked}
+                stremioOnAccount={account.stremioOnAccount}
                 onStremioLinkedChange={fullProps.onStremioLinkedChange}
                 nuvioLinked={fullProps.isNuvioLinked}
                 onNuvioLinkedChange={fullProps.onNuvioLinkedChange}

@@ -19,13 +19,15 @@ import {
   readSession,
   type LinkCode as NuvioLinkCode,
 } from "../../../lib/nuvio-sync";
-
-const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001";
+import { showStremioPlayerRow } from "../../../lib/player-sync";
 
 type Provider = "stremio" | "nuvio";
 
 interface AccountLinkSectionProps {
+  /** A Stremio key is kept in this browser. */
   stremioLinked: boolean;
+  /** Stremio is linked to the Stremboxd Account above: Auto-Sync goes through the Unseen relay. */
+  stremioOnAccount: boolean;
   onStremioLinkedChange: (linked: boolean) => void;
   nuvioLinked: boolean;
   onNuvioLinkedChange: (linked: boolean) => void;
@@ -34,6 +36,7 @@ interface AccountLinkSectionProps {
 
 export function AccountLinkSection({
   stremioLinked,
+  stremioOnAccount,
   onStremioLinkedChange,
   nuvioLinked,
   onNuvioLinkedChange,
@@ -119,6 +122,7 @@ export function AccountLinkSection({
   };
 
   const busy = pairing !== null;
+  const stremioRow = showStremioPlayerRow({ onAccount: stremioOnAccount, inBrowser: stremioLinked });
 
   // Linking is a Supporter feature: say so plainly and offer the way in. A player linked before the
   // subscription lapsed stays visible so it can still be unlinked.
@@ -176,20 +180,23 @@ export function AccountLinkSection({
     <div>
       <h3 className="text-[18px] font-medium text-foreground">Link your player</h3>
       <p className="mt-1 text-[14px] text-dim">
-        Link once and your catalogs update without reinstalling the addon. Your keys stay in this browser and never
-        reach our servers.
+        {stremioOnAccount
+          ? "Stremio already updates through your account above. Link Nuvio here and your catalogs update there without reinstalling the addon; its key stays in this browser."
+          : "Link once and your catalogs update without reinstalling the addon. Your keys stay in this browser and never reach our servers."}
       </p>
 
       <div className="mt-4 space-y-2">
-        <PlayerRow
-          name="Stremio"
-          linked={stremioLinked}
-          entitled={entitled}
-          linking={pairing === "stremio"}
-          disabled={busy && pairing !== "stremio"}
-          onLink={() => startLinking("stremio")}
-          onUnlink={() => unlink("stremio")}
-        />
+        {stremioRow && (
+          <PlayerRow
+            name="Stremio"
+            linked={stremioLinked}
+            entitled={entitled}
+            linking={pairing === "stremio"}
+            disabled={busy && pairing !== "stremio"}
+            onLink={() => startLinking("stremio")}
+            onUnlink={() => unlink("stremio")}
+          />
+        )}
 
         {pairing === "stremio" && stremioCode && (
           <StremioLinkCodePanel code={stremioCode} onCancel={cancelLinking} />
@@ -206,16 +213,6 @@ export function AccountLinkSection({
         />
 
         {pairing === "nuvio" && nuvioCode && <NuvioLinkCodePanel code={nuvioCode} onCancel={cancelLinking} />}
-
-        <div className={ROW}>
-          <div className="min-w-0">
-            <p className="text-[16px] font-medium text-foreground">Subscription</p>
-            <p className="mt-0.5 text-[14px] text-dim">Billing, invoices, cancel.</p>
-          </div>
-          <a href={`${BACKEND_URL}/billing/portal`} className="btn btn-ghost btn-sm shrink-0">
-            Manage
-          </a>
-        </div>
       </div>
 
       {error && (
