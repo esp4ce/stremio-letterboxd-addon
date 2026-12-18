@@ -200,19 +200,16 @@ export function AccountPanel({
         </li>
       </ul>
 
-      <div className="mt-8 border-t border-line pt-6">
-        <h3 className="text-[16px] font-medium text-foreground">Delete your account</h3>
-        <p className="mt-1 text-[14px] text-dim">
-          {hasStremio && "Unseen first puts your Stremio addons back as they were. "}
-          Everything Stremboxd keeps for you is deleted: linked accounts, settings, catalogs and library copies. The Stremboxd addon
-          stops working wherever it is installed.
-        </p>
-        <button
-          type="button"
-          onClick={() => setConfirming({ kind: "delete" })}
-          disabled={busy || linking !== null}
-          className={`${BUTTON} mt-4`}
-        >
+      {/* Set apart from the account's rows by an outline instead of a fill; the confirmation carries the details. */}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-control border border-line px-4 py-3.5">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[16px] font-medium text-foreground">Delete your account</h3>
+          <p className="mt-0.5 text-[14px] text-dim">
+            {hasStremio && "Your Stremio addons are put back first. "}
+            Linked accounts, settings, catalogs and library copies are erased, and the addon stops working.
+          </p>
+        </div>
+        <button type="button" onClick={() => setConfirming({ kind: "delete" })} disabled={busy || linking !== null} className={BUTTON}>
           Delete account…
         </button>
       </div>
