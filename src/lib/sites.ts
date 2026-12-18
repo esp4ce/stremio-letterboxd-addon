@@ -25,3 +25,6 @@ export function productLinks(current: ProductId) {
     href: id === current ? "/" : home,
   }));
 }
+
+/** The switcher's last line: one Supporter plan covers both products, linked to this site's Supporter pane. */
+export const SWITCHER_SUPPORTER = { text: "One Supporter plan covers both", label: "See Supporter", href: "/#supporter" } as const;

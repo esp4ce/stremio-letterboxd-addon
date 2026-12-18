@@ -46,7 +46,8 @@ export default function SiteHeader({ children }: { children?: ReactNode }) {
   const onConfigure = pathname.startsWith("/configure");
 
   return (
-    <header className="relative z-10 mx-auto w-full max-w-[1600px] px-4 pb-4 pt-3.5 sm:px-6 lg:px-8">
+    // Above the page's main, which is also a stacking layer: the app switcher's panel opens over it.
+    <header className="relative z-30 mx-auto w-full max-w-[1600px] px-4 pb-4 pt-3.5 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         {onConfigure ? (
           <Link
@@ -57,7 +58,12 @@ export default function SiteHeader({ children }: { children?: ReactNode }) {
             Stremboxd
           </Link>
         ) : (
-          <ProductSwitcher current="stremboxd" />
+          <div className="order-1 flex items-center gap-2.5 sm:flex-1">
+            <ProductSwitcher current="stremboxd" />
+            <Link href="/" translate="no" className="rounded-control px-1 py-2.5 text-[17px] font-semibold tracking-tight">
+              Stremboxd
+            </Link>
+          </div>
         )}
 
         <nav aria-label="Main" className="order-3 w-full sm:order-2 sm:w-auto">
