@@ -210,7 +210,7 @@ export function AccountPanel({
           </p>
         </div>
         <button type="button" onClick={() => setConfirming({ kind: "delete" })} disabled={busy || linking !== null} className={BUTTON}>
-          Delete account…
+          Delete account
         </button>
       </div>
 
