@@ -99,7 +99,7 @@ export const SUPPORTER_OFFER: { lead: string; groups: ComparisonGroup[]; include
   included: {
     product: "unseen",
     title: "Unseen Supporter is included",
-    body: "Hide what you've seen and get Letterboxd ratings in every catalog of every addon, not only Stremboxd's.",
+    body: "Hide what you’ve seen and get Letterboxd ratings in every catalog of every addon, not only Stremboxd’s.",
     label: "See Unseen",
     href: unseenUrl("/"),
   },

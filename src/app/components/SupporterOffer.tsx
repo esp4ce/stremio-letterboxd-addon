@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useRouter } from "next/navigation";
 import TransitionLink from "./TransitionLink";
 import InfoBubble from "./InfoBubble";
@@ -107,12 +107,10 @@ export function useSupporterCheckout(notify: CheckoutNotice) {
 /**
  * The Free / Supporter comparison and the two offers, with the whole checkout
  * flow: offer lookup, Polar overlay, login hand-off (401) and resume after login.
- * One subscription for Stremboxd and Unseen: Stremboxd's features first, then Unseen's.
+ * One subscription for Stremboxd and Unseen: Stremboxd's features compared, then one box for Unseen.
  */
 export default function SupporterOffer() {
   const content = SUPPORTER_OFFER;
-  // A group's name takes its own height; its rows share the rest.
-  const comparisonRows = content.groups.map((group) => `auto repeat(${group.rows.length}, 1fr)`).join(" ");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastIdRef = useRef(0);
   // Phone only: the bottom bar keeps the offer in reach until the plan cards scroll into view.
@@ -158,15 +156,16 @@ export default function SupporterOffer() {
   }, []);
 
   return (
-    // One screen on a computer, from 1280x720: header, then the comparison and the offers sharing
-    // the screen height. Every track keeps its content's height, so nothing overlaps when it is short.
-    <div className="grid flex-1 gap-8 lg:grid-rows-[auto_minmax(auto,1fr)_auto] lg:gap-4 tall:gap-8">
+    // One screen on a computer, from 1280x720: header, the comparison with its box, then the offers,
+    // from the top of the pane down to its bottom. Spacing grows with the screen's height, and the
+    // comparison's rows share what is left, so no empty band stays under the offers.
+    <div className="grid content-start gap-8 lg:flex-1 lg:grid-rows-[auto_minmax(auto,1fr)_auto] lg:gap-[clamp(1.25rem,calc(6vh-1.5rem),3rem)]">
       <div className="lg:flex lg:items-end lg:justify-between lg:gap-8">
         <div>
           <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px] lg:text-[32px] tall:text-[40px]">
             Support <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>.
           </h2>
-          <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap lg:mt-1 lg:leading-normal tall:mt-3 tall:leading-relaxed">{content.lead}</p>
+          <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap lg:mt-1 lg:leading-normal tall:mt-3 tall:leading-relaxed"><Brands text={content.lead} /></p>
         </div>
         {content.footnote && <p className="hidden text-right text-[14px] leading-6 text-dim lg:block">{content.footnote}</p>}
       </div>
@@ -181,29 +180,22 @@ export default function SupporterOffer() {
           <span>Free</span>
           <span className="text-foreground">Supporter</span>
         </div>
-        {/* Grouped by product: each group's name, then one row per feature, the rows sharing the pane's height on large screens. */}
-        <ul
-          className="grid flex-1 lg:grid-rows-(--comparison-rows)"
-          style={{ "--comparison-rows": comparisonRows } as CSSProperties}
-        >
+        {/* One row per feature, straight under the column names: Stremboxd is the only product compared. */}
+        {/* On a computer the rows share the column's height, so the offers end at the pane's bottom. */}
+        <ul className="lg:grid lg:flex-1 lg:auto-rows-fr">
           {content.groups.map((group) => (
             <Fragment key={group.product}>
-              <li className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line pb-2 pt-5 lg:pb-1 lg:pt-1.5 tall:pb-2 tall:pt-4">
-                <h4 className="font-mono text-[12px] uppercase tracking-[0.04em] text-foreground">
-                  <span translate="no">{group.name}</span>
-                </h4>
-              </li>
               {group.rows.map((row) => (
                 <li
                   key={row.feature}
-                  className={`grid grid-cols-1 gap-1 border-b border-line py-3 ${COLUMNS} sm:items-center sm:py-4 lg:py-0.5 tall:py-1`}
+                  className={`grid grid-cols-1 gap-1 border-b border-line py-3 ${COLUMNS} sm:items-center sm:py-4 lg:py-[clamp(0.25rem,calc(3vh-1.25rem),1.5rem)]`}
                 >
                   <InfoBubble info={row.info} onOpen={showInfo}>
-                    <h5 className="text-[16px] lg:leading-snug tall:text-[18px] tall:leading-normal">{row.feature}</h5>
+                    <h4 className="text-[16px] lg:leading-snug tall:text-[18px] tall:leading-normal">{row.feature}</h4>
                   </InfoBubble>
                   {/* Phones show only what Supporter adds. */}
-                  <p className={`text-[14px] text-dim lg:text-[15px] lg:leading-snug tall:text-[16px] tall:leading-normal hidden sm:block`}>{row.free}</p>
-                  <p className={`text-[14px] lg:text-[15px] lg:leading-snug tall:text-[16px] tall:leading-normal text-muted sm:text-foreground`}>{row.supporter}</p>
+                  <p className="hidden text-[14px] text-dim sm:block lg:text-[15px] lg:leading-snug tall:text-[16px] tall:leading-normal">{row.free}</p>
+                  <p className="text-[14px] text-muted sm:text-foreground lg:text-[15px] lg:leading-snug tall:text-[16px] tall:leading-normal">{row.supporter}</p>
                 </li>
               ))}
             </Fragment>
@@ -253,12 +245,16 @@ export default function SupporterOffer() {
 /** The other product, included in the same plan: its mark, one sentence and a link to its site. */
 function IncludedProductBox({ included }: { included: IncludedProduct }) {
   return (
-    <div className="mt-4 flex flex-col gap-4 rounded-card border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between lg:mt-3 lg:p-3 tall:mt-5 tall:p-5">
+    <div className="mt-4 flex flex-col gap-4 rounded-card border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between lg:mt-3 lg:px-6 lg:py-4 tall:mt-5 tall:py-5">
       <div className="flex items-center gap-4">
         <ProductMark product={included.product} size={32} />
         <div className="min-w-0">
-          <h4 className="text-[16px] font-medium">{included.title}</h4>
-          <p className="mt-0.5 text-[14px] leading-snug text-muted">{included.body}</p>
+          <h4 className="text-[16px] font-medium">
+            <Brands text={included.title} />
+          </h4>
+          <p className="mt-0.5 text-[14px] leading-snug text-muted">
+            <Brands text={included.body} />
+          </p>
         </div>
       </div>
       <a href={included.href} className="btn btn-ghost btn-sm shrink-0 self-start sm:self-auto">
@@ -268,6 +264,26 @@ function IncludedProductBox({ included }: { included: IncludedProduct }) {
         </svg>
       </a>
     </div>
+  );
+}
+
+/** The house's product names, which a page translator must leave as they are: "Unseen" is also an English word. */
+const BRAND_NAMES = /(Stremboxd|Unseen)/;
+
+/** A line of copy with each product name kept out of page translation. */
+function Brands({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(BRAND_NAMES).map((part, index) =>
+        index % 2 === 1 ? (
+          <span key={index} translate="no">
+            {part}
+          </span>
+        ) : (
+          part
+        ),
+      )}
+    </>
   );
 }
 
