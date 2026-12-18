@@ -24,6 +24,17 @@ export const KEYWORDS = [
 ];
 
 /**
+ * Stremboxd's social card (app/opengraph-image.tsx), named on every page: in a production build, a
+ * page whose layout sets its own Open Graph block does not inherit the card from the root.
+ */
+export const SOCIAL_IMAGE = {
+  url: `${SITE_URL}/opengraph-image`,
+  width: 1200,
+  height: 630,
+  alt: "Stremboxd: Letterboxd addon for Stremio and Nuvio",
+} as const;
+
+/**
  * Per-page metadata with its own canonical, Open Graph and Twitter blocks, so no page
  * inherits another page's social title. `title` is used as is (no template suffix).
  */
@@ -41,8 +52,8 @@ export function pageMetadata({
     title: { absolute: title },
     description,
     alternates: { canonical: path },
-    openGraph: { type: "website", url, siteName: SITE_NAME, title, description, locale: "en_US" },
-    twitter: { card: "summary_large_image", title, description },
+    openGraph: { type: "website", url, siteName: SITE_NAME, title, description, locale: "en_US", images: [SOCIAL_IMAGE] },
+    twitter: { card: "summary_large_image", title, description, images: [SOCIAL_IMAGE] },
   };
 }
 

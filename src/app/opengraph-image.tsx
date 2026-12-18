@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
+import { SOCIAL_IMAGE } from "../lib/seo";
 
-export const alt = "Stremboxd: Letterboxd addon for Stremio and Nuvio";
+export const alt = SOCIAL_IMAGE.alt;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
