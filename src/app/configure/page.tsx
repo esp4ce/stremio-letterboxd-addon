@@ -1559,23 +1559,21 @@ function ConfigureInner() {
                     setFullAccess(false);
                     setPasswordPreview("");
                   }}
-                  className={`grid content-start gap-1 rounded-card border p-4 text-left transition-colors ${
+                  className={`rounded-card border p-4 text-center transition-colors ${
                     !fullAccess ? "border-foreground bg-raised" : "border-line hover:border-line-strong"
                   }`}
                 >
                   <span className="text-[16px] font-medium">Username only</span>
-                  <span className="text-[14px] text-dim">Watchlist, lists, Popular. No password.</span>
                 </button>
                 <button
                   type="button"
                   aria-pressed={fullAccess}
                   onClick={() => setFullAccess(true)}
-                  className={`grid content-start gap-1 rounded-card border p-4 text-left transition-colors ${
+                  className={`rounded-card border p-4 text-center transition-colors ${
                     fullAccess ? "border-foreground bg-raised" : "border-line hover:border-line-strong"
                   }`}
                 >
                   <span className="text-[16px] font-medium">Full access</span>
-                  <span className="text-[14px] text-dim">Adds diary, friends activity and actions.</span>
                 </button>
               </div>
 
