@@ -287,6 +287,16 @@ function ConfigureInner() {
   const [entitled, setEntitled] = useState(false);
   const [suggestedMetadataLanguage, setSuggestedMetadataLanguage] = useState<MetadataLanguage | null>(null);
 
+  // Keys linked in this browser before the account, read once on arrival: the summary and the save
+  // button count them from the start. Deferred: setting state synchronously inside an effect is not allowed.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setIsStremioLinked(readAuthKey() !== null);
+      setIsNuvioLinked(readNuvioSession() !== null);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   // Only a Supporter can pick a Metadata Language: guess one from their Stremio account,
   // else the browser. It is shown as a suggestion, never saved without a click.
   useEffect(() => {

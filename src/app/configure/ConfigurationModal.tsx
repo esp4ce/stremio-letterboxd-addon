@@ -23,7 +23,7 @@ import { CatalogsSection } from "./components/CatalogsSection";
 import { DisplayOptionsSection } from "./components/DisplayOptionsSection";
 import { ExternalCatalogsSection } from "./components/ExternalCatalogsSection";
 import { UserListsSection } from "./components/UserListsSection";
-import { AccountLinkSection } from "./components/AccountLinkSection";
+import { BrowserKeysSection } from "./components/BrowserKeysSection";
 import { AccountSection, useStremboxdAccount } from "./components/AccountSection";
 import { playerSyncSummary } from "../../lib/player-sync";
 import { ConfigureShell, ConfigureSummary } from "./components/ConfigureShell";
@@ -736,9 +736,8 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
   const account = useStremboxdAccount({ active: current === "accounts", notify: props.onNotify });
   const playerSync = playerSyncSummary({
     isPublic,
-    stremioOnAccount: account.stremioOnAccount,
-    stremioInBrowser: !isPublic && fullProps.isStremioLinked,
-    nuvioInBrowser: !isPublic && fullProps.isNuvioLinked,
+    onAccount: account.onAccount,
+    inBrowser: { stremio: !isPublic && fullProps.isStremioLinked, nuvio: !isPublic && fullProps.isNuvioLinked },
   });
   const isLinked = playerSync === "Automatic";
   const saveLabel = isPublic ? "Generate & Install" : isLinked ? "Save" : "Save & Install";
@@ -909,28 +908,14 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
       {current === "accounts" && (
         <div className="space-y-8">
           <AccountSection account={account} notify={props.onNotify} onDeleted={props.onAccountDeleted} />
-          <div className="border-t border-line pt-8">
-            {isPublic ? (
-              // Username-only mode has no session, so nothing can be linked: the section shows the Supporter message.
-              <AccountLinkSection
-                stremioLinked={false}
-                stremioOnAccount={false}
-                onStremioLinkedChange={() => undefined}
-                nuvioLinked={false}
-                onNuvioLinkedChange={() => undefined}
-                entitled={false}
-              />
-            ) : (
-              <AccountLinkSection
-                stremioLinked={fullProps.isStremioLinked}
-                stremioOnAccount={account.stremioOnAccount}
-                onStremioLinkedChange={fullProps.onStremioLinkedChange}
-                nuvioLinked={fullProps.isNuvioLinked}
-                onNuvioLinkedChange={fullProps.onNuvioLinkedChange}
-                entitled={fullProps.entitled}
-              />
-            )}
-          </div>
+          {!isPublic && (
+            <BrowserKeysSection
+              stremioLinked={fullProps.isStremioLinked}
+              onStremioLinkedChange={fullProps.onStremioLinkedChange}
+              nuvioLinked={fullProps.isNuvioLinked}
+              onNuvioLinkedChange={fullProps.onNuvioLinkedChange}
+            />
+          )}
         </div>
       )}
     </ConfigureShell>
