@@ -1,21 +1,8 @@
-import { sleepOrAbort } from "./stremio-sync";
-
 const DISCOVERY_URL = "https://api.nuvio.tv/.well-known/nuvio";
-const LINK_PAGE = "https://nuvio.tv/link";
 const DEVICE_NAME = "Stremboxd";
-const MAX_POLL_ATTEMPTS = 120;
-const MAX_CONSECUTIVE_POLL_FAILURES = 3;
 // Nuvio inherits addons from the first profile, so writing there covers every
 // profile that has not opted out of the primary set.
 const PRIMARY_PROFILE_INDEX = 1;
-
-export interface LinkCode {
-  code: string;
-  link: string;
-  deviceCode: string;
-  nonce: string;
-  pollIntervalMs: number;
-}
 
 export type SyncResult = "synced" | "unauthorized";
 
@@ -101,15 +88,6 @@ function toSession(body: TokenResponse): Session {
   };
 }
 
-// Nuvio shows the code as ABC-DEF, so the pairing screen and this page match.
-function formatUserCode(value: string): string {
-  const normalized = value
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "")
-    .slice(0, 6);
-  return normalized.length <= 3 ? normalized : `${normalized.slice(0, 3)}-${normalized.slice(3)}`;
-}
-
 async function getAccessToken(): Promise<string> {
   const session = readSession();
   if (!session) throw new UnauthorizedError();
@@ -187,79 +165,6 @@ export async function syncAddon(manifestUrl: string): Promise<SyncResult> {
   }
 }
 
-export async function createLinkCode(): Promise<LinkCode> {
-  const nonce = crypto.randomUUID();
-  const sessions = await post<
-    Array<{
-      device_code?: string;
-      user_code?: string;
-      verification_uri_complete?: string;
-      poll_interval_seconds?: number;
-    }>
-  >("/rest/v1/rpc/start_device_login_session", {
-    p_device_nonce: nonce,
-    p_redirect_base_url: LINK_PAGE,
-    p_device_name: DEVICE_NAME,
-    p_device_type: "web",
-  });
-
-  const session = sessions?.[0];
-  if (!session?.device_code || !session.user_code || !session.verification_uri_complete) {
-    throw new Error("Could not create a Nuvio link code");
-  }
-
-  return {
-    code: formatUserCode(session.user_code),
-    link: session.verification_uri_complete,
-    deviceCode: session.device_code,
-    nonce,
-    pollIntervalMs: Math.min(Math.max(session.poll_interval_seconds ?? 3, 2), 10) * 1000,
-  };
-}
-
-export async function pollSession(linkCode: LinkCode, signal: AbortSignal): Promise<void> {
-  let consecutiveFailures = 0;
-
-  for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt += 1) {
-    await sleepOrAbort(linkCode.pollIntervalMs, signal);
-    if (signal.aborted) throw new Error("Nuvio linking aborted");
-
-    let status: string;
-    try {
-      const results = await post<Array<{ status?: string }>>("/rest/v1/rpc/poll_tv_login_session", {
-        p_code: linkCode.deviceCode,
-        p_device_nonce: linkCode.nonce,
-      });
-      const reported = results?.[0]?.status;
-      if (!reported) throw new Error("Nuvio returned an invalid pairing status");
-      status = reported.trim().toLowerCase();
-    } catch (error) {
-      if (signal.aborted) throw new Error("Nuvio linking aborted");
-      // A single dropped poll is not fatal; a run of them is.
-      consecutiveFailures += 1;
-      if (consecutiveFailures >= MAX_CONSECUTIVE_POLL_FAILURES) throw error;
-      continue;
-    }
-    consecutiveFailures = 0;
-
-    if (status === "approved") {
-      storeSession(await exchange(linkCode));
-      return;
-    }
-    if (status !== "pending") throw new Error("Nuvio linking expired");
-  }
-
-  throw new Error("Nuvio linking timed out");
-}
-
-async function exchange(linkCode: LinkCode): Promise<Session> {
-  const body = await post<TokenResponse>("/functions/v1/tv-logins-exchange", {
-    code: linkCode.deviceCode,
-    device_nonce: linkCode.nonce,
-  });
-  return toSession(body);
-}
-
 export const SESSION_STORAGE_KEY = "configure:nuvio-session";
 const CLIENT_ID_STORAGE_KEY = "configure:nuvio-client-id";
 
@@ -276,11 +181,11 @@ export function readSession(): Session | null {
   }
 }
 
-export function storeSession(session: Session): void {
+function storeSession(session: Session): void {
   try {
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
   } catch {
-    // Linking still works for this session, it just will not be remembered.
+    // The refreshed session works for this save; it just will not be remembered.
   }
 }
 

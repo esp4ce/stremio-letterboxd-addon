@@ -1,4 +1,3 @@
-const LINK_API = "https://link.stremio.com/api/v2";
 const STREMIO_API = "https://api.strem.io/api";
 const AUTH_ERROR_CODES = new Set([1, 101]);
 /** The Unseen relay's public origin: Wrapped Addons are installed from `<relay>/w/<wrapId>/manifest.json`. */
@@ -29,14 +28,6 @@ interface AddonDescriptor {
   transportUrl: string;
   manifest: unknown;
   flags?: unknown;
-}
-
-async function getEnvelope<T>(url: string, signal?: AbortSignal): Promise<ApiEnvelope<T>> {
-  const response = await fetch(url, { signal });
-  if (!response.ok) {
-    throw new Error(`Stremio request failed with status ${response.status}`);
-  }
-  return (await response.json()) as ApiEnvelope<T>;
 }
 
 async function postEnvelope<T>(path: string, payload: unknown): Promise<ApiEnvelope<T>> {
@@ -139,45 +130,6 @@ export async function getStremioAccountLocale(authKey: string): Promise<string |
   }
 }
 
-export async function createLinkCode(): Promise<LinkCode> {
-  const envelope = await getEnvelope<LinkCode>(`${LINK_API}/create`);
-  if (!envelope.result) {
-    throw new Error(envelope.error?.message ?? "Could not create a Stremio link code");
-  }
-  const { code, link, qrcode } = envelope.result;
-  return { code, link, qrcode };
-}
-
-export async function pollAuthKey(
-  code: string,
-  signal: AbortSignal,
-  options: PollOptions = {},
-): Promise<string> {
-  const intervalMs = options.intervalMs ?? 2000;
-  const timeoutMs = options.timeoutMs ?? 120000;
-  const deadline = Date.now() + timeoutMs;
-
-  for (;;) {
-    if (signal.aborted) throw new Error("Stremio linking aborted");
-
-    let envelope: ApiEnvelope<{ authKey?: string }>;
-    try {
-      envelope = await getEnvelope<{ authKey?: string }>(
-        `${LINK_API}/read?code=${encodeURIComponent(code)}`,
-        signal,
-      );
-    } catch (error) {
-      if (signal.aborted) throw new Error("Stremio linking aborted");
-      throw error;
-    }
-    const authKey = envelope.result?.authKey;
-    if (authKey) return authKey;
-
-    if (Date.now() >= deadline) throw new Error("Stremio linking timed out");
-    await sleepOrAbort(intervalMs, signal);
-  }
-}
-
 // Resolves after `ms`, or immediately if `signal` aborts first. Always cleans
 // up its timer and listener on settle so neither leaks past this call.
 export function sleepOrAbort(ms: number, signal: AbortSignal): Promise<void> {
@@ -202,14 +154,6 @@ export function readAuthKey(): string | null {
   } catch {
     // Private mode or blocked storage: behave as if no account was linked.
     return null;
-  }
-}
-
-export function storeAuthKey(key: string): void {
-  try {
-    localStorage.setItem(AUTH_KEY_STORAGE_KEY, key);
-  } catch {
-    // Linking still works for this session, it just will not be remembered.
   }
 }
 
