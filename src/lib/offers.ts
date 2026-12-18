@@ -11,7 +11,7 @@ export const OFFERS = {
     amount: "14.99",
     price: "14,99\u00a0€",
     period: "/ year",
-    detail: "or 2,99\u00a0€ / month",
+    detail: "or 3\u00a0€ / month, billed every 2 months",
     info: "One subscription for Stremboxd and Unseen. On Stremboxd: auto-sync, auto-log to Diary, a persistent session, your Letterboxd status in Stremio, the Watched catalog and titles in your language. On Unseen: hide what you’ve seen in every catalog of every addon, and Add Letterboxd.",
   },
   founder: {
