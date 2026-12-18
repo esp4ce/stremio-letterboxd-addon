@@ -122,7 +122,7 @@ export function AccountLinkSection({
   };
 
   const busy = pairing !== null;
-  const stremioRow = showStremioPlayerRow({ onAccount: stremioOnAccount, inBrowser: stremioLinked });
+  const stremioRow = showStremioPlayerRow({ inBrowser: stremioLinked });
 
   // Linking is a Supporter feature: say so plainly and offer the way in. A player linked before the
   // subscription lapsed stays visible so it can still be unlinked.
@@ -181,8 +181,10 @@ export function AccountLinkSection({
       <h3 className="text-[18px] font-medium text-foreground">Link your player</h3>
       <p className="mt-1 text-[14px] text-dim">
         {stremioOnAccount
-          ? "Stremio already updates through your account above. Link Nuvio here and your catalogs update there without reinstalling the addon; its key stays in this browser."
-          : "Link once and your catalogs update without reinstalling the addon. Your keys stay in this browser and never reach our servers."}
+          ? "Stremio updates through your account above, without reinstalling the addon."
+          : "To update Stremio without reinstalling the addon, link it in your account above."}{" "}
+        Nuvio picks up your changes on its own. Link it here and Stremboxd is added to it when you save; the key
+        stays in this browser.
       </p>
 
       <div className="mt-4 space-y-2">
