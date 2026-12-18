@@ -55,7 +55,7 @@ Everything above is free and stays free. A supporter subscription adds four thin
 | **Session** | Log in again, every time | Persistent, stays signed in |
 | **Titles in your language** | English titles and synopses | Titles and synopses in French, Spanish, Portuguese, Italian, German, Dutch or Turkish |
 
-14,99&nbsp;€ / year, or 3&nbsp;€ / month billed every 2 months. Covers hosting. [**See Supporter →**](https://stremboxd.com/#supporter)
+9,99&nbsp;€ / year, or 3&nbsp;€ / month billed every 2 months. Covers hosting. [**See Supporter →**](https://stremboxd.com/#supporter)
 
 ## Get started
 
