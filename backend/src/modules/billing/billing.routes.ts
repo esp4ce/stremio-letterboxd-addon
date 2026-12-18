@@ -28,13 +28,19 @@ function billingSessionMiddleware(request: FastifyRequest, reply: FastifyReply) 
   return isUnseen(request) ? accountSessionMiddleware(request, reply) : sessionMiddleware(request, reply);
 }
 
-/** `&return=account`: the Unseen session's request comes from /account, and Polar sends the member back there. */
-const isFromAccountPage = (request: FastifyRequest) => (request.query as { return?: unknown } | undefined)?.return === 'account';
+/**
+ * `&return=account` or `&return=unseen-account`: the Unseen session's request comes from the
+ * Accounts tab of Stremboxd's or Unseen's settings, and Polar sends the member back there.
+ */
+function accountTabOf(request: FastifyRequest): BillingReturn | null {
+  const value = (request.query as { return?: unknown } | undefined)?.return;
+  return value === 'account' || value === 'unseen-account' ? value : null;
+}
 
 /** The account the billing request is for, and where Polar sends the member back to. */
 function billingAccountOf(request: FastifyRequest): { user: User; returnTo: BillingReturn } {
   if (!isUnseen(request)) return { user: request.sessionUser!, returnTo: 'configure' };
-  return { user: request.accountUser!, returnTo: isFromAccountPage(request) ? 'account' : 'unseen' };
+  return { user: request.accountUser!, returnTo: accountTabOf(request) ?? 'unseen' };
 }
 
 export async function billingRoutes(app: FastifyInstance) {

@@ -8,15 +8,15 @@ import { unseenUrl } from "./sites";
  */
 export const OFFERS = {
   supporter: {
-    amount: "14.99",
-    price: "14,99\u00a0€",
+    amount: "9.99",
+    price: "9,99\u00a0€",
     period: "/ year",
-    detail: "or 2,99\u00a0€ / month",
+    detail: "or 3\u00a0€ / month, billed every 2 months",
     info: "One subscription for Stremboxd and Unseen. On Stremboxd: auto-sync, auto-log to Diary, a persistent session, your Letterboxd status in Stremio, the Watched catalog and titles in your language. On Unseen: hide what you’ve seen in every catalog of every addon, and Add Letterboxd.",
   },
   founder: {
-    amount: "69.99",
-    price: "69,99\u00a0€",
+    amount: "59",
+    price: "59\u00a0€",
     period: "once",
     detail: "Lifetime access, 20 seats in total",
     info: "Everything Supporter gives on Stremboxd and Unseen, paid once. Founder access lasts as long as Stremboxd runs, which depends on Letterboxd and Stremio.",

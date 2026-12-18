@@ -215,7 +215,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "How do I cancel, change plan or get an invoice?",
-        a: "Log in on the configure page and click \"Manage subscription\". It opens your billing portal, where you can cancel, switch between monthly and yearly, update your card and download invoices. After cancelling, you keep auto-sync and the persistent session until the end of the period you paid for.",
+        a: "Open the Accounts tab of the configure page and click \"Manage subscription\". It opens your billing portal, where you can cancel, switch between yearly and every 2 months, update your card and download invoices. After cancelling, you keep auto-sync and the persistent session until the end of the period you paid for.",
       },
     ],
   },
