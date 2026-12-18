@@ -8,6 +8,7 @@ import { config, corsOrigins } from './config/index.js';
 import { logger } from './lib/logger.js';
 import { sanitizeUrlForLog } from './lib/log-sanitize.js';
 import { enterRequestContext, type RequestUpstreamContext } from './lib/request-context.js';
+import { requestSource } from './lib/request-source.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { setupRateLimit } from './middleware/rate-limit.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
@@ -187,6 +188,7 @@ export async function buildApp(httpsOptions?: ServerOptions) {
         url: sanitizeUrlForLog(request.url),
         statusCode: reply.statusCode,
         responseTime: reply.elapsedTime,
+        ...requestSource(request),
         ...(upstream?.tokenRefresh && { tokenRefresh: true, memberCalls: upstream.memberCalls }),
       },
       'Request completed'
