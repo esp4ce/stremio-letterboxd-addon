@@ -26,7 +26,9 @@ export const envSchema = z.object({
   // Optional: see isPolarConfigured in config/index.ts.
   POLAR_ACCESS_TOKEN: z.string().min(1).optional(),
   POLAR_PRODUCT_ID_YEARLY: z.string().min(1).optional(),
-  POLAR_PRODUCT_ID_MONTHLY: z.string().min(1).optional(),
+  // Supporter billed every 2 months. The former monthly product is archived, not deleted: its
+  // subscribers keep renewing and stay Supporters, as access reads active subscriptions only.
+  POLAR_PRODUCT_ID_BIMONTHLY: z.string().min(1).optional(),
   // Both set = Founder seats are on sale (see isFounderConfigured). Never unset the benefit id
   // once seats are sold: it is what grants existing Founders their access.
   POLAR_PRODUCT_ID_FOUNDER: z.string().min(1).optional(),

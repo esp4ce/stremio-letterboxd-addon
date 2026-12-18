@@ -31,7 +31,7 @@ export const jwtConfig = {
 export const polarConfig = {
   accessToken: config.POLAR_ACCESS_TOKEN,
   productIdYearly: config.POLAR_PRODUCT_ID_YEARLY,
-  productIdMonthly: config.POLAR_PRODUCT_ID_MONTHLY,
+  productIdBimonthly: config.POLAR_PRODUCT_ID_BIMONTHLY,
   productIdFounder: config.POLAR_PRODUCT_ID_FOUNDER,
   founderBenefitId: config.POLAR_FOUNDER_BENEFIT_ID,
   server: config.POLAR_SERVER,
@@ -43,7 +43,7 @@ export const polarConfig = {
 export const isPolarConfigured =
   Boolean(config.POLAR_ACCESS_TOKEN) &&
   Boolean(config.POLAR_PRODUCT_ID_YEARLY) &&
-  Boolean(config.POLAR_PRODUCT_ID_MONTHLY);
+  Boolean(config.POLAR_PRODUCT_ID_BIMONTHLY);
 
 /**
  * The Founder offer is shown and sold only when both ids are set. To stop selling, unset the
@@ -56,7 +56,7 @@ export const isFounderConfigured =
 export interface ResolvedPolarConfig {
   accessToken: string;
   productIdYearly: string;
-  productIdMonthly: string;
+  productIdBimonthly: string;
   productIdFounder?: string;
   founderBenefitId?: string;
   server: 'production' | 'sandbox';

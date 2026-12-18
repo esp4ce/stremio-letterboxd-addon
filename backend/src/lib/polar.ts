@@ -121,7 +121,7 @@ export async function createCheckout(params: { userId: string; email?: string; o
   const polar = requirePolarConfig();
   const returnTo = params.returnTo ?? 'configure';
   const site = siteOf(polar, returnTo);
-  const products = params.offer === 'founder' ? [polar.productIdFounder!] : [polar.productIdYearly, polar.productIdMonthly];
+  const products = params.offer === 'founder' ? [polar.productIdFounder!] : [polar.productIdYearly, polar.productIdBimonthly];
 
   const response = await polarRequest('checkout', 'POST', '/v1/checkouts/', {
     products,
