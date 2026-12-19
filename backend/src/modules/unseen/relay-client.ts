@@ -25,7 +25,15 @@ export class RelayRejectedError extends Error {
   }
 }
 
-async function callRelay<T>(path: string, body?: unknown, method: 'GET' | 'POST' | 'DELETE' = 'POST'): Promise<T> {
+/** How long a call may take before the relay counts as unavailable. */
+const CALL_TIMEOUT_MS = 15_000;
+
+async function callRelay<T>(
+  path: string,
+  body?: unknown,
+  method: 'GET' | 'POST' | 'DELETE' = 'POST',
+  timeoutMs: number = CALL_TIMEOUT_MS,
+): Promise<T> {
   const { url, serviceSecret } = relayConfig;
   if (!url || !serviceSecret) throw new RelayUnavailableError();
 
@@ -38,7 +46,7 @@ async function callRelay<T>(path: string, body?: unknown, method: 'GET' | 'POST'
         ...(body !== undefined && { 'content-type': 'application/json' }),
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new RelayUnavailableError();
@@ -333,4 +341,23 @@ export function restoreNuvio(nuvioUserId: string): Promise<{ status: 'restored' 
  */
 export function forgetNuvioAccount(nuvioUserId: string): Promise<{ status: 'forgotten' }> {
   return callRelay(`/nuvio/${encodeURIComponent(nuvioUserId)}`, undefined, 'DELETE');
+}
+
+/** Where the member is linked: the accounts whose Seen Sets add up (ADR 0006 identities). */
+export interface SeenSetMember {
+  stremioUserId?: string;
+  nuvioUserId?: string;
+}
+
+/** A catalog request waits on the relay for this long at most: past it, the page goes out unfiltered. */
+const SEEN_FILMS_TIMEOUT_MS = 1_000;
+
+/**
+ * The films of the member's Seen Set as IMDb ids, the union of their Stremio and Nuvio ones (ADR
+ * 0005, amendment of 2026-12-19). The member travels in the body: ids stay out of URLs.
+ */
+export async function readSeenFilms(member: SeenSetMember): Promise<string[]> {
+  const answer = await callRelay<{ films?: unknown }>('/seen-set/films', member, 'POST', SEEN_FILMS_TIMEOUT_MS);
+  if (!Array.isArray(answer?.films)) throw new RelayUnavailableError();
+  return answer.films.filter((id): id is string => typeof id === 'string');
 }

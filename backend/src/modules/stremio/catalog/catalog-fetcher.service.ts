@@ -60,6 +60,7 @@ import { filterFilmsByReleaseData } from './release-filter.js';
 import { isLocalSort, queryLibrary, readWatchedLibrary, toWatchedMeta } from '../../watched-library/watched-library.service.js';
 import { getEntitlement } from '../../billing/billing.service.js';
 import { loadCatalogPage, type CatalogSource } from './catalog-loader.js';
+import { seenFilmsOf } from '../../unseen/seen-films.js';
 import { localizeMetas, resolveMetadataLanguage } from '../metadata-language.js';
 import { createClientForUser, getWatchedImdbIds, SessionExpiredError } from '../user-client.service.js';
 import { fetchPopularCatalogPublic, fetchTop250CatalogPublic, fetchWatchlistCatalogPublic, fetchLikedFilmsCatalogPublic, fetchListCatalogPublic, resolveMemberId, fetchContributorCatalogPublic } from './public-catalog-fetcher.service.js';
@@ -666,6 +667,10 @@ export async function handleCatalogRequest(
   // "Not Watched" needs the full catalog from position 0
   const fetchSkip = isNotWatched ? 0 : skip;
 
+  // Hide seen (Watchlist only so far): asked of the relay while the catalog loads; never an error.
+  const hideSeen = baseCatalogId === 'letterboxd-watchlist' && preferences?.hideSeen?.[baseCatalogId] === true;
+  const seenFilms = hideSeen ? seenFilmsOf(user.id) : null;
+
   try {
     let result: { metas: StremioMeta[] };
     let resolvedExtMemberId: string | undefined;
@@ -768,10 +773,10 @@ export async function handleCatalogRequest(
       return { metas: [] };
     }
 
-    // "Not Watched" and "unreleased films" filters run on the full catalog before
-    // re-pagination; filtering the already-sliced page returns short pages and
+    // "Not Watched", Hide seen and "unreleased films" filters run on the full catalog
+    // before re-pagination; filtering the already-sliced page returns short pages and
     // drifts the client's pagination (duplicate or missing items at the top).
-    if (isNotWatched || hideUnreleased) {
+    if (isNotWatched || hideUnreleased || hideSeen) {
       const fullMetas = await getFullCatalogFromCache(
         baseCatalogId,
         user.id,
@@ -791,10 +796,15 @@ export async function handleCatalogRequest(
             'Not Watched filter applied',
           );
         }
+        const seen = await seenFilms;
+        if (seen) filtered = filtered.filter((m) => !seen.has(m.id));
         filtered = filterUnreleasedFilms(filtered, hideUnreleased);
         result = { metas: filtered.slice(skip, skip + CATALOG_PAGE_SIZE) };
-      } else if (hideUnreleased) {
-        result = { metas: filterUnreleasedFilms(result.metas, true) };
+      } else {
+        // No full catalog to filter: the page as fetched, shorter rather than showing seen films.
+        const seen = await seenFilms;
+        if (seen) result = { metas: result.metas.filter((m) => !seen.has(m.id)) };
+        if (hideUnreleased) result = { metas: filterUnreleasedFilms(result.metas, true) };
       }
     }
 

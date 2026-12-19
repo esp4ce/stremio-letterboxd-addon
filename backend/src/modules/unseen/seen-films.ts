@@ -1,0 +1,66 @@
+import { findIdentityOfUser } from '../../db/repositories/identity.repository.js';
+import { readSeenFilms } from './relay-client.js';
+
+/**
+ * Hide seen on Stremboxd's own catalogs (ADR 0005, amendment of 2026-12-19): the films of the
+ * member's Seen Set, asked of the relay through the Stremio and Nuvio accounts linked to their
+ * Stremboxd Account (ADR 0006). Kept in memory only, never written to disk nor logged.
+ */
+
+/** How long a member's seen films are served before the relay is asked again. */
+const FRESH_FOR_MS = 60_000;
+/** Most members kept; the one read longest ago is dropped first. */
+const MAX_ENTRIES = 5_000;
+
+interface Entry {
+  films: ReadonlySet<string>;
+  fetchedAt: number;
+}
+
+const entries = new Map<string, Entry>();
+/** The read under way for each member: one at a time, however many pages wait on it. */
+const inFlight = new Map<string, Promise<ReadonlySet<string> | null>>();
+
+/** Asks the relay; null when it cannot tell or the member has neither Stremio nor Nuvio linked. Never throws. */
+async function ask(userId: string): Promise<ReadonlySet<string> | null> {
+  const startedAt = Date.now();
+  try {
+    const stremio = findIdentityOfUser(userId, 'stremio');
+    const nuvio = findIdentityOfUser(userId, 'nuvio');
+    if (!stremio && !nuvio) return null;
+    const films = new Set(
+      await readSeenFilms({
+        ...(stremio && { stremioUserId: stremio.providerUserId }),
+        ...(nuvio && { nuvioUserId: nuvio.providerUserId }),
+      }),
+    );
+    entries.delete(userId);
+    entries.set(userId, { films, fetchedAt: startedAt });
+    if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value as string);
+    return films;
+  } catch {
+    // Fail open: what was known stays, and the next page asks again.
+    return null;
+  }
+}
+
+function refresh(userId: string): Promise<ReadonlySet<string> | null> {
+  let read = inFlight.get(userId);
+  if (!read) {
+    read = ask(userId).finally(() => inFlight.delete(userId));
+    inFlight.set(userId, read);
+  }
+  return read;
+}
+
+/**
+ * The films of the member's Seen Set as IMDb ids, or null when they are not known: the page then
+ * goes out unfiltered. Never throws. With nothing in memory it waits on the relay (1 s at most);
+ * past 60 s it answers with what it knew and asks the relay again in the background.
+ */
+export async function seenFilmsOf(userId: string): Promise<ReadonlySet<string> | null> {
+  const entry = entries.get(userId);
+  if (!entry) return refresh(userId);
+  if (Date.now() - entry.fetchedAt >= FRESH_FOR_MS) void refresh(userId);
+  return entry.films;
+}
