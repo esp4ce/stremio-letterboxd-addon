@@ -32,7 +32,7 @@ export interface UserPreferences {
   sortVariants?: Record<string, string[]>;
   hideUnreleased?: boolean;
   hideNoHomeRelease?: boolean;
-  /** Hide seen, by catalog id: the films of the member's Seen Set left out (see lib/hide-seen.ts). */
+  /** Hide seen, by catalog id: the films the member has seen left out (see lib/hide-seen.ts). */
   hideSeen?: Record<string, boolean>;
   search?: boolean;
   nativeSync?: boolean;

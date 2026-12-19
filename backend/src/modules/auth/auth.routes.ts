@@ -232,7 +232,7 @@ export async function authRoutes(app: FastifyInstance) {
 
       const userId = request.sessionUser!.id;
       const { preferences } = parsed.data;
-      updateUserPreferences(userId, { ...preferences, hideSeen: keptHideSeen(userId, preferences.hideSeen) });
+      updateUserPreferences(userId, { ...preferences, hideSeen: keptHideSeen(preferences.hideSeen) });
 
       return { success: true };
     }

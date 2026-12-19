@@ -1,5 +1,4 @@
 import type { UserPreferences } from "../types/preferences";
-import type { PerPlayer } from "./player-sync";
 
 /** Catalogs, by base id, that Hide seen is offered on: the backend keeps the same list. */
 const HIDE_SEEN_CATALOGS = new Set(["letterboxd-watchlist", "letterboxd-friends", "letterboxd-popular", "letterboxd-top250"]);
@@ -14,15 +13,29 @@ export function offersHideSeen(catalogId: string): boolean {
   return HIDE_SEEN_CATALOGS.has(catalogId) || HIDE_SEEN_PREFIXES.some((prefix) => catalogId.startsWith(prefix));
 }
 
-export type HideSeenControl = { kind: "toggle"; enabled: boolean } | { kind: "link" };
+/** Not Watched, which Hide seen replaced: listed only on a catalog that still has it, to turn it off. */
+const NOT_WATCHED = "not-watched";
+
+/** What a catalog's menu lists. */
+export interface CatalogMenu<T> {
+  /** Its sort variants, each adding a catalog of its own. */
+  variants: T[];
+  /** Hide seen, on or off, where it is offered; null elsewhere. */
+  hideSeen: boolean | null;
+}
 
 /**
- * The Hide seen switch of a catalog. It reads the Seen Sets of the Stremio and Nuvio accounts
- * linked to the Stremboxd Account: with neither, it sends the member to link one instead.
+ * A catalog's menu, from the sort variant options, those saved on it and the member's preferences
+ * (null in public mode, which has no account to tell seen films by).
  */
-export function hideSeenControl(prefs: UserPreferences, catalogId: string, onAccount: PerPlayer): HideSeenControl {
-  if (!onAccount.stremio && !onAccount.nuvio) return { kind: "link" };
-  return { kind: "toggle", enabled: prefs.hideSeen?.[catalogId] === true };
+export function catalogMenu<T extends { key: string }>(
+  catalogId: string,
+  { options, saved, sortable, prefs }: { options: T[]; saved: string[]; sortable: boolean; prefs: UserPreferences | null },
+): CatalogMenu<T> {
+  return {
+    variants: sortable ? options.filter((o) => o.key !== NOT_WATCHED || saved.includes(NOT_WATCHED)) : [],
+    hideSeen: prefs && offersHideSeen(catalogId) ? prefs.hideSeen?.[catalogId] === true : null,
+  };
 }
 
 /** The preferences with a catalog's Hide seen choice saved; a catalog turned off is forgotten. */
@@ -32,6 +45,3 @@ export function withHideSeen(prefs: UserPreferences, catalogId: string, enabled:
   else delete hideSeen[catalogId];
   return { ...prefs, hideSeen: Object.keys(hideSeen).length > 0 ? hideSeen : undefined };
 }
-
-/** Shown, with the Accounts tab, when a member without Stremio nor Nuvio linked turns Hide seen on. */
-export const HIDE_SEEN_LINK_MESSAGE = "To hide the films you've seen, link Stremio or Nuvio to your account first.";

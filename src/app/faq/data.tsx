@@ -104,7 +104,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "What are sort variants and how do I add them?",
-        a: "Sort variants create a separate, always-on catalog pre-set to a specific mode. There are three: Shuffle (random order every time, great for decision fatigue), Not Watched (your watchlist or a custom list filtered to films you haven't logged), and Popular (sorted by all-time popularity). In the configuration, expand any catalog and toggle the variants you want. Each active variant appears as its own catalog in Stremio named e.g. \"My Watchlist (Shuffle)\".",
+        a: "Sort variants create a separate, always-on catalog pre-set to a specific mode. There are three: Shuffle (random order every time, great for decision fatigue), Popular (sorted by all-time popularity) and By Rating (sorted by average rating). In the configuration, expand any catalog and toggle the variants you want. Each active variant appears as its own catalog in Stremio named e.g. \"My Watchlist (Shuffle)\". The same menu has Hide seen, which hides the films you've seen in the catalog itself instead of adding one.",
       },
       {
         q: "Can I reorder or rename catalogs?",

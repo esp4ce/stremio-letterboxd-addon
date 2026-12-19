@@ -60,9 +60,9 @@ import { filterFilmsByReleaseData } from './release-filter.js';
 import { isLocalSort, queryLibrary, readWatchedLibrary, toWatchedMeta } from '../../watched-library/watched-library.service.js';
 import { getEntitlement } from '../../billing/billing.service.js';
 import { loadCatalogPage, type CatalogSource } from './catalog-loader.js';
-import { offersHideSeen, seenFilmsOf } from '../../unseen/seen-films.js';
+import { filmsSeenBy, offersHideSeen } from '../../unseen/seen-films.js';
 import { localizeMetas, resolveMetadataLanguage } from '../metadata-language.js';
-import { createClientForUser, getWatchedImdbIds, SessionExpiredError } from '../user-client.service.js';
+import { createClientForUser, SessionExpiredError } from '../user-client.service.js';
 import { fetchPopularCatalogPublic, fetchTop250CatalogPublic, fetchWatchlistCatalogPublic, fetchLikedFilmsCatalogPublic, fetchListCatalogPublic, resolveMemberId, fetchContributorCatalogPublic } from './public-catalog-fetcher.service.js';
 
 const logger = createChildLogger('catalog-fetcher');
@@ -667,9 +667,12 @@ export async function handleCatalogRequest(
   // "Not Watched" needs the full catalog from position 0
   const fetchSkip = isNotWatched ? 0 : skip;
 
-  // Hide seen, on the catalogs it is offered on: asked of the relay while the catalog loads; never an error.
+  // Hide seen, on the catalogs it is offered on, and "Not Watched" leave out the same films,
+  // read while the catalog loads.
   const hideSeen = offersHideSeen(baseCatalogId) && preferences?.hideSeen?.[baseCatalogId] === true;
-  const seenFilms = hideSeen ? seenFilmsOf(user.id) : null;
+  const seenFilms = isNotWatched || hideSeen ? filmsSeenBy(user, { strict: isNotWatched }) : null;
+  // A "Not Watched" read may fail while the catalog loads, or the catalog fail first: never unhandled.
+  seenFilms?.catch(() => {});
 
   try {
     let result: { metas: StremioMeta[] };
@@ -788,16 +791,14 @@ export async function handleCatalogRequest(
       );
       if (fullMetas) {
         let filtered = fullMetas;
+        const seen = await seenFilms;
+        if (seen) filtered = filtered.filter((m) => !seen.has(m.id));
         if (isNotWatched) {
-          const watchedIds = await getWatchedImdbIds(user);
-          filtered = filtered.filter((m) => !watchedIds.has(m.id));
           logger.info(
-            { catalogId: baseCatalogId, total: fullMetas.length, filtered: filtered.length, watched: watchedIds.size },
+            { catalogId: baseCatalogId, total: fullMetas.length, filtered: filtered.length, watched: seen?.size },
             'Not Watched filter applied',
           );
         }
-        const seen = await seenFilms;
-        if (seen) filtered = filtered.filter((m) => !seen.has(m.id));
         filtered = filterUnreleasedFilms(filtered, hideUnreleased);
         result = { metas: filtered.slice(skip, skip + CATALOG_PAGE_SIZE) };
       } else {

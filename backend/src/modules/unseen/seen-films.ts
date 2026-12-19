@@ -1,10 +1,15 @@
 import { findIdentityOfUser } from '../../db/repositories/identity.repository.js';
+import type { Member } from '../../db/repositories/user.repository.js';
+import { findWatchedImdbIds } from '../../db/repositories/watched-library.repository.js';
+import { getWatchedImdbIds } from '../stremio/user-client.service.js';
+import { keepWatchedLibraryFresh } from '../watched-library/watched-library.service.js';
 import { readSeenFilms } from './relay-client.js';
 
 /**
- * Hide seen on Stremboxd's own catalogs (ADR 0005, amendment of 2026-12-19): the films of the
- * member's Seen Set, asked of the relay through the Stremio and Nuvio accounts linked to their
- * Stremboxd Account (ADR 0006). Kept in memory only, never written to disk nor logged.
+ * Hide seen on Stremboxd's own catalogs (ADR 0005, amendment of 2026-12-19): the films the member
+ * watched on Letterboxd and those of their Seen Set, asked of the relay through the Stremio and
+ * Nuvio accounts linked to their Stremboxd Account (ADR 0006). Kept in memory only, never written
+ * to disk nor logged.
  */
 
 /** Catalogs, by base id, that Hide seen is offered on. */
@@ -20,12 +25,9 @@ export function offersHideSeen(catalogId: string): boolean {
   return HIDE_SEEN_CATALOGS.has(catalogId) || HIDE_SEEN_PREFIXES.some((prefix) => catalogId.startsWith(prefix));
 }
 
-/**
- * The Hide seen choices a member's saved preferences keep: those on catalogs that offer it, and
- * none without Stremio or Nuvio linked to their account, whose Seen Sets it reads.
- */
-export function keptHideSeen(userId: string, hideSeen: Record<string, boolean> | undefined): Record<string, boolean> | undefined {
-  if (!hideSeen || (!findIdentityOfUser(userId, 'stremio') && !findIdentityOfUser(userId, 'nuvio'))) return undefined;
+/** The Hide seen choices a member's saved preferences keep: those on catalogs that offer it. */
+export function keptHideSeen(hideSeen: Record<string, boolean> | undefined): Record<string, boolean> | undefined {
+  if (!hideSeen) return undefined;
   return Object.fromEntries(Object.entries(hideSeen).filter(([catalogId]) => offersHideSeen(catalogId)));
 }
 
@@ -85,4 +87,33 @@ export async function seenFilmsOf(userId: string): Promise<ReadonlySet<string> |
   if (!entry) return refresh(userId);
   if (Date.now() - entry.fetchedAt >= FRESH_FOR_MS) void refresh(userId);
   return entry.films;
+}
+
+/**
+ * The films the member watched on Letterboxd as their Watched Library stores them, as Unseen's
+ * Letterboxd Seen Source reads them: never an upstream call on the way, the library kept fresh at
+ * the lowest priority (a new one queued for the paced Full Load). None until it is loaded.
+ */
+function storedWatchedFilms(user: Member): string[] {
+  try {
+    if (!findIdentityOfUser(user.id, 'letterboxd')) return [];
+    keepWatchedLibraryFresh(user);
+    return findWatchedImdbIds(user.id).movies;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The films a member has seen, as IMDb ids, for Hide seen and "Not Watched" alike: those they
+ * watched on Letterboxd and those of their Seen Set. Hide seen reads the stored Watched Library
+ * and fails open. Only `strict`, for "Not Watched", reads upstream as it always did and lets a
+ * Letterboxd error through, so that an expired session still asks the member to reconnect.
+ */
+export async function filmsSeenBy(user: Member, { strict = false } = {}): Promise<ReadonlySet<string>> {
+  const [letterboxd, seenSet] = await Promise.all([
+    strict ? getWatchedImdbIds(user) : storedWatchedFilms(user),
+    seenFilmsOf(user.id),
+  ]);
+  return new Set([...letterboxd, ...(seenSet ?? [])]);
 }

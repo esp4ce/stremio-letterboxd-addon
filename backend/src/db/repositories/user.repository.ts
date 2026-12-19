@@ -23,7 +23,7 @@ export interface UserPreferences {
   sortVariants?: Record<string, string[]>;
   hideUnreleased?: boolean;
   hideNoHomeRelease?: boolean;
-  /** Hide seen, by base catalog id (`letterboxd-watchlist`): the films of the member's Seen Set left out. */
+  /** Hide seen, by base catalog id (`letterboxd-watchlist`): the films the member has seen left out. */
   hideSeen?: Record<string, boolean>;
   search?: boolean;
   nativeSync?: boolean;
