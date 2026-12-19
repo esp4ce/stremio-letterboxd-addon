@@ -7,6 +7,28 @@ import { readSeenFilms } from './relay-client.js';
  * Stremboxd Account (ADR 0006). Kept in memory only, never written to disk nor logged.
  */
 
+/** Catalogs, by base id, that Hide seen is offered on. */
+const HIDE_SEEN_CATALOGS = new Set(['letterboxd-watchlist', 'letterboxd-friends', 'letterboxd-popular', 'letterboxd-top250']);
+/** The same for catalogs of a list, another member's Watchlist or a contributor. */
+const HIDE_SEEN_PREFIXES = ['letterboxd-list-', 'letterboxd-watchlist-', 'letterboxd-contributor-'];
+
+/**
+ * Whether Hide seen is offered on a catalog, by its base id. Never on Watched, Diary nor Liked
+ * films, whose films are all seen, nor on the recommendations, which leave seen films out already.
+ */
+export function offersHideSeen(catalogId: string): boolean {
+  return HIDE_SEEN_CATALOGS.has(catalogId) || HIDE_SEEN_PREFIXES.some((prefix) => catalogId.startsWith(prefix));
+}
+
+/**
+ * The Hide seen choices a member's saved preferences keep: those on catalogs that offer it, and
+ * none without Stremio or Nuvio linked to their account, whose Seen Sets it reads.
+ */
+export function keptHideSeen(userId: string, hideSeen: Record<string, boolean> | undefined): Record<string, boolean> | undefined {
+  if (!hideSeen || (!findIdentityOfUser(userId, 'stremio') && !findIdentityOfUser(userId, 'nuvio'))) return undefined;
+  return Object.fromEntries(Object.entries(hideSeen).filter(([catalogId]) => offersHideSeen(catalogId)));
+}
+
 /** How long a member's seen films are served before the relay is asked again. */
 const FRESH_FOR_MS = 60_000;
 /** Most members kept; the one read longest ago is dropped first. */

@@ -38,6 +38,8 @@ interface CatalogsSectionProps {
   getItemDefaultName: (item: ActiveCatalogItem) => string;
   getItemSubtext: (item: ActiveCatalogItem) => string;
   renderActiveItemAction: (item: ActiveCatalogItem) => React.ReactNode;
+  /** The catalog's Hide seen switch, where it is offered. */
+  renderHideSeen: (item: ActiveCatalogItem) => React.ReactNode;
 
   // Handlers
   onToggleCatalog: (key: string) => void;
@@ -65,6 +67,7 @@ export function CatalogsSection({
   getItemDefaultName,
   getItemSubtext,
   renderActiveItemAction,
+  renderHideSeen,
   onToggleCatalog,
   onToggleCatalogVariant,
 }: CatalogsSectionProps) {
@@ -110,6 +113,7 @@ export function CatalogsSection({
                           )}
                         </div>
                       </div>
+                      {renderHideSeen(item)}
                       {hasVariants && (
                         <button
                           type="button"

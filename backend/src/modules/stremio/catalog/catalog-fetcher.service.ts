@@ -60,7 +60,7 @@ import { filterFilmsByReleaseData } from './release-filter.js';
 import { isLocalSort, queryLibrary, readWatchedLibrary, toWatchedMeta } from '../../watched-library/watched-library.service.js';
 import { getEntitlement } from '../../billing/billing.service.js';
 import { loadCatalogPage, type CatalogSource } from './catalog-loader.js';
-import { seenFilmsOf } from '../../unseen/seen-films.js';
+import { offersHideSeen, seenFilmsOf } from '../../unseen/seen-films.js';
 import { localizeMetas, resolveMetadataLanguage } from '../metadata-language.js';
 import { createClientForUser, getWatchedImdbIds, SessionExpiredError } from '../user-client.service.js';
 import { fetchPopularCatalogPublic, fetchTop250CatalogPublic, fetchWatchlistCatalogPublic, fetchLikedFilmsCatalogPublic, fetchListCatalogPublic, resolveMemberId, fetchContributorCatalogPublic } from './public-catalog-fetcher.service.js';
@@ -667,8 +667,8 @@ export async function handleCatalogRequest(
   // "Not Watched" needs the full catalog from position 0
   const fetchSkip = isNotWatched ? 0 : skip;
 
-  // Hide seen (Watchlist only so far): asked of the relay while the catalog loads; never an error.
-  const hideSeen = baseCatalogId === 'letterboxd-watchlist' && preferences?.hideSeen?.[baseCatalogId] === true;
+  // Hide seen, on the catalogs it is offered on: asked of the relay while the catalog loads; never an error.
+  const hideSeen = offersHideSeen(baseCatalogId) && preferences?.hideSeen?.[baseCatalogId] === true;
   const seenFilms = hideSeen ? seenFilmsOf(user.id) : null;
 
   try {
