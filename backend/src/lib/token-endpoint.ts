@@ -1,4 +1,5 @@
-import { UpstreamError } from '../modules/letterboxd/letterboxd.client.js';
+// From the package itself: letterboxd.client.ts paces its member clients through this file.
+import { LetterboxdApiError as UpstreamError } from '@esp4ce/letterboxd-client';
 import { createChildLogger } from './logger.js';
 import { currentRequestContext } from './request-context.js';
 
