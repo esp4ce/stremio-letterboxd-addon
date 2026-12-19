@@ -16,6 +16,7 @@ import {
 } from '../../db/repositories/user.repository.js';
 import { fetchUserLists } from '../stremio/catalog/catalog-fetcher.service.js';
 import { SessionExpiredError } from '../stremio/user-client.service.js';
+import { keptHideSeen } from '../unseen/seen-films.js';
 import { trackEvent } from '../../lib/metrics.js';
 import { callWithAppToken } from '../../lib/app-client.js';
 import { createChildLogger } from '../../lib/logger.js';
@@ -229,7 +230,9 @@ export async function authRoutes(app: FastifyInstance) {
         });
       }
 
-      updateUserPreferences(request.sessionUser!.id, parsed.data.preferences);
+      const userId = request.sessionUser!.id;
+      const { preferences } = parsed.data;
+      updateUserPreferences(userId, { ...preferences, hideSeen: keptHideSeen(userId, preferences.hideSeen) });
 
       return { success: true };
     }

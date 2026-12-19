@@ -59,7 +59,7 @@ export const userPreferencesSchema = z.object({
   showReviews: z.boolean().optional(),
   hideUnreleased: z.boolean().optional(),
   hideNoHomeRelease: z.boolean().optional(),
-  // Hide seen, by catalog id: the Watchlist's only so far.
+  // Hide seen, by catalog id: the save keeps it only where it is offered (see seen-films.ts).
   hideSeen: z.record(z.string(), z.boolean()).optional(),
   search: z.boolean().optional(),
   catalogNames: z.record(z.string(), z.string()).optional(),
