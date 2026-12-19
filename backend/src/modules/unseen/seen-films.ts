@@ -1,10 +1,13 @@
 import { findIdentityOfUser } from '../../db/repositories/identity.repository.js';
+import type { Member } from '../../db/repositories/user.repository.js';
+import { getWatchedImdbIds } from '../stremio/user-client.service.js';
 import { readSeenFilms } from './relay-client.js';
 
 /**
- * Hide seen on Stremboxd's own catalogs (ADR 0005, amendment of 2026-12-19): the films of the
- * member's Seen Set, asked of the relay through the Stremio and Nuvio accounts linked to their
- * Stremboxd Account (ADR 0006). Kept in memory only, never written to disk nor logged.
+ * Hide seen on Stremboxd's own catalogs (ADR 0005, amendment of 2026-12-19): the films the member
+ * watched on Letterboxd and those of their Seen Set, asked of the relay through the Stremio and
+ * Nuvio accounts linked to their Stremboxd Account (ADR 0006). Kept in memory only, never written
+ * to disk nor logged.
  */
 
 /** Catalogs, by base id, that Hide seen is offered on. */
@@ -85,4 +88,19 @@ export async function seenFilmsOf(userId: string): Promise<ReadonlySet<string> |
   if (!entry) return refresh(userId);
   if (Date.now() - entry.fetchedAt >= FRESH_FOR_MS) void refresh(userId);
   return entry.films;
+}
+
+/**
+ * The films a member has seen, as IMDb ids, for Hide seen and "Not Watched" alike: those they
+ * watched on Letterboxd and those of their Seen Set. Fail open: a source that cannot tell is left
+ * out. Only `strict`, for "Not Watched", lets a Letterboxd error through as it always did, so that
+ * an expired session still asks the member to reconnect.
+ */
+export async function filmsSeenBy(user: Member, { strict = false } = {}): Promise<ReadonlySet<string>> {
+  const watched = getWatchedImdbIds(user).catch((err: unknown) => {
+    if (strict) throw err;
+    return null;
+  });
+  const [letterboxd, seenSet] = await Promise.all([watched, seenFilmsOf(user.id)]);
+  return new Set([...(letterboxd ?? []), ...(seenSet ?? [])]);
 }
