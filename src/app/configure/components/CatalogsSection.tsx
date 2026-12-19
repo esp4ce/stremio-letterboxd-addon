@@ -10,6 +10,7 @@ import {
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { EditableName, SortableCatalogRow, Toggle } from "./primitives";
 import type { ActiveCatalogItem, BaseCatalogDef } from "./types";
+import type { CatalogMenu } from "../../../lib/hide-seen";
 
 interface CatalogsSectionProps {
   sortedActiveItems: ActiveCatalogItem[];
@@ -29,21 +30,19 @@ interface CatalogsSectionProps {
   // Variant state
   expandedVariantCatalog: string | null;
   onToggleVariantExpand: (catalogId: string | null) => void;
-  availableVariantOptions: Array<{ key: string; label: string; description: string }>;
 
   // Helpers
-  canHaveVariants: (catalogId: string) => boolean;
+  getCatalogMenu: (catalogId: string) => CatalogMenu<{ key: string; label: string; description: string }>;
   getCatalogVariants: (catalogId: string) => string[];
   getItemDisplayName: (item: ActiveCatalogItem) => string;
   getItemDefaultName: (item: ActiveCatalogItem) => string;
   getItemSubtext: (item: ActiveCatalogItem) => string;
   renderActiveItemAction: (item: ActiveCatalogItem) => React.ReactNode;
-  /** The catalog's Hide seen switch, where it is offered. */
-  renderHideSeen: (item: ActiveCatalogItem) => React.ReactNode;
 
   // Handlers
   onToggleCatalog: (key: string) => void;
   onToggleCatalogVariant: (catalogId: string, variantKey: string) => void;
+  onToggleHideSeen: (catalogId: string) => void;
 }
 
 export function CatalogsSection({
@@ -60,16 +59,15 @@ export function CatalogsSection({
   onCancelEditing,
   expandedVariantCatalog,
   onToggleVariantExpand,
-  availableVariantOptions,
-  canHaveVariants,
+  getCatalogMenu,
   getCatalogVariants,
   getItemDisplayName,
   getItemDefaultName,
   getItemSubtext,
   renderActiveItemAction,
-  renderHideSeen,
   onToggleCatalog,
   onToggleCatalogVariant,
+  onToggleHideSeen,
 }: CatalogsSectionProps) {
   return (
     <div>
@@ -87,7 +85,8 @@ export function CatalogsSection({
               {sortedActiveItems.map((item) => {
                 const isVariantItem = item.type === "variant";
                 const variants = isVariantItem ? [] : getCatalogVariants(item.id);
-                const hasVariants = !isVariantItem && canHaveVariants(item.id);
+                const menu = isVariantItem ? null : getCatalogMenu(item.id);
+                const hasMenu = !!menu && (menu.variants.length > 0 || menu.hideSeen !== null);
                 const isExpanded = expandedVariantCatalog === item.id;
 
                 return (
@@ -113,8 +112,7 @@ export function CatalogsSection({
                           )}
                         </div>
                       </div>
-                      {renderHideSeen(item)}
-                      {hasVariants && (
+                      {hasMenu && (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -133,23 +131,29 @@ export function CatalogsSection({
                       )}
                       {renderActiveItemAction(item)}
                     </SortableCatalogRow>
-                    {isExpanded && hasVariants && (
+                    {isExpanded && menu && hasMenu && (
                       <div className="ml-6 mt-1 mb-1 flex flex-wrap gap-1.5 rounded-control bg-raised px-3 py-2" onPointerDown={(e) => e.stopPropagation()}>
-                        {availableVariantOptions.map((opt) => {
-                          const active = variants.includes(opt.key);
-                          return (
-                            <button
-                              key={opt.key}
-                              type="button"
-                              onClick={() => onToggleCatalogVariant(item.id, opt.key)}
-                              className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${active ? "border-foreground/30 bg-foreground/10 text-foreground" : "border-line-strong text-dim hover:border-control hover:text-foreground"}`}
-                              title={opt.description}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                        <p className="w-full mt-1 text-[12px] text-dim">Creates a separate catalog for each enabled option</p>
+                        {menu.hideSeen !== null && (
+                          <MenuChip
+                            label="Hide seen"
+                            description="Hide films you've seen"
+                            active={menu.hideSeen}
+                            onClick={() => onToggleHideSeen(item.id)}
+                          />
+                        )}
+                        {menu.variants.map((opt) => (
+                          <MenuChip
+                            key={opt.key}
+                            label={opt.label}
+                            description={opt.description}
+                            active={variants.includes(opt.key)}
+                            onClick={() => onToggleCatalogVariant(item.id, opt.key)}
+                          />
+                        ))}
+                        <p className="w-full mt-1 text-[12px] text-dim">
+                          {menu.variants.length > 0 && "Each sort creates a separate catalog. "}
+                          {menu.hideSeen !== null && "Hide seen filters this one."}
+                        </p>
                       </div>
                     )}
                   </div>
@@ -178,5 +182,20 @@ export function CatalogsSection({
         </div>
       )}
     </div>
+  );
+}
+
+/** An entry of a catalog's menu: a sort variant, or Hide seen. */
+function MenuChip({ label, description, active, onClick }: { label: string; description: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-full border px-3 py-1 text-[12px] transition-colors ${active ? "border-foreground/30 bg-foreground/10 text-foreground" : "border-line-strong text-dim hover:border-control hover:text-foreground"}`}
+      title={description}
+      aria-pressed={active}
+    >
+      {label}
+    </button>
   );
 }

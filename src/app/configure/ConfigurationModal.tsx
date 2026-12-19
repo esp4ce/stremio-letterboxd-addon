@@ -14,7 +14,6 @@ import { Toggle } from "./components/primitives";
 import {
   ALL_BASE_DEFS,
   SORT_VARIANT_OPTIONS,
-  PUBLIC_SORT_VARIANT_OPTIONS,
   TRASH_PATH,
   CATALOG_KEY_TO_ID,
 } from "./components/constants";
@@ -35,7 +34,7 @@ import { likedListsBlockedMessage, withLikedList, type LikedList } from "../../l
 import { WATCHED_BLOCKED_MESSAGE, watchedCatalogControl, withWatchedCatalog } from "../../lib/watched-catalog";
 import type { MetadataLanguage } from "../../lib/metadata-language";
 import { sectionOf } from "../../lib/stremboxd-account";
-import { HIDE_SEEN_LINK_MESSAGE, hideSeenControl, offersHideSeen, withHideSeen } from "../../lib/hide-seen";
+import { catalogMenu, withHideSeen } from "../../lib/hide-seen";
 
 interface BaseProps {
   user?: { username: string; displayName: string | null };
@@ -49,8 +48,8 @@ interface BaseProps {
   isResolvingList: boolean;
   /** Shows a supporter upsell notice */
   onUpsell: (message: string) => void;
-  /** Shows what a change did, or why it was not made: in the Accounts tab, or a Hide seen with no player linked. */
-  onNotify: (message: string, tone: "error" | "success" | "upsell") => void;
+  /** Shows what a change in the Accounts tab did, or why it was not made. */
+  onNotify: (message: string, tone: "error" | "success") => void;
   /** The Stremboxd Account was deleted from the Accounts tab: everything signed in here is gone. */
   onAccountDeleted: () => void;
 }
@@ -256,7 +255,19 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
       || catalogId.startsWith('letterboxd-contributor-');
   };
 
-  const availableVariantOptions = isPublic ? PUBLIC_SORT_VARIANT_OPTIONS : SORT_VARIANT_OPTIONS;
+  // A catalog's menu: its sort variants, and Hide seen where it is offered (never in public mode).
+  const getCatalogMenu = (catalogId: string) =>
+    catalogMenu(catalogId, {
+      options: SORT_VARIANT_OPTIONS,
+      saved: getCatalogVariants(catalogId),
+      sortable: canHaveVariants(catalogId),
+      prefs: isPublic ? null : (props as FullModeProps).preferences,
+    });
+
+  const toggleHideSeen = (catalogId: string) => {
+    const p = props as FullModeProps;
+    p.onPreferencesChange(withHideSeen(p.preferences, catalogId, p.preferences.hideSeen?.[catalogId] !== true));
+  };
 
   // ── Catalog name helpers ──────────────────────────────────────────────────
 
@@ -741,30 +752,6 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
     inBrowser: { stremio: !isPublic && fullProps.isStremioLinked, nuvio: !isPublic && fullProps.isNuvioLinked },
   });
   const isLinked = playerSync === "Automatic";
-
-  // Hide seen reads the Seen Sets of the players linked to the account: without one, the Accounts tab links one.
-  const renderHideSeen = (item: ActiveCatalogItem) => {
-    if (isPublic || item.type === "variant" || !offersHideSeen(item.id)) return null;
-    const control = hideSeenControl(fullProps.preferences, item.id, account.onAccount);
-    const onToggle = () => {
-      if (control.kind === "link") {
-        setSection("accounts");
-        props.onNotify(HIDE_SEEN_LINK_MESSAGE, "upsell");
-        return;
-      }
-      fullProps.onPreferencesChange(withHideSeen(fullProps.preferences, item.id, !control.enabled));
-    };
-    return (
-      <span className="flex flex-shrink-0 items-center gap-2">
-        <span className="text-[12px] text-dim">Hide seen</span>
-        <Toggle
-          enabled={control.kind === "toggle" && control.enabled}
-          onToggle={onToggle}
-          label={`Hide seen in ${getItemDisplayName(item)}`}
-        />
-      </span>
-    );
-  };
   const saveLabel = isPublic ? "Generate & Install" : isLinked ? "Save" : "Save & Install";
   const activeCount = sortedActiveItems.length;
 
@@ -821,16 +808,15 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
           onCancelEditing={() => setEditingCatalogId(null)}
           expandedVariantCatalog={expandedVariantCatalog}
           onToggleVariantExpand={setExpandedVariantCatalog}
-          availableVariantOptions={availableVariantOptions}
-          canHaveVariants={canHaveVariants}
+          getCatalogMenu={getCatalogMenu}
           getCatalogVariants={getCatalogVariants}
           getItemDisplayName={getItemDisplayName}
           getItemDefaultName={getItemDefaultName}
           getItemSubtext={getItemSubtext}
           renderActiveItemAction={renderActiveItemAction}
-          renderHideSeen={renderHideSeen}
           onToggleCatalog={toggleCatalog}
           onToggleCatalogVariant={toggleCatalogVariant}
+          onToggleHideSeen={toggleHideSeen}
         />
 
           {hasUsername && user && lists.length > 0 && (
