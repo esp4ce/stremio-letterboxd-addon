@@ -59,6 +59,8 @@ export const userPreferencesSchema = z.object({
   showReviews: z.boolean().optional(),
   hideUnreleased: z.boolean().optional(),
   hideNoHomeRelease: z.boolean().optional(),
+  // Hide seen, by catalog id: the Watchlist's only so far.
+  hideSeen: z.record(z.string(), z.boolean()).optional(),
   search: z.boolean().optional(),
   catalogNames: z.record(z.string(), z.string()).optional(),
   catalogOrder: z.array(z.string()).optional(),
