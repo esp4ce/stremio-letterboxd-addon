@@ -1,6 +1,8 @@
 import { findIdentityOfUser } from '../../db/repositories/identity.repository.js';
 import type { Member } from '../../db/repositories/user.repository.js';
+import { findWatchedImdbIds } from '../../db/repositories/watched-library.repository.js';
 import { getWatchedImdbIds } from '../stremio/user-client.service.js';
+import { keepWatchedLibraryFresh } from '../watched-library/watched-library.service.js';
 import { readSeenFilms } from './relay-client.js';
 
 /**
@@ -88,16 +90,30 @@ export async function seenFilmsOf(userId: string): Promise<ReadonlySet<string> |
 }
 
 /**
+ * The films the member watched on Letterboxd as their Watched Library stores them, as Unseen's
+ * Letterboxd Seen Source reads them: never an upstream call on the way, the library kept fresh at
+ * the lowest priority (a new one queued for the paced Full Load). None until it is loaded.
+ */
+function storedWatchedFilms(user: Member): string[] {
+  try {
+    if (!findIdentityOfUser(user.id, 'letterboxd')) return [];
+    keepWatchedLibraryFresh(user);
+    return findWatchedImdbIds(user.id).movies;
+  } catch {
+    return [];
+  }
+}
+
+/**
  * The films a member has seen, as IMDb ids, for Hide seen and "Not Watched" alike: those they
- * watched on Letterboxd and those of their Seen Set. Fail open: a source that cannot tell is left
- * out. Only `strict`, for "Not Watched", lets a Letterboxd error through as it always did, so that
- * an expired session still asks the member to reconnect.
+ * watched on Letterboxd and those of their Seen Set. Hide seen reads the stored Watched Library
+ * and fails open. Only `strict`, for "Not Watched", reads upstream as it always did and lets a
+ * Letterboxd error through, so that an expired session still asks the member to reconnect.
  */
 export async function filmsSeenBy(user: Member, { strict = false } = {}): Promise<ReadonlySet<string>> {
-  const watched = getWatchedImdbIds(user).catch((err: unknown) => {
-    if (strict) throw err;
-    return null;
-  });
-  const [letterboxd, seenSet] = await Promise.all([watched, seenFilmsOf(user.id)]);
-  return new Set([...(letterboxd ?? []), ...(seenSet ?? [])]);
+  const [letterboxd, seenSet] = await Promise.all([
+    strict ? getWatchedImdbIds(user) : storedWatchedFilms(user),
+    seenFilmsOf(user.id),
+  ]);
+  return new Set([...letterboxd, ...(seenSet ?? [])]);
 }
