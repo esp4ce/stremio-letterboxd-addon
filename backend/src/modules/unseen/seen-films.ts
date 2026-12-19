@@ -7,6 +7,19 @@ import { readSeenFilms } from './relay-client.js';
  * Stremboxd Account (ADR 0006). Kept in memory only, never written to disk nor logged.
  */
 
+/** Catalogs, by base id, that Hide seen is offered on. */
+const HIDE_SEEN_CATALOGS = new Set(['letterboxd-watchlist', 'letterboxd-friends', 'letterboxd-popular', 'letterboxd-top250']);
+/** The same for catalogs of a list, another member's Watchlist or a contributor. */
+const HIDE_SEEN_PREFIXES = ['letterboxd-list-', 'letterboxd-watchlist-', 'letterboxd-contributor-'];
+
+/**
+ * Whether Hide seen is offered on a catalog, by its base id. Never on Watched, Diary nor Liked
+ * films, whose films are all seen, nor on the recommendations, which leave seen films out already.
+ */
+export function offersHideSeen(catalogId: string): boolean {
+  return HIDE_SEEN_CATALOGS.has(catalogId) || HIDE_SEEN_PREFIXES.some((prefix) => catalogId.startsWith(prefix));
+}
+
 /** How long a member's seen films are served before the relay is asked again. */
 const FRESH_FOR_MS = 60_000;
 /** Most members kept; the one read longest ago is dropped first. */
