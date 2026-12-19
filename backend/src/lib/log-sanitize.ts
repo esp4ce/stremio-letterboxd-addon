@@ -4,8 +4,12 @@ const HASHED_ID = /^[0-9a-f]{32}$/;
 /** The Unseen poster route (modules/unseen/unseen-poster.routes.ts). */
 const UNSEEN_POSTER_PATH = '/unseen/poster';
 
-/** Long opaque segment: the encoded preferences blob of a stateless install URL. */
-const ENCODED_SEGMENT = /^[A-Za-z0-9_-]{32,}$/;
+/**
+ * Long opaque segment: the encoded preferences blob of a stateless install URL. Clients
+ * may send it padded (`=`, or `%3D` once percent-encoded) or in the plain base64 alphabet
+ * (`+`), which decodeConfig accepts as well.
+ */
+const ENCODED_SEGMENT = /^[A-Za-z0-9_+-]{32,}(?:=|%3D){0,2}$/i;
 
 /**
  * Replace the encoded preferences segment of a request path with a placeholder.
