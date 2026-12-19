@@ -23,12 +23,9 @@ export function offersHideSeen(catalogId: string): boolean {
   return HIDE_SEEN_CATALOGS.has(catalogId) || HIDE_SEEN_PREFIXES.some((prefix) => catalogId.startsWith(prefix));
 }
 
-/**
- * The Hide seen choices a member's saved preferences keep: those on catalogs that offer it, and
- * none without Stremio or Nuvio linked to their account, whose Seen Sets it reads.
- */
-export function keptHideSeen(userId: string, hideSeen: Record<string, boolean> | undefined): Record<string, boolean> | undefined {
-  if (!hideSeen || (!findIdentityOfUser(userId, 'stremio') && !findIdentityOfUser(userId, 'nuvio'))) return undefined;
+/** The Hide seen choices a member's saved preferences keep: those on catalogs that offer it. */
+export function keptHideSeen(hideSeen: Record<string, boolean> | undefined): Record<string, boolean> | undefined {
+  if (!hideSeen) return undefined;
   return Object.fromEntries(Object.entries(hideSeen).filter(([catalogId]) => offersHideSeen(catalogId)));
 }
 
