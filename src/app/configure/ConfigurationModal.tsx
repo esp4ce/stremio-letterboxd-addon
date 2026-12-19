@@ -35,6 +35,7 @@ import { likedListsBlockedMessage, withLikedList, type LikedList } from "../../l
 import { WATCHED_BLOCKED_MESSAGE, watchedCatalogControl, withWatchedCatalog } from "../../lib/watched-catalog";
 import type { MetadataLanguage } from "../../lib/metadata-language";
 import { sectionOf } from "../../lib/stremboxd-account";
+import { HIDE_SEEN_LINK_MESSAGE, hideSeenControl, offersHideSeen, withHideSeen } from "../../lib/hide-seen";
 
 interface BaseProps {
   user?: { username: string; displayName: string | null };
@@ -48,8 +49,8 @@ interface BaseProps {
   isResolvingList: boolean;
   /** Shows a supporter upsell notice */
   onUpsell: (message: string) => void;
-  /** Shows what a change in the Accounts tab did, or why it was not made. */
-  onNotify: (message: string, tone: "error" | "success") => void;
+  /** Shows what a change did, or why it was not made: in the Accounts tab, or a Hide seen with no player linked. */
+  onNotify: (message: string, tone: "error" | "success" | "upsell") => void;
   /** The Stremboxd Account was deleted from the Accounts tab: everything signed in here is gone. */
   onAccountDeleted: () => void;
 }
@@ -740,6 +741,30 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
     inBrowser: { stremio: !isPublic && fullProps.isStremioLinked, nuvio: !isPublic && fullProps.isNuvioLinked },
   });
   const isLinked = playerSync === "Automatic";
+
+  // Hide seen reads the Seen Sets of the players linked to the account: without one, the Accounts tab links one.
+  const renderHideSeen = (item: ActiveCatalogItem) => {
+    if (isPublic || item.type === "variant" || !offersHideSeen(item.id)) return null;
+    const control = hideSeenControl(fullProps.preferences, item.id, account.onAccount);
+    const onToggle = () => {
+      if (control.kind === "link") {
+        setSection("accounts");
+        props.onNotify(HIDE_SEEN_LINK_MESSAGE, "upsell");
+        return;
+      }
+      fullProps.onPreferencesChange(withHideSeen(fullProps.preferences, item.id, !control.enabled));
+    };
+    return (
+      <span className="flex flex-shrink-0 items-center gap-2">
+        <span className="text-[12px] text-dim">Hide seen</span>
+        <Toggle
+          enabled={control.kind === "toggle" && control.enabled}
+          onToggle={onToggle}
+          label={`Hide seen in ${getItemDisplayName(item)}`}
+        />
+      </span>
+    );
+  };
   const saveLabel = isPublic ? "Generate & Install" : isLinked ? "Save" : "Save & Install";
   const activeCount = sortedActiveItems.length;
 
@@ -803,6 +828,7 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
           getItemDefaultName={getItemDefaultName}
           getItemSubtext={getItemSubtext}
           renderActiveItemAction={renderActiveItemAction}
+          renderHideSeen={renderHideSeen}
           onToggleCatalog={toggleCatalog}
           onToggleCatalogVariant={toggleCatalogVariant}
         />
