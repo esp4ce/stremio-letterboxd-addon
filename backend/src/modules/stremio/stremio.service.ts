@@ -4,6 +4,7 @@ import type { UserList } from '../letterboxd/letterboxd.client.js';
 import type { UserPreferences } from '../../db/repositories/user.repository.js';
 import type { PublicConfig } from '../../lib/config-encoding.js';
 import { resolveStreamActions, hasStreamAction, isDiaryUndecided } from './stream-actions.js';
+import { sortUpstreamServes } from './catalog/upstream-sorts.js';
 
 // Stremio Addons verification
 const STREMIO_ADDONS_CONFIG = {
@@ -70,6 +71,20 @@ export const SORT_LABEL_TO_API: Record<string, string> = {
   "Shortest": "FilmDurationShortestFirst",
   "Longest": "FilmDurationLongestFirst",
 };
+
+/** Each catalog's menu without the sorts upstream refuses on it: picked, they would only fall back to its own order. */
+function withSortsUpstreamServes(catalogs: StremioCatalog[]): StremioCatalog[] {
+  return catalogs.map((catalog) => {
+    const sep = catalog.id.lastIndexOf('--');
+    const baseId = sep > 0 ? catalog.id.substring(0, sep) : catalog.id;
+    const served = (option: string) => {
+      const sort = SORT_LABEL_TO_API[option];
+      return !sort || sortUpstreamServes(baseId, sort) === sort;
+    };
+    if (!catalog.extra?.some((e) => e.options?.some((o) => !served(o)))) return catalog;
+    return { ...catalog, extra: catalog.extra.map((e) => (e.options ? { ...e, options: e.options.filter(served) } : e)) };
+  });
+}
 
 const DECADE_OPTIONS = ['2020s', '2010s', '2000s', '1990s', '1980s', '1970s', '1960s', '1950s', '1940s', '1930s', '1920s'];
 
@@ -318,7 +333,7 @@ export function generateBaseManifest(): StremioManifest {
       },
     ],
     types: ['movie'],
-    catalogs: [
+    catalogs: withSortsUpstreamServes([
       {
         type: 'movie',
         id: 'letterboxd-popular',
@@ -332,7 +347,7 @@ export function generateBaseManifest(): StremioManifest {
         extra: [PUBLIC_COMBINED_EXTRA, { name: 'skip', isRequired: false }],
       },
       SEARCH_CATALOG,
-    ],
+    ]),
     behaviorHints: {
       configurable: true,
       configurationRequired: false,
@@ -497,7 +512,7 @@ export function generatePublicManifest(
       },
     ],
     types: ['movie'],
-    catalogs,
+    catalogs: withSortsUpstreamServes(catalogs),
     behaviorHints: {
       configurable: true,
       configurationRequired: false,
@@ -534,7 +549,7 @@ export function generateManifest(user: {
       },
     ],
     types: ['movie'],
-    catalogs: [...getBaseCatalogs(displayName), SEARCH_CATALOG],
+    catalogs: withSortsUpstreamServes([...getBaseCatalogs(displayName), SEARCH_CATALOG]),
     behaviorHints: {
       configurable: true,
       configurationRequired: false,
@@ -704,7 +719,7 @@ export function generateDynamicManifest(
     background: `${config.PUBLIC_URL}/background.jpg`,
     resources,
     types: ['movie'],
-    catalogs,
+    catalogs: withSortsUpstreamServes(catalogs),
     behaviorHints: {
       configurable: true,
       configurationRequired: false,

@@ -51,6 +51,7 @@ import { verifyAction } from '../../lib/action-sign.js';
 import { handleCatalogRequest, fetchUserLists } from './catalog/catalog-fetcher.service.js';
 import { handlePublicCatalogRequest, resolveMemberId, fetchPopularCatalogPublic, fetchTop250CatalogPublic, CATALOG_PAGE_SIZE } from './catalog/public-catalog-fetcher.service.js';
 import { parseCombinedFilter, filterUnreleasedFilms, sliceReleased } from './catalog/catalog-filter.js';
+import { sortUpstreamServes } from './catalog/upstream-sorts.js';
 import { getFullPublicCatalogFromCache } from './catalog/catalog-cache-keys.js';
 import { sendHtml, buildErrorPage, buildActionSuccessPage, buildRatingPage, buildRedirectPage, CONFIGURE_PAGE_URL } from './action/action-html.js';
 import { createClientForUser, SessionExpiredError } from './user-client.service.js';
@@ -240,7 +241,7 @@ export async function stremioRoutes(app: FastifyInstance) {
       reply.header('Access-Control-Allow-Origin', '*');
       reply.header('Content-Type', 'application/json');
       const { skip, sort, isShuffle, isReleasedOnly, includeGenre, decade } = parseCombinedFilter(request.params.extra);
-      const effectiveSort = isShuffle ? 'Shuffle' : sort;
+      const effectiveSort = isShuffle ? 'Shuffle' : sortUpstreamServes('letterboxd-popular', sort);
       const { metas } = await fetchPopularCatalogPublic(skip, true, effectiveSort, includeGenre, decade);
       if (!isReleasedOnly) return withCatalogCache(reply, { metas }, GLOBAL_CATALOG_MAX_AGE);
       const full = await getFullPublicCatalogFromCache('letterboxd-popular', true, effectiveSort, undefined, includeGenre, decade);
@@ -264,7 +265,7 @@ export async function stremioRoutes(app: FastifyInstance) {
       reply.header('Access-Control-Allow-Origin', '*');
       reply.header('Content-Type', 'application/json');
       const { skip, sort, isShuffle, isReleasedOnly, includeGenre, decade } = parseCombinedFilter(request.params.extra);
-      const effectiveSort = isShuffle ? 'Shuffle' : sort;
+      const effectiveSort = isShuffle ? 'Shuffle' : sortUpstreamServes('letterboxd-top250', sort);
       const { metas } = await fetchTop250CatalogPublic(skip, true, effectiveSort, includeGenre, decade);
       if (!isReleasedOnly) return withCatalogCache(reply, { metas }, GLOBAL_CATALOG_MAX_AGE);
       const full = await getFullPublicCatalogFromCache('letterboxd-top250', true, effectiveSort, undefined, includeGenre, decade);

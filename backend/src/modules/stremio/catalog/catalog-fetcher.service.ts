@@ -56,6 +56,7 @@ import {
   filterUnreleasedFilms,
   parseExtra,
 } from './catalog-filter.js';
+import { sortUpstreamServes } from './upstream-sorts.js';
 import { filterFilmsByReleaseData } from './release-filter.js';
 import { isLocalSort, queryLibrary, readWatchedLibrary, toWatchedMeta } from '../../watched-library/watched-library.service.js';
 import { getEntitlement } from '../../billing/billing.service.js';
@@ -656,7 +657,7 @@ export async function handleCatalogRequest(
   const parsed = parseCombinedFilter(extra);
   const { skip } = parsed;
   const isShuffle = parsed.isShuffle || isVariantShuffle;
-  const sort = isShuffle ? 'Shuffle' : (parsed.sort || variantSort);
+  const sort = isShuffle ? 'Shuffle' : sortUpstreamServes(baseCatalogId, parsed.sort || variantSort);
   const isNotWatched = parsed.isNotWatched || isVariantNotWatched;
   const isReleasedOnly = parsed.isReleasedOnly;
   const hideUnreleased = isReleasedOnly || preferences?.hideUnreleased === true;

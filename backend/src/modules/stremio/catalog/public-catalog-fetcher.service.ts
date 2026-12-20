@@ -59,6 +59,7 @@ import {
   getFullPublicCatalogFromCache,
 } from './catalog-cache-keys.js';
 import { parseCombinedFilter, shuffleArray, filterUnreleasedFilms, sliceReleased, parseExtra } from './catalog-filter.js';
+import { sortUpstreamServes } from './upstream-sorts.js';
 import { filterFilmsByReleaseData } from './release-filter.js';
 
 const logger = createChildLogger('public-catalog-fetcher');
@@ -242,7 +243,9 @@ export async function fetchListCatalogPublic(
   freshMs: number = PUBLIC_LIST_FRESH_MS,
 ): Promise<{ metas: StremioMeta[] }> {
   const cacheKey = cacheKeyPublicList(listId, showRatings, sort, includeGenre, decade);
-  const notPublic = listNotPublicCache.get(listId);
+  // A sorted read's 404 may be the sort refused, not the list hidden: remembered for that sort only.
+  const notPublicKey = sort ? `${listId}:${sort}` : listId;
+  const notPublic = listNotPublicCache.get(listId) ?? listNotPublicCache.get(notPublicKey);
   if (notPublic) throw notPublic;
 
   return servePublicCatalog(publicListCache, freshMs, {
@@ -254,7 +257,7 @@ export async function fetchListCatalogPublic(
           rawGetListEntries(token, listId, { perPage: 100, cursor, sort, includeGenre, decade }),
         );
       } catch (err) {
-        if (err instanceof UpstreamError && err.status === 404) listNotPublicCache.set(listId, err);
+        if (err instanceof UpstreamError && err.status === 404) listNotPublicCache.set(notPublicKey, err);
         throw err;
       }
     },
@@ -369,7 +372,7 @@ export async function handlePublicCatalogRequest(
   const parsed = parseCombinedFilter(extra);
   const { skip, includeGenre, decade } = parsed;
   const isShuffle = parsed.isShuffle || variantConfig?.special === 'shuffle';
-  const sort = isShuffle ? 'Shuffle' : (parsed.sort || variantConfig?.sort);
+  const sort = isShuffle ? 'Shuffle' : sortUpstreamServes(baseCatalogId, parsed.sort || variantConfig?.sort);
   const hideUnreleased = parsed.isReleasedOnly || cfg.h === true;
   const hideNoHomeRelease = cfg.nh === true;
 
