@@ -324,14 +324,8 @@ export function generateBaseManifest(): StremioManifest {
     description: PUBLIC_MANIFEST_DESCRIPTION,
     logo: `${config.PUBLIC_URL}/logo.png`,
     background: `${config.PUBLIC_URL}/background.jpg`,
-    resources: [
-      'catalog',
-      {
-        name: 'meta',
-        types: ['movie'],
-        idPrefixes: ['tt'],
-      },
-    ],
+    // No meta: the root has no meta route, so Stremio asks Cinemeta for these films.
+    resources: ['catalog'],
     types: ['movie'],
     catalogs: withSortsUpstreamServes([
       {
