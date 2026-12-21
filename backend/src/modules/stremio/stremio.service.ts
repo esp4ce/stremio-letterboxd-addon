@@ -340,7 +340,7 @@ export function generateBaseManifest(): StremioManifest {
         name: 'Top 250 Narrative Features',
         extra: [PUBLIC_COMBINED_EXTRA, { name: 'skip', isRequired: false }],
       },
-      SEARCH_CATALOG,
+      // No search: the root serves Popular and Top 250 only; search comes with a configuration.
     ]),
     behaviorHints: {
       configurable: true,
