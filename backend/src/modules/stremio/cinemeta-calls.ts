@@ -10,6 +10,13 @@ import { createChildLogger } from '../../lib/logger.js';
 const logger = createChildLogger('cinemeta-calls');
 
 const LOG_EVERY_MS = 60_000;
+/** The event loop is sampled this often; each sample counts this interval, removed again below. */
+const LOOP_SAMPLE_MS = 20;
+
+/** How late the loop ran beyond its sampling interval, in ms. */
+function lateByMs(sampleNs: number): number {
+  return Math.max(0, Math.round(sampleNs / 1e6 - LOOP_SAMPLE_MS));
+}
 
 /**
  * not_found: Cinemeta answered, without the film. http_error: it answered with an error.
@@ -102,7 +109,7 @@ export function takeCinemetaCallWindow(): CinemetaCallWindow | null {
 
 /** Logs the window every minute, when a call went out. Returns what stops it. */
 export function startCinemetaCallLog(): () => void {
-  const loopDelay = monitorEventLoopDelay({ resolution: 20 });
+  const loopDelay = monitorEventLoopDelay({ resolution: LOOP_SAMPLE_MS });
   loopDelay.enable();
   takeCinemetaCallWindow();
 
@@ -111,8 +118,8 @@ export function startCinemetaCallLog(): () => void {
     if (taken) {
       logger.info({
         ...taken,
-        loopDelayP99Ms: Math.round(loopDelay.percentile(99) / 1e6),
-        loopDelayMaxMs: Math.round(loopDelay.max / 1e6),
+        loopDelayP99Ms: lateByMs(loopDelay.percentile(99)),
+        loopDelayMaxMs: lateByMs(loopDelay.max),
       }, 'Cinemeta calls');
     }
     loopDelay.reset();
