@@ -8,6 +8,7 @@ import { serverConfig } from '../../config/index.js';
 import { signAction } from '../../lib/action-sign.js';
 import { assertAllowedUrl, CINEMETA_ALLOWED_HOSTS } from '../../lib/url-allowlist.js';
 import { createCircuitBreaker } from '../../lib/circuit-breaker.js';
+import { cinemetaOutcomeOfError, startCinemetaCall } from './cinemeta-calls.js';
 import type { StreamActions } from './stream-actions.js';
 
 const logger = createChildLogger('meta-service');
@@ -74,6 +75,7 @@ async function fetchCinemetaRaw(imdbId: string): Promise<Record<string, unknown>
     const rechecked = cinemetaRawCache.get(imdbId);
     if (rechecked) return rechecked;
 
+    const ended = startCinemetaCall();
     try {
       const cinemetaUrl = assertAllowedUrl(
         `https://v3-cinemeta.strem.io/meta/movie/${encodeURIComponent(imdbId)}.json`,
@@ -81,6 +83,7 @@ async function fetchCinemetaRaw(imdbId: string): Promise<Record<string, unknown>
       );
       const response = await fetch(cinemetaUrl, { signal: AbortSignal.timeout(CINEMETA_TIMEOUT_MS) });
       if (!response.ok) {
+        ended(response.status === 404 ? 'not_found' : 'http_error');
         logger.debug({ imdbId, status: response.status }, 'Cinemeta lookup failed');
         cinemetaMissCache.set(imdbId, true, {
           ttl: response.status === 404 ? CINEMETA_NOT_FOUND_TTL_MS : CINEMETA_FAILURE_TTL_MS,
@@ -90,13 +93,16 @@ async function fetchCinemetaRaw(imdbId: string): Promise<Record<string, unknown>
 
       const data = await response.json() as { meta?: Record<string, unknown> };
       if (!data.meta?.['name']) {
+        ended('not_found');
         cinemetaMissCache.set(imdbId, true, { ttl: CINEMETA_NOT_FOUND_TTL_MS });
         return null;
       }
 
+      ended('ok');
       cinemetaRawCache.set(imdbId, data.meta);
       return data.meta;
     } catch (error) {
+      ended(cinemetaOutcomeOfError(error));
       logger.error({ err: error, imdbId }, 'Error fetching from Cinemeta');
       cinemetaMissCache.set(imdbId, true, { ttl: CINEMETA_FAILURE_TTL_MS });
       return null;

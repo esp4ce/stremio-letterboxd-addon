@@ -6,6 +6,7 @@ import { initDb, closeDb, getDb } from './db/index.js';
 import { backupOptionsFromEnv, startBackupScheduler } from './lib/backup.js';
 import { startNativeSyncWorker } from './modules/native-sync/native-sync.worker.js';
 import { startWatchedLibraryWorker } from './modules/watched-library/watched-library.service.js';
+import { startCinemetaCallLog } from './modules/stremio/cinemeta-calls.js';
 import { config, catalogConfig } from './config/index.js';
 import { logger, createChildLogger } from './lib/logger.js';
 import { purgeOldEventsInBatches } from './lib/metrics.js';
@@ -58,6 +59,7 @@ async function main() {
   const stopBackups = startBackupScheduler(getDb, backupOptionsFromEnv(config));
   const stopNativeSync = startNativeSyncWorker();
   const stopWatchedLibrary = startWatchedLibraryWorker();
+  const stopCinemetaCallLog = startCinemetaCallLog();
 
   const runEventPurge = () => {
     purgeOldEventsInBatches()
@@ -74,6 +76,7 @@ async function main() {
     clearInterval(eventPurgeTimer);
     stopBackups();
     stopWatchedLibrary();
+    stopCinemetaCallLog();
     const nativeSyncStopped = stopNativeSync();
     await app.close();
     await nativeSyncStopped;
