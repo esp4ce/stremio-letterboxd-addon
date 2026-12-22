@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { installUrlOf } from '../../lib/install-url.js';
 import { requireHuman } from '../../lib/human-check.js';
 import { siteOnly } from '../../middleware/site-only.middleware.js';
 import { z } from 'zod';
@@ -18,7 +19,6 @@ import {
   sendAuthenticationError,
 } from '../auth/auth.service.js';
 import { AccountLinkError, linkLetterboxdAccount, signInWithLetterboxd, signInWithPlatform } from './account-link.service.js';
-import { serverConfig } from '../../config/index.js';
 import { getEntitlement } from '../billing/billing.service.js';
 import { clearUnseenSessionCookie } from '../../lib/session-cookie.js';
 import { revokeUserSessions } from '../../db/repositories/user.repository.js';
@@ -241,7 +241,6 @@ const restoreAddonBodySchema = z.object({ key: addonKey });
 const autoSyncBodySchema = z.object({ manifestUrl: z.string().min(1).max(2048) });
 
 /** The install URL /configure gives this member (see auth.service.ts): the only one Auto-Sync takes. */
-const installUrlOf = (userId: string) => `${serverConfig.publicUrl}/stremio/${userId}/manifest.json`;
 
 export async function unseenRoutes(app: FastifyInstance) {
   // Every route here is called by the sites alone; posters and the relay's routes have their own plugins.

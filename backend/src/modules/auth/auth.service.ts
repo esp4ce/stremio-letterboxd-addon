@@ -1,4 +1,5 @@
 import type { FastifyReply } from 'fastify';
+import { installUrlOf } from '../../lib/install-url.js';
 import { resumeWatchedLibrary } from '../../db/repositories/watched-library.repository.js';
 import {
   authenticateWithPassword,
@@ -15,7 +16,6 @@ import {
   type UserPreferences,
 } from '../../db/repositories/user.repository.js';
 import { signUserToken } from '../../lib/jwt.js';
-import { config } from '../../config/index.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { ENTITLED_SESSION_TTL_SECONDS } from '../../lib/entitlement.js';
 import { getEntitlement } from '../billing/billing.service.js';
@@ -236,7 +236,9 @@ export async function loginUser(
   username: string,
   password: string,
   totp?: string,
-  rememberMe = true
+  rememberMe = true,
+  /** Whether a person on the site is signing in: see installUrlOf (lib/install-url.ts). */
+  onSite = false
 ): Promise<AuthResult> {
   const signIn = await authenticateLetterboxd(username, password, totp);
   const { tokens } = signIn;
@@ -277,7 +279,7 @@ export async function loginUser(
 
   const preferences = getUserPreferences(user);
 
-  const manifestUrl = `${config.PUBLIC_URL}/stremio/${user.id}/manifest.json`;
+  const manifestUrl = installUrlOf(user.id, { mayIssue: onSite });
 
   logger.info(
     { username, letterboxdId: letterboxdUser.member.id },

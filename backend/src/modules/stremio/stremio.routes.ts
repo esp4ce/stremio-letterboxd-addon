@@ -27,6 +27,8 @@ import {
 } from './meta.service.js';
 import { generateRatedPoster, isAllowedPosterUrl } from './poster.service.js';
 import { getReinstallPoster } from './reinstall-poster.js';
+import { REINSTALL_MESSAGE, sendReinstallCatalog } from './reinstall.js';
+import { servePersonalAddress } from './personal-address.js';
 import { createChildLogger } from '../../lib/logger.js';
 import {
   listNameCache,
@@ -177,39 +179,12 @@ function resolveContributorNames(
 
 // ─── Route registration ───────────────────────────────────────────────────────
 
-const REINSTALL_MESSAGE = `This install link is no longer served. Install Stremboxd again from ${CONFIGURE_PAGE_URL}`;
-
 /** A config that is not served: a bad request as ever, or refused with where to install again. */
 function sendNotServed(reply: FastifyReply, outcome: Exclude<ConfigAdmission['outcome'], 'served'>) {
   if (outcome === 'invalid') return reply.status(400).send({ error: 'Invalid config' });
   // Stremio Web and other browser clients read the answer.
   reply.header('Access-Control-Allow-Origin', '*');
   return reply.status(403).send({ error: REINSTALL_MESSAGE });
-}
-
-/**
- * The catalog of a config no longer served: one item telling where to install again, where an
- * error would only show a failed row. Following pages, searches and sorts are empty, so the item
- * is shown once.
- */
-function sendReinstallCatalog(reply: FastifyReply, extra: string | undefined) {
-  reply.header('Access-Control-Allow-Origin', '*');
-  reply.header('Content-Type', 'application/json');
-  reply.header('Cache-Control', `public, max-age=${CONFIG_CATALOG_MAX_AGE}`);
-  if (extra !== undefined) return reply.send({ metas: [] });
-  return reply.send({
-    metas: [
-      {
-        id: 'stremboxd-reinstall',
-        type: 'movie',
-        // Short enough to show whole under the poster, which carries the message itself.
-        name: 'Reinstall from stremboxd.com',
-        poster: `${serverConfig.publicUrl}/reinstall-poster.png`,
-        posterShape: 'poster',
-        description: REINSTALL_MESSAGE,
-      },
-    ],
-  });
 }
 
 export interface StremioRoutesOptions {
@@ -220,9 +195,11 @@ export interface StremioRoutesOptions {
 export async function stremioRoutes(app: FastifyInstance, options: StremioRoutesOptions = {}) {
   const admit = options.admitConfig ?? admitConfig;
 
+  app.addHook('preHandler', servePersonalAddress);
+
   registerDiaryActionRoutes(app);
 
-  // The poster of the item a config no longer served gets in its catalogs (sendReinstallCatalog).
+  // The poster of the item an install link no longer served gets in its catalogs (reinstall.ts).
   app.get('/reinstall-poster.png', async (_request, reply) => {
     const poster = await getReinstallPoster();
     return reply

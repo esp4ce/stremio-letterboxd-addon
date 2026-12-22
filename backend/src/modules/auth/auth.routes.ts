@@ -5,11 +5,11 @@ import { installUrlBodySchema, loginBodySchema, preferencesBodySchema } from './
 import { decodeConfig } from '../../lib/config-encoding.js';
 import { signConfig } from '../../lib/config-admission.js';
 import { requireHuman } from '../../lib/human-check.js';
+import { installUrlOf } from '../../lib/install-url.js';
 import { loginUser, AuthenticationError, sendAuthenticationError, sendUpstreamFailure } from './auth.service.js';
 import { signUserToken } from '../../lib/jwt.js';
 import { setSessionCookie, clearSessionCookie } from '../../lib/session-cookie.js';
 import { sessionMiddleware } from '../../middleware/auth.middleware.js';
-import { config } from '../../config/index.js';
 import { ENTITLED_SESSION_TTL_SECONDS } from '../../lib/entitlement.js';
 import { getEntitlement, getEntitlementStatus } from '../billing/billing.service.js';
 import {
@@ -104,7 +104,8 @@ export async function authRoutes(app: FastifyInstance) {
           body.data.username,
           body.data.password,
           body.data.totp,
-          body.data.rememberMe
+          body.data.rememberMe,
+          request.humanCheck === 'passed'
         );
         trackEvent('login', result.user?.id);
 
@@ -198,7 +199,7 @@ export async function authRoutes(app: FastifyInstance) {
       setSessionCookie(reply, refreshedToken, ENTITLED_SESSION_TTL_SECONDS);
 
       return {
-        manifestUrl: `${config.PUBLIC_URL}/stremio/${user.id}/manifest.json`,
+        manifestUrl: installUrlOf(user.id),
         entitled: true,
         user: {
           id: user.id,

@@ -96,6 +96,13 @@ export const envSchema = z.object({
   // `learn` keeps the hash of every unsigned config served; `known-only` then serves those alone.
   // Leave `learn` on for as long as an install may stay unused before it is asked to be made again.
   INSTALL_CONFIG_UNSIGNED: z.enum(['accept', 'learn', 'known-only']).default('accept'),
+  // Members' install URLs (modules/stremio/personal-address.ts). The first address of an account
+  // can be retired, in the database: `count` counts the requests such an address gets, on the
+  // "Access" line, and still serves them; `refuse` answers them with where to install again. The
+  // member gets another address at a sign-in whose human check passed: while `login` is not in
+  // TURNSTILE_REQUIRED_ON, `refuse` only counts. Back to `off`, every address is served again,
+  // old and new.
+  PERSONAL_ADDRESS_RETIRED: z.enum(['off', 'count', 'refuse']).default('off'),
   // Cloudflare Turnstile (lib/human-check.ts): the widget's secret key, and where its token is
   // required, as a comma-separated list of `login`, `unseen-login` and `install-url`. Require it
   // on a route only once every site that calls the route sends the token.
