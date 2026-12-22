@@ -125,6 +125,27 @@ export const SECTIONS: FAQSection[] = [
     ],
   },
   {
+    title: "Other apps",
+    items: [
+      {
+        q: "Can I use Stremboxd in another app?",
+        a: "Yes. Get your addon address on the configure page, then install it in any app that supports Stremio addons.",
+      },
+      {
+        q: "Can another app sign me in to Stremboxd or create my addon for me?",
+        a: "No. Only stremboxd.com gives out addon addresses, and only stremboxd.com and Unseen sign you in. If any other app asks for your Letterboxd password to set up Stremboxd, don't enter it.",
+      },
+      {
+        q: "I see \"Reinstall from stremboxd.com\" in my catalogs",
+        a: "Your addon address was not created on stremboxd.com. Open the configure page, install the addon again, and remove the old one.",
+      },
+      {
+        q: "I build an app. Can I call the Stremboxd backend?",
+        a: "No, it is not a public API. Send your users to stremboxd.com/configure and let them paste their address into your app. Questions: contact@stremboxd.com.",
+      },
+    ],
+  },
+  {
     title: "Supporter",
     items: [
       {
