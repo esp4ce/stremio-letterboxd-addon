@@ -8,7 +8,7 @@ export const ALL_BASE_DEFS: BaseCatalogDef[] = [
   { id: "letterboxd-watched", key: "watched", label: "Watched", description: "Every film you have watched" },
   { id: "letterboxd-recommended", key: "recommended", label: "Recommended", description: "Films recommended based on your taste" },
   { id: "letterboxd-popular", key: "popular", label: "Popular This Week", description: "Trending films on Letterboxd" },
-  { id: "letterboxd-top250", key: "top250", label: "Top 250 Narrative Features", description: "Official Top 250 by Dave" },
+  { id: "letterboxd-top250", key: "top250", label: "Top 500 Narrative Features", description: "Official Top 500 by Dave" },
 ];
 
 export const SORT_VARIANT_OPTIONS: Array<{ key: string; label: string; description: string }> = [

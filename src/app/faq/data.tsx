@@ -24,7 +24,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "Do I need a password?",
-        a: "No. Without a password the addon is stateless: your preferences are encoded in the URL and you get watchlist, liked films, popular, Top 250, and any public list. With your password the addon runs in full mode: your config is stored server-side and you unlock diary, friends activity, and actions (rate, like, add to watchlist). Changing settings without a password requires reinstalling the addon.",
+        a: "No. Without a password the addon is stateless: your preferences are encoded in the URL and you get watchlist, liked films, popular, Top 500, and any public list. With your password the addon runs in full mode: your config is stored server-side and you unlock diary, friends activity, and actions (rate, like, add to watchlist). Changing settings without a password requires reinstalling the addon.",
       },
       {
         q: "Is my password stored?",
@@ -49,7 +49,7 @@ export const SECTIONS: FAQSection[] = [
     items: [
       {
         q: "What catalogs are available?",
-        a: "Depending on your setup, you get up to nine catalog types: Watchlist (films you want to see), Diary (your recently logged films), Liked Films (films you hearted), Watched (every film you've watched, for Supporters), Friends Activity (what people you follow are watching), Popular This Week (trending on Letterboxd), Top 250 Narrative Features (Letterboxd's all-time chart), Recommendations (personalised picks, see below), and any custom lists you add. You can enable or disable each one individually.",
+        a: "Depending on your setup, you get up to nine catalog types: Watchlist (films you want to see), Diary (your recently logged films), Liked Films (films you hearted), Watched (every film you've watched, for Supporters), Friends Activity (what people you follow are watching), Popular This Week (trending on Letterboxd), Top 500 Narrative Features (Letterboxd's all-time chart), Recommendations (personalised picks, see below), and any custom lists you add. You can enable or disable each one individually.",
       },
       {
         q: "What is the Watchlist catalog?",
@@ -76,8 +76,8 @@ export const SECTIONS: FAQSection[] = [
         a: "The films that are generating the most activity on Letterboxd right now, counting logs, likes, and reviews. It updates every 24 hours and can be filtered by genre or decade.",
       },
       {
-        q: "What is Top 250 Narrative Features?",
-        a: "Letterboxd's official chart of the 250 highest-rated narrative feature films, weighted by number of ratings. Updated periodically by Letterboxd.",
+        q: "What is Top 500 Narrative Features?",
+        a: "Letterboxd's official chart of the 500 highest-rated narrative feature films, weighted by number of ratings. Updated periodically by Letterboxd.",
       },
       {
         q: "How does the Recommendations catalog work?",
@@ -89,7 +89,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "How do I add a custom list?",
-        a: "Paste any Letterboxd list URL in the configuration (e.g. letterboxd.com/user/list/slug). It works for your own lists and any public list from any user.",
+        a: "Paste any Letterboxd list URL in the configuration: the web address (e.g. letterboxd.com/user/list/slug) or the short link the app gives when you share a list (boxd.it/…). It works for your own lists and any public list from any user.",
       },
       {
         q: "How do actions work?",
@@ -305,7 +305,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "How often does data refresh?",
-        a: "Signed-in catalogs (watchlist, diary, friends, your lists) refresh every 5 minutes. Without a password, lists refresh every 6 hours. Recommendations are recalculated every 48 hours. Popular and Top 250 update every 24 hours. In the Watched catalog, new films appear within 30 minutes (at once when you use the buttons in Stremio), and films you unmark on Letterboxd disappear within a week.",
+        a: "Signed-in catalogs (watchlist, diary, friends, your lists) refresh every 5 minutes. Without a password, lists refresh every 6 hours. Recommendations are recalculated every 48 hours. Popular and Top 500 update every 24 hours. In the Watched catalog, new films appear within 30 minutes (at once when you use the buttons in Stremio), and films you unmark on Letterboxd disappear within a week.",
       },
       {
         q: "Is it free?",

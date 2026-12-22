@@ -256,7 +256,7 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
   );
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // Tier 1: Generic public catalogs (Popular + Top 250)
+  // Tier 1: Generic public catalogs (Popular + Top 500)
   // ═══════════════════════════════════════════════════════════════════════════
 
   app.get('/catalog/movie/letterboxd-popular.json', async (_request, reply) => {

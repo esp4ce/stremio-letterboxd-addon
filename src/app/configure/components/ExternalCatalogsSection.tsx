@@ -19,7 +19,8 @@ export function ExternalCatalogsSection({
         Add a list, watchlist or person
       </label>
       <p className="mt-1 text-[14px] text-dim">
-        Paste a Letterboxd link to a list, a watchlist, or a director, actor or studio page.
+        Paste a Letterboxd link to a list, a watchlist, or a director, actor or studio page. A list link
+        shared from the app (boxd.it/…) works too.
       </p>
 
       <div className="mt-3 flex gap-2">
