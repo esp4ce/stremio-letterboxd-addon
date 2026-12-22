@@ -80,6 +80,13 @@ export const corsOrigins = [
   ...new Set([...config.CORS_ORIGIN.split(',').map((o) => o.trim()), new URL(config.UNSEEN_SITE_URL).origin]),
 ];
 
+/** Who the backend serves besides the two sites: see the settings' own comments in env.schema.ts. */
+export const accessConfig = {
+  foreignConfigPattern: config.INSTALL_CONFIG_FOREIGN_PATTERN ? new RegExp(config.INSTALL_CONFIG_FOREIGN_PATTERN) : undefined,
+  foreignConfigs: config.INSTALL_CONFIG_FOREIGN,
+  unsignedConfigs: config.INSTALL_CONFIG_UNSIGNED,
+} as const;
+
 export const cacheConfig = {
   maxSize: config.CACHE_MAX_SIZE,
   filmTtl: config.CACHE_FILM_TTL * 1000,

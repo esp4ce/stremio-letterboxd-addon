@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { loginBodySchema, preferencesBodySchema } from './auth.schemas.js';
+import { installUrlBodySchema, loginBodySchema, preferencesBodySchema } from './auth.schemas.js';
+import { decodeConfig } from '../../lib/config-encoding.js';
+import { signConfig } from '../../lib/config-admission.js';
 import { loginUser, AuthenticationError, sendAuthenticationError, sendUpstreamFailure } from './auth.service.js';
 import { signUserToken } from '../../lib/jwt.js';
 import { setSessionCookie, clearSessionCookie } from '../../lib/session-cookie.js';
@@ -121,6 +123,22 @@ export async function authRoutes(app: FastifyInstance) {
         throw error;
       }
     }
+  );
+
+  /**
+   * Signs the install config /configure wrote: the install URL it shows is then one the backend
+   * goes on serving once unsigned configs no longer are (lib/config-admission.ts).
+   */
+  app.post(
+    '/auth/install-url',
+    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      const body = installUrlBodySchema.safeParse(request.body);
+      if (!body.success || !decodeConfig(body.data.config)) {
+        return reply.status(400).send({ error: 'Invalid config' });
+      }
+      return { config: signConfig(body.data.config) };
+    },
   );
 
   // Restores the configuration of a returning user from the session cookie,

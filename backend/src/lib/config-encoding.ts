@@ -35,7 +35,8 @@ export function encodeConfig(config: PublicConfig): string {
     .toString('base64url');
 }
 
-export function decodeConfig(encoded: string): PublicConfig | null {
+/** The preferences an encoded config carries, with its JSON as it was written. */
+export function readConfig(encoded: string): { config: PublicConfig; json: string } | null {
   try {
     const json = Buffer.from(encoded, 'base64url').toString('utf-8');
     const parsed = JSON.parse(json);
@@ -47,8 +48,12 @@ export function decodeConfig(encoded: string): PublicConfig | null {
       result.data.c.watchlist = false;
     }
 
-    return result.data;
+    return { config: result.data, json };
   } catch {
     return null;
   }
+}
+
+export function decodeConfig(encoded: string): PublicConfig | null {
+  return readConfig(encoded)?.config ?? null;
 }

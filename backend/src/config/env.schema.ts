@@ -71,6 +71,29 @@ export const envSchema = z.object({
   // The relay has a switch of the same name: it stops pointing posters here.
   UNSEEN_POSTER_RATINGS: z.enum(['on', 'off']).default('off'),
 
+  // Who the backend serves besides the two sites. Each setting is off by default and turned on
+  // by itself, so any of them can be turned back at once.
+  //
+  // Install configs (lib/config-admission.ts). The pattern is a regular expression over the JSON
+  // of an unsigned config, as it was written: a config it matches was not written by the site.
+  // It is a setting, and not in the code, so that reading the code does not tell how such a
+  // config is told apart. `refuse` stops serving those configs.
+  INSTALL_CONFIG_FOREIGN_PATTERN: z
+    .string()
+    .min(1)
+    .optional()
+    .refine((val) => {
+      try {
+        return val === undefined || Boolean(new RegExp(val));
+      } catch {
+        return false;
+      }
+    }, 'INSTALL_CONFIG_FOREIGN_PATTERN must be a valid regular expression'),
+  INSTALL_CONFIG_FOREIGN: z.enum(['accept', 'refuse']).default('accept'),
+  // `learn` keeps the hash of every unsigned config served; `known-only` then serves those alone.
+  // Leave `learn` on for as long as an install may stay unused before it is asked to be made again.
+  INSTALL_CONFIG_UNSIGNED: z.enum(['accept', 'learn', 'known-only']).default('accept'),
+
   POSTHOG_API_KEY: z.string().min(1).optional(),
   POSTHOG_HOST: z.string().url().default('https://us.i.posthog.com'),
 
