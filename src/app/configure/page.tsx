@@ -1526,13 +1526,13 @@ function ConfigureInner() {
             </button>
           </div>
 
-          {/* The moment of need for Unseen: the addon is in, its catalogs sit next to the member's other addons. */}
+          {/* The moment of need for Unseen: the addon was just installed, and Stremio puts it below the addons installed before it. */}
           <p className="mt-8 text-center text-[14px] text-dim">
-            Tired of seeing films you&apos;ve already watched?{" "}
+            Tip: use{" "}
             <a href={unseenUrl("/")} className="link-quiet">
               <span translate="no">Unseen</span>
             </a>{" "}
-            hides them from your other addons. Free for 3 catalogs.
+            to put <span translate="no">Stremboxd</span> first among your addons. It&apos;s free.
           </p>
         </div>
         {renderErrorToastStack()}
