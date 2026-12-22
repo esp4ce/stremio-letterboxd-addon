@@ -68,11 +68,11 @@ Everything above is free and stays free. A supporter subscription adds four thin
 
 The Stremboxd backend (`api.stremboxd.com`) is not a public API.
 
-- Addon addresses are issued on [stremboxd.com/configure](https://stremboxd.com/configure), and nowhere else.
+- Addon addresses are issued on [stremboxd.com](https://stremboxd.com), and nowhere else.
 - An address you got there can be installed in any app that supports Stremio addons.
 - Everything else on the backend (signing in, creating addon addresses, accounts, preferences) is reserved for stremboxd.com and [unseen.stremboxd.com](https://unseen.stremboxd.com). Other apps must not sign users in, ask for their Letterboxd password, or build addon addresses themselves.
 
-Building an app and want Stremboxd in it? Send your users to stremboxd.com/configure and let them paste their address into your app. Questions: [contact@stremboxd.com](mailto:contact@stremboxd.com).
+Building an app and want Stremboxd in it? Send your users to [stremboxd.com](https://stremboxd.com) and let them paste their address into your app. Questions: [contact@stremboxd.com](mailto:contact@stremboxd.com).
 
 ## Stack
 

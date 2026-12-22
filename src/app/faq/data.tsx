@@ -141,7 +141,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "I build an app. Can I call the Stremboxd backend?",
-        a: "No, it is not a public API. Send your users to stremboxd.com/configure and let them paste their address into your app. Questions: contact@stremboxd.com.",
+        a: "No, it is not a public API. Send your users to stremboxd.com and let them paste their address into your app. Questions: contact@stremboxd.com.",
       },
     ],
   },
