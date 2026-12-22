@@ -86,6 +86,8 @@ export const accessConfig = {
   foreignConfigPattern: config.INSTALL_CONFIG_FOREIGN_PATTERN ? new RegExp(config.INSTALL_CONFIG_FOREIGN_PATTERN) : undefined,
   foreignConfigs: config.INSTALL_CONFIG_FOREIGN,
   unsignedConfigs: config.INSTALL_CONFIG_UNSIGNED,
+  turnstileSecretKey: config.TURNSTILE_SECRET_KEY,
+  turnstileRequiredOn: config.TURNSTILE_REQUIRED_ON,
 } as const;
 
 export const cacheConfig = {

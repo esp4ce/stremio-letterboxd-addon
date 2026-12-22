@@ -96,6 +96,15 @@ export const envSchema = z.object({
   // `learn` keeps the hash of every unsigned config served; `known-only` then serves those alone.
   // Leave `learn` on for as long as an install may stay unused before it is asked to be made again.
   INSTALL_CONFIG_UNSIGNED: z.enum(['accept', 'learn', 'known-only']).default('accept'),
+  // Cloudflare Turnstile (lib/human-check.ts): the widget's secret key, and where its token is
+  // required, as a comma-separated list of `login`, `unseen-login` and `install-url`. Require it
+  // on a route only once every site that calls the route sends the token.
+  TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
+  TURNSTILE_REQUIRED_ON: z
+    .string()
+    .default('')
+    .transform((val) => val.split(',').map((scope) => scope.trim()).filter(Boolean))
+    .pipe(z.array(z.enum(['login', 'unseen-login', 'install-url']))),
 
   POSTHOG_API_KEY: z.string().min(1).optional(),
   POSTHOG_HOST: z.string().url().default('https://us.i.posthog.com'),
@@ -114,6 +123,9 @@ export const envSchema = z.object({
   LOG_LEVEL: z
     .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'])
     .default('info'),
+}).refine((env) => env.TURNSTILE_REQUIRED_ON.length === 0 || env.TURNSTILE_SECRET_KEY !== undefined, {
+  path: ['TURNSTILE_REQUIRED_ON'],
+  message: 'TURNSTILE_REQUIRED_ON needs TURNSTILE_SECRET_KEY: a token cannot be checked without the secret key',
 });
 
 export type Env = z.infer<typeof envSchema>;

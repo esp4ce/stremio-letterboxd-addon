@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { installUrlBodySchema, loginBodySchema, preferencesBodySchema } from './auth.schemas.js';
 import { decodeConfig } from '../../lib/config-encoding.js';
 import { signConfig } from '../../lib/config-admission.js';
+import { requireHuman } from '../../lib/human-check.js';
 import { loginUser, AuthenticationError, sendAuthenticationError, sendUpstreamFailure } from './auth.service.js';
 import { signUserToken } from '../../lib/jwt.js';
 import { setSessionCookie, clearSessionCookie } from '../../lib/session-cookie.js';
@@ -69,6 +70,7 @@ export async function authRoutes(app: FastifyInstance) {
     '/auth/login',
     {
       config: { rateLimit: { max: 3, timeWindow: '1 minute' } },
+      preValidation: requireHuman('login'),
       schema: {
         body: {
           type: 'object',
@@ -135,7 +137,7 @@ export async function authRoutes(app: FastifyInstance) {
    */
   app.post(
     '/auth/install-url',
-    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } }, preValidation: requireHuman('install-url') },
     async (request, reply) => {
       const body = installUrlBodySchema.safeParse(request.body);
       if (!body.success || !decodeConfig(body.data.config)) {

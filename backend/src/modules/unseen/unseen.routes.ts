@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { requireHuman } from '../../lib/human-check.js';
 import { siteOnly } from '../../middleware/site-only.middleware.js';
 import { z } from 'zod';
 import { signJwtToken, verifyJwtToken } from '../../lib/jwt.js';
@@ -291,7 +292,11 @@ export async function unseenRoutes(app: FastifyInstance) {
   /** The same, with the Letterboxd username and password (and 2FA code) as on /configure. */
   app.post(
     '/unseen/letterboxd/login',
-    { preHandler: optionalAccountSessionMiddleware, config: { rateLimit: { max: 3, timeWindow: '1 minute' } } },
+    {
+      preValidation: requireHuman('unseen-login'),
+      preHandler: optionalAccountSessionMiddleware,
+      config: { rateLimit: { max: 3, timeWindow: '1 minute' } },
+    },
     async (request, reply) => {
       const body = loginBodySchema.safeParse(request.body);
       if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
