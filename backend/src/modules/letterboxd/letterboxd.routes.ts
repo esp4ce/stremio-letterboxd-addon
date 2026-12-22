@@ -1,4 +1,5 @@
 import { callTokenEndpoint } from '../../lib/token-endpoint.js';
+import { siteOnly } from '../../middleware/site-only.middleware.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { resolveFilmQuerySchema, filmRatingQuerySchema } from './letterboxd.schemas.js';
 import { resolveFilm, getFilmRating, parseLetterboxdListUrl, resolveExternalList } from './letterboxd.service.js';
@@ -64,6 +65,9 @@ async function getClientForUserId(userId: string) {
 }
 
 export async function letterboxdRoutes(app: FastifyInstance) {
+  // Every route here is called by the sites alone.
+  app.addHook('preValidation', siteOnly);
+
   app.get(
     '/v1/resolve-film',
     {

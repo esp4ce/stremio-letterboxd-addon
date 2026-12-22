@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { siteOnly } from '../../middleware/site-only.middleware.js';
 import { z } from 'zod';
 import { signJwtToken, verifyJwtToken } from '../../lib/jwt.js';
 import { findIdentityOfUser } from '../../db/repositories/identity.repository.js';
@@ -242,6 +243,9 @@ const autoSyncBodySchema = z.object({ manifestUrl: z.string().min(1).max(2048) }
 const installUrlOf = (userId: string) => `${serverConfig.publicUrl}/stremio/${userId}/manifest.json`;
 
 export async function unseenRoutes(app: FastifyInstance) {
+  // Every route here is called by the sites alone; posters and the relay's routes have their own plugins.
+  app.addHook('preValidation', siteOnly);
+
   /**
    * Restores the Unseen session on reload, and slides it: an active member never reaches its end.
    * `?fresh=1` asks billing again, right after a checkout.

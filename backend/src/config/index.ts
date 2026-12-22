@@ -82,6 +82,7 @@ export const corsOrigins = [
 
 /** Who the backend serves besides the two sites: see the settings' own comments in env.schema.ts. */
 export const accessConfig = {
+  siteOnlyRoutes: config.SITE_ONLY_ROUTES,
   foreignConfigPattern: config.INSTALL_CONFIG_FOREIGN_PATTERN ? new RegExp(config.INSTALL_CONFIG_FOREIGN_PATTERN) : undefined,
   foreignConfigs: config.INSTALL_CONFIG_FOREIGN,
   unsignedConfigs: config.INSTALL_CONFIG_UNSIGNED,

@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { siteOnly } from '../../middleware/site-only.middleware.js';
 import { z } from 'zod';
 import { installUrlBodySchema, loginBodySchema, preferencesBodySchema } from './auth.schemas.js';
 import { decodeConfig } from '../../lib/config-encoding.js';
@@ -61,6 +62,9 @@ async function resolveMemberByUsername(username: string) {
 }
 
 export async function authRoutes(app: FastifyInstance) {
+  // Every route here is called by the sites alone.
+  app.addHook('preValidation', siteOnly);
+
   app.post(
     '/auth/login',
     {

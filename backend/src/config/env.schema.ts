@@ -74,6 +74,9 @@ export const envSchema = z.object({
   // Who the backend serves besides the two sites. Each setting is off by default and turned on
   // by itself, so any of them can be turned back at once.
   //
+  // The routes the sites call (sign-in, preferences, list look-ups, accounts, Unseen) answer only
+  // a request that names one of the allowed origins (middleware/site-only.middleware.ts).
+  SITE_ONLY_ROUTES: z.enum(['off', 'enforce']).default('off'),
   // Install configs (lib/config-admission.ts). The pattern is a regular expression over the JSON
   // of an unsigned config, as it was written: a config it matches was not written by the site.
   // It is a setting, and not in the code, so that reading the code does not tell how such a
