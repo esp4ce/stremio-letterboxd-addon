@@ -186,7 +186,7 @@ function synthesizeOrphanTemplate(
   if (baseId === 'letterboxd-popular') {
     name = 'Popular This Week';
   } else if (baseId === 'letterboxd-top250') {
-    name = 'Top 250 Narrative Features';
+    name = 'Top 500 Narrative Features';
   } else if (baseId === 'letterboxd-watchlist') {
     name = names.hasUsername ? (names.displayName ? `${names.displayName}'s Watchlist` : 'Watchlist') : null;
   } else if (baseId === 'letterboxd-liked-films') {
@@ -280,7 +280,7 @@ function getBaseCatalogs(displayName: string): StremioCatalog[] {
     {
       type: 'movie',
       id: 'letterboxd-top250',
-      name: 'Top 250 Narrative Features',
+      name: 'Top 500 Narrative Features',
       extra: [COMBINED_EXTRA, { name: 'skip', isRequired: false }],
     },
   ];
@@ -310,10 +310,10 @@ function listsToStremioCatalogs(lists: UserList[]): StremioCatalog[] {
 
 /**
  * Generate base manifest for public addon catalogs (Tier 1)
- * Only includes generic catalogs: Popular + Top 250
+ * Only includes generic catalogs: Popular + Top 500
  */
 export const PUBLIC_MANIFEST_DESCRIPTION =
-  'Letterboxd for Stremio: popular films, Top 250, watchlist, custom lists, genre & decade filters, and search. Configure at https://stremboxd.com. ' +
+  'Letterboxd for Stremio: popular films, Top 500, watchlist, custom lists, genre & decade filters, and search. Configure at https://stremboxd.com. ' +
   'Everything here stays free. Supporting pays the hosting and adds automatic diary logging, changes without reinstalling, and staying signed in: https://stremboxd.com/pricing';
 
 export function generateBaseManifest(): StremioManifest {
@@ -337,10 +337,10 @@ export function generateBaseManifest(): StremioManifest {
       {
         type: 'movie',
         id: 'letterboxd-top250',
-        name: 'Top 250 Narrative Features',
+        name: 'Top 500 Narrative Features',
         extra: [PUBLIC_COMBINED_EXTRA, { name: 'skip', isRequired: false }],
       },
-      // No search: the root serves Popular and Top 250 only; search comes with a configuration.
+      // No search: the root serves Popular and Top 500 only; search comes with a configuration.
     ]),
     behaviorHints: {
       configurable: true,
@@ -375,7 +375,7 @@ export function generatePublicManifest(
     catalogs.push({
       type: 'movie',
       id: 'letterboxd-top250',
-      name: 'Top 250 Narrative Features',
+      name: 'Top 500 Narrative Features',
       extra: [PUBLIC_COMBINED_EXTRA, { name: 'skip', isRequired: false }],
     });
   }

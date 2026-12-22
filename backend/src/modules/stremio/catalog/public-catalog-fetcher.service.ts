@@ -67,7 +67,7 @@ const logger = createChildLogger('public-catalog-fetcher');
 // Stremio expects pages of this size
 export const CATALOG_PAGE_SIZE = 100;
 
-// Top 250 Narrative Feature Films list by Dave (LID)
+// Top 500 Narrative Feature Films list by Dave (LID)
 const TOP_250_LIST_ID = '8HjM';
 
 // ─── Member ID resolution ─────────────────────────────────────────────────────
@@ -180,7 +180,7 @@ export async function fetchPopularCatalogPublic(
   }, skip);
 }
 
-// ─── Top 250 ──────────────────────────────────────────────────────────────────
+// ─── Top 500 ──────────────────────────────────────────────────────────────────
 
 export async function fetchTop250CatalogPublic(
   skip: number,

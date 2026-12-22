@@ -381,7 +381,7 @@ export async function authRoutes(app: FastifyInstance) {
     url: z.string().min(1).max(500),
   });
 
-  // Top 250 list is available as a built-in catalog
+  // Top 500 list is available as a built-in catalog
   const TOP_250_LIST_ID = '8HjM';
 
   app.post(
@@ -417,7 +417,7 @@ export async function authRoutes(app: FastifyInstance) {
           }
           if (list.id === TOP_250_LIST_ID) {
             return reply.status(400).send({
-              error: 'This list is already available as a built-in catalog (Top 250 Narrative Features)',
+              error: 'This list is already available as a built-in catalog (Top 500 Narrative Features)',
             });
           }
           return list;
@@ -469,10 +469,10 @@ export async function authRoutes(app: FastifyInstance) {
                 rawGetList(token, listId)
               );
 
-              // Block Top 250 list - already available as built-in catalog
+              // Block Top 500 list - already available as built-in catalog
               if (list.id === TOP_250_LIST_ID) {
                 return reply.status(400).send({
-                  error: 'This list is already available as a built-in catalog (Top 250 Narrative Features)',
+                  error: 'This list is already available as a built-in catalog (Top 500 Narrative Features)',
                 });
               }
 
@@ -522,7 +522,7 @@ export async function authRoutes(app: FastifyInstance) {
           if (matched) {
             if (matched.id === TOP_250_LIST_ID) {
               return reply.status(400).send({
-                error: 'This list is already available as a built-in catalog (Top 250 Narrative Features)',
+                error: 'This list is already available as a built-in catalog (Top 500 Narrative Features)',
               });
             }
             return {

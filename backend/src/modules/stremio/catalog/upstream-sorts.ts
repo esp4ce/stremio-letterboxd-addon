@@ -2,7 +2,7 @@
 
 // Popular is no member's collection and a list's dates are not offered: no date added.
 const ADDED_SORTS = new Set(['DateLatestFirst', 'DateEarliestFirst']);
-// Popular and Top 250 are read with the app token, which has no member to rate.
+// Popular and Top 500 are read with the app token, which has no member to rate.
 const MEMBER_RATING_SORTS = new Set(['AuthenticatedMemberRatingHighToLow', 'AuthenticatedMemberRatingLowToHigh']);
 
 /**

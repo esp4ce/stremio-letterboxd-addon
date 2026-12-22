@@ -42,7 +42,7 @@ Watchlist, diary, friends, lists, ratings — all in one addon.
 | **Friends** | — | ✓ |
 | **Quick actions** | — | ✓ |
 | **Custom lists** | ✓ | ✓ |
-| **Popular / Top 250** | ✓ | ✓ |
+| **Popular / Top 500** | ✓ | ✓ |
 
 ## Supporter
 

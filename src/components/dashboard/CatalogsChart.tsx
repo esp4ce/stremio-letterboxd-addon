@@ -16,7 +16,7 @@ function formatCatalogName(catalog: string): string {
     catalog_friends: 'Friends',
     catalog_list: 'Lists',
     catalog_popular: 'Popular',
-    catalog_top250: 'Top 250',
+    catalog_top250: 'Top 500',
   };
   return names[catalog] || catalog.replace('catalog_', '');
 }

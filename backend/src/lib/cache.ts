@@ -179,7 +179,7 @@ export const popularCatalogCache = createCache<{ metas: StremioMeta[] }>({
   ttl: 3 * POPULAR_FRESH_MS,
 });
 
-// Top 250 (changes very rarely)
+// Top 500 (changes very rarely)
 export const TOP250_FRESH_MS = 24 * 60 * 60 * 1000;
 export const top250CatalogCache = createCache<{ metas: StremioMeta[] }>({
   maxSize: 10,
