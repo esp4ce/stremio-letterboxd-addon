@@ -26,6 +26,7 @@ import {
   getPopularReviewsText,
 } from './meta.service.js';
 import { generateRatedPoster, isAllowedPosterUrl } from './poster.service.js';
+import { getReinstallPoster } from './reinstall-poster.js';
 import { createChildLogger } from '../../lib/logger.js';
 import {
   listNameCache,
@@ -201,8 +202,10 @@ function sendReinstallCatalog(reply: FastifyReply, extra: string | undefined) {
       {
         id: 'stremboxd-reinstall',
         type: 'movie',
-        name: 'Install Stremboxd again from stremboxd.com',
-        poster: `${serverConfig.publicUrl}/logo.png`,
+        // Short enough to show whole under the poster, which carries the message itself.
+        name: 'Reinstall from stremboxd.com',
+        poster: `${serverConfig.publicUrl}/reinstall-poster.png`,
+        posterShape: 'poster',
         description: REINSTALL_MESSAGE,
       },
     ],
@@ -218,6 +221,15 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
   const admit = options.admitConfig ?? admitConfig;
 
   registerDiaryActionRoutes(app);
+
+  // The poster of the item a config no longer served gets in its catalogs (sendReinstallCatalog).
+  app.get('/reinstall-poster.png', async (_request, reply) => {
+    const poster = await getReinstallPoster();
+    return reply
+      .header('Content-Type', 'image/png')
+      .header('Cache-Control', 'public, max-age=86400')
+      .send(poster);
+  });
 
 
   // ═══════════════════════════════════════════════════════════════════════════
