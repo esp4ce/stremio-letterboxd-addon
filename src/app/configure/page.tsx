@@ -25,6 +25,7 @@ import { browserTimeZone, withBrowserTimeZone, withNativeSync } from "../../lib/
 import { clearPurchasedOffer, peekCheckoutIntent, readPurchasedOffer } from "../../lib/supporter-storage";
 import { retryWhileRateLimited } from "../../lib/login-retry";
 import { humanCheckMessage, humanToken } from "../../lib/human-check";
+import { signInstallConfig } from "../../lib/install-url";
 import { unseenUrl } from "../../lib/sites";
 
 const TOAST_DURATION = 3000;
@@ -366,6 +367,9 @@ function ConfigureInner() {
 
   /** Where the human check shows when Cloudflare wants an answer from the person (lib/human-check.ts). */
   const humanCheckRef = useRef<HTMLDivElement>(null);
+  /** The same on the configuration screen, above its install button. */
+  const installCheckRef = useRef<HTMLDivElement>(null);
+  const [isSigningInstall, setIsSigningInstall] = useState(false);
 
   const showErrorToast = (message: string) => {
     showToast(message, "error", TOAST_DURATION);
@@ -1058,7 +1062,7 @@ function ConfigureInner() {
     });
   };
 
-  const handleInstallPublic = () => {
+  const handleInstallPublic = async () => {
     const cfg: PublicConfig = {
       c: {
         popular: publicCatalogs.popular,
@@ -1111,8 +1115,17 @@ function ConfigureInner() {
       }
     }
 
-    const encoded = encodePublicConfig(cfg);
-    const manifestUrl = `${BACKEND_URL}/${encoded}/manifest.json`;
+    let segment: string;
+    setIsSigningInstall(true);
+    try {
+      segment = await signInstallConfig(encodePublicConfig(cfg), installCheckRef.current);
+    } catch {
+      showErrorToast("We could not create your install link. Try again in a moment.");
+      return;
+    } finally {
+      setIsSigningInstall(false);
+    }
+    const manifestUrl = `${BACKEND_URL}/${segment}/manifest.json`;
     setGeneratedManifestUrl(manifestUrl);
     setShowPublicConfig(false);
 
@@ -1394,8 +1407,9 @@ function ConfigureInner() {
           onRemovePublicContributor={(id, kind) => setPublicContributors((prev) => prev.filter((c) => !(c.id === id && c.kind === kind)))}
           onAddExternalList={handleResolvePublicList}
           isResolvingList={isResolvingList}
-          onSave={handleInstallPublic}
-          isSaving={false}
+          onSave={() => void handleInstallPublic()}
+          isSaving={isSigningInstall}
+          humanCheckRef={installCheckRef}
           onUpsell={(message) => showUpsellToast(message, 6000)}
           onNotify={(message, tone) => showToast(message, tone, 6000)}
           onAccountDeleted={onAccountDeleted}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import type { UserPreferences } from "../../types/preferences";
 import {
   KeyboardSensor,
@@ -42,6 +42,8 @@ interface BaseProps {
   onBack: () => void;
   onSave: () => void;
   isSaving: boolean;
+  /** Where the human check shows, above the save button, when saving asks for one (lib/human-check.ts). */
+  humanCheckRef?: Ref<HTMLDivElement>;
   externalListUrl: string;
   onExternalListUrlChange: (url: string) => void;
   onAddExternalList: () => void;
@@ -109,7 +111,7 @@ type ConfigSection = (typeof CONFIG_SECTIONS)[number];
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001";
 
 export default function ConfigurationModal(props: ConfigurationModalProps) {
-  const { mode, user, lists, onBack, onSave, isSaving, externalListUrl, onExternalListUrlChange, onAddExternalList, isResolvingList } = props;
+  const { mode, user, lists, onBack, onSave, isSaving, humanCheckRef, externalListUrl, onExternalListUrlChange, onAddExternalList, isResolvingList } = props;
 
   const isPublic = mode === "public";
   const hasUsername = !!user;
@@ -777,6 +779,7 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
             listTitle="In Stremio and Nuvio, in this order"
             list={sortedActiveItems.map((item) => ({ key: item.id, name: getItemDisplayName(item) }))}
           />
+          <div ref={humanCheckRef} className="flex justify-center empty:hidden" />
           <button type="button" onClick={onSave} disabled={isSaving} className="btn btn-primary w-full">
             {isSaving ? "Saving…" : saveLabel}
           </button>
