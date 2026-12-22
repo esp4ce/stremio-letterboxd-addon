@@ -5,6 +5,10 @@ export const SITE_URL = "https://stremboxd.com";
 export const SITE_NAME = "Stremboxd";
 export const REPO_URL = "https://github.com/esp4ce/stremio-letterboxd-addon";
 export const REDDIT_URL = "https://www.reddit.com/r/stremboxd/";
+/** Where to report a problem: the public repository's issues. */
+export const ISSUES_URL = `${REPO_URL}/issues`;
+/** The address for anything that is not a problem to report. */
+export const CONTACT_EMAIL = "contact@stremboxd.com";
 export const ADDON_CATALOG_URL = "https://stremio-addons.net/addons/stremboxd";
 
 export const HOME_TITLE = "Letterboxd Addon for Stremio & Nuvio";

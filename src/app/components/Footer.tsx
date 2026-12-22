@@ -1,10 +1,11 @@
-import { ADDON_CATALOG_URL, REDDIT_URL, REPO_URL } from "../../lib/seo";
+import { ADDON_CATALOG_URL, CONTACT_EMAIL, REDDIT_URL, REPO_URL } from "../../lib/seo";
 import { unseenUrl } from "../../lib/sites";
 
 const LINKS = [
   { href: REPO_URL, label: "GitHub" },
   { href: REDDIT_URL, label: "Reddit" },
   { href: ADDON_CATALOG_URL, label: "Addon catalog" },
+  { href: `mailto:${CONTACT_EMAIL}`, label: "Contact" },
 ];
 
 export default function Footer() {
