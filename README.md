@@ -62,7 +62,7 @@ Everything above is free and stays free. A supporter subscription adds four thin
 1. Go to [stremboxd.com/configure](https://stremboxd.com/configure)
 2. Choose Username only or Full access, then pick your catalogs and preferences
 3. Click **Install in Stremio**
-4. _(Optional)_ Use [Stremio Addon Manager](https://stremio-addon-manager.vercel.app/) to prioritize the addon for best results
+4. _(Optional)_ Use [Unseen](https://unseen.stremboxd.com) to put Stremboxd first among your addons: arranging your addons is free
 
 ## Third-party apps
 
