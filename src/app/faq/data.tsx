@@ -138,7 +138,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "I see \"Reinstall from stremboxd.com\" in my catalogs",
-        a: "Your addon address was not created on stremboxd.com. Open the configure page, install the addon again, and remove the old one.",
+        a: "Your addon address was not created on stremboxd.com. Open the configure page, sign in again if you use Full access, install the addon from there, and remove the old one.",
       },
       {
         q: "I build an app. Can I call the Stremboxd backend?",
