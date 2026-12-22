@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { OtpInput } from "../configure/components/OtpInput";
 import PasswordInput from "./PasswordInput";
 import { retryWhileRateLimited } from "../../lib/login-retry";
+import { humanCheckMessage, humanToken } from "../../lib/human-check";
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001";
 const LOGIN_RATE_LIMIT_RETRIES = 2;
@@ -42,6 +43,8 @@ export default function LetterboxdLoginDialog({
   const titleRef = useRef<HTMLHeadingElement>(null);
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+  /** Where the human check shows when Cloudflare wants an answer: inside the dialog, the page behind it cannot be clicked. */
+  const humanCheckRef = useRef<HTMLDivElement>(null);
   const credentialsRef = useRef({ username: "", password: "" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,12 +76,19 @@ export default function LetterboxdLoginDialog({
     setError(null);
     try {
       const { response, data } = await retryWhileRateLimited(
-        () =>
+        async () =>
           fetch(`${BACKEND_URL}${path}`, {
             method: "POST",
             credentials: "include",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username, password, ...extraBody, ...(totp ? { totp } : {}) }),
+            // A token is good once: each try gets its own.
+            body: JSON.stringify({
+              username,
+              password,
+              ...extraBody,
+              ...(totp ? { totp } : {}),
+              turnstileToken: await humanToken(humanCheckRef.current),
+            }),
           }),
         {
           maxRetries: LOGIN_RATE_LIMIT_RETRIES,
@@ -94,6 +104,7 @@ export default function LetterboxdLoginDialog({
         }
         throw new Error(
           failureMessage?.(body.code) ||
+            humanCheckMessage(body.code) ||
             body.error ||
             (totp ? "Invalid code. Try the latest one from your app." : "Sign-in failed. Check your username and password."),
         );
@@ -213,6 +224,7 @@ export default function LetterboxdLoginDialog({
               </button>
             </form>
           )}
+          <div ref={humanCheckRef} className="mt-6 flex justify-center empty:hidden" />
 
           <div aria-live="polite">
             {error && (
