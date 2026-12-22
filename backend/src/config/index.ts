@@ -86,6 +86,12 @@ export const accessConfig = {
   foreignConfigPattern: config.INSTALL_CONFIG_FOREIGN_PATTERN ? new RegExp(config.INSTALL_CONFIG_FOREIGN_PATTERN) : undefined,
   foreignConfigs: config.INSTALL_CONFIG_FOREIGN,
   unsignedConfigs: config.INSTALL_CONFIG_UNSIGNED,
+  // A member gets a new address only at a sign-in whose human check passed: without that check,
+  // `refuse` would leave them with none, so retired addresses are then only counted.
+  retiredAddresses:
+    config.PERSONAL_ADDRESS_RETIRED === 'refuse' && !config.TURNSTILE_REQUIRED_ON.includes('login')
+      ? ('count' as const)
+      : config.PERSONAL_ADDRESS_RETIRED,
   turnstileSecretKey: config.TURNSTILE_SECRET_KEY,
   turnstileRequiredOn: config.TURNSTILE_REQUIRED_ON,
 } as const;

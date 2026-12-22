@@ -3,6 +3,7 @@ import { findMemberById, getUserPreferences } from '../../db/repositories/user.r
 import { countDiaryJobsForDay, enqueueJob, hasRecentDiaryJob } from '../../db/repositories/native-sync-job.repository.js';
 import { clientIp } from '../../lib/client-ip.js';
 import { createChildLogger } from '../../lib/logger.js';
+import { servePersonalAddress } from '../stremio/personal-address.js';
 import { parseLibraryExtra, parsePlayerExtra } from './event-parser.js';
 import { draftFromLibraryEvent, draftFromPlayerEvent, type JobDraft } from './job-rules.js';
 
@@ -68,6 +69,7 @@ function handler(resource: 'player' | 'library') {
 }
 
 export async function nativeSyncRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook('preHandler', servePersonalAddress);
   app.get('/stremio/:userId/player/:type/:id/:extra.json', { config: RATE_LIMIT }, handler('player'));
   app.get('/stremio/:userId/library/:type/:id/:extra.json', { config: RATE_LIMIT }, handler('library'));
 }

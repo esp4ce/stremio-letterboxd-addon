@@ -12,6 +12,14 @@ export type OutsideOrigin = 'absent' | 'foreign';
 export type HumanCheckOutcome = 'passed' | 'missing' | 'refused' | 'unavailable';
 
 /**
+ * A request to a member's install URL: at an address given after the first one (`given`), at a
+ * retired first address (`retired`), or at one that is retired but spared (`spared`). `refused`
+ * is how many of the retired ones were not served, `lostEvents` the playback events among those,
+ * and `issued` the new addresses handed out at sign-in.
+ */
+export type AddressCount = 'given' | 'retired' | 'spared' | 'refused' | 'lostEvents' | 'issued';
+
+/**
  * What one window counted. Numbers by kind and by route pattern only: never a config, a member,
  * an address or a user-agent.
  */
@@ -21,9 +29,10 @@ export interface AccessWindow {
   /** Requests from outside the sites, by route. */
   outsideSites: Record<string, Partial<Record<OutsideOrigin, number>>>;
   humanChecks: Partial<Record<HumanCheckOutcome, number>>;
+  addresses: Partial<Record<AddressCount, number>>;
 }
 
-const emptyWindow = (): AccessWindow => ({ configs: {}, outsideSites: {}, humanChecks: {} });
+const emptyWindow = (): AccessWindow => ({ configs: {}, outsideSites: {}, humanChecks: {}, addresses: {} });
 
 let window = emptyWindow();
 
@@ -44,11 +53,15 @@ export function countHumanCheck(outcome: HumanCheckOutcome): void {
   add(window.humanChecks, outcome);
 }
 
+export function countAddress(kind: AddressCount): void {
+  add(window.addresses, kind);
+}
+
 /** The window so far, and a new one started. Null when nothing was counted. */
 export function takeAccessWindow(): AccessWindow | null {
   const taken = window;
   window = emptyWindow();
-  const counted = [taken.configs, taken.outsideSites, taken.humanChecks].some((counts) => Object.keys(counts).length > 0);
+  const counted = [taken.configs, taken.outsideSites, taken.humanChecks, taken.addresses].some((counts) => Object.keys(counts).length > 0);
   return counted ? taken : null;
 }
 

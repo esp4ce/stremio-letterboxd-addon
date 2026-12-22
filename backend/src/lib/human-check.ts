@@ -15,6 +15,13 @@ const MAX_TOKEN_LENGTH = 2048;
 /** Error codes that say the check could not be made, rather than that the token is not good. */
 const OUR_FAULT = new Set(['missing-input-secret', 'invalid-input-secret', 'internal-error']);
 
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** How the human check of this request ended; undefined when none was asked for. */
+    humanCheck?: 'passed' | 'refused' | 'unavailable';
+  }
+}
+
 /** Where a token can be required, as TURNSTILE_REQUIRED_ON names them. */
 export type HumanCheckScope = (typeof accessConfig.turnstileRequiredOn)[number];
 
@@ -68,6 +75,7 @@ export function requireHuman(scope: HumanCheckScope) {
 
     const outcome = await verify(secret, token, clientIp(request));
     countHumanCheck(outcome);
+    request.humanCheck = outcome;
     if (outcome === 'refused') return reply.status(403).send({ error: 'Verification failed', code: 'HUMAN_CHECK_FAILED' });
   };
 }
