@@ -71,6 +71,41 @@ export const envSchema = z.object({
   // The relay has a switch of the same name: it stops pointing posters here.
   UNSEEN_POSTER_RATINGS: z.enum(['on', 'off']).default('off'),
 
+  // Who the backend serves besides the two sites. Each setting is off by default and turned on
+  // by itself, so any of them can be turned back at once.
+  //
+  // The routes the sites call (sign-in, preferences, list look-ups, accounts, Unseen) answer only
+  // a request that names one of the allowed origins (middleware/site-only.middleware.ts).
+  SITE_ONLY_ROUTES: z.enum(['off', 'enforce']).default('off'),
+  // Install configs (lib/config-admission.ts). The pattern is a regular expression over the JSON
+  // of an unsigned config, as it was written: a config it matches was not written by the site.
+  // It is a setting, and not in the code, so that reading the code does not tell how such a
+  // config is told apart. `refuse` stops serving those configs.
+  INSTALL_CONFIG_FOREIGN_PATTERN: z
+    .string()
+    .min(1)
+    .optional()
+    .refine((val) => {
+      try {
+        return val === undefined || Boolean(new RegExp(val));
+      } catch {
+        return false;
+      }
+    }, 'INSTALL_CONFIG_FOREIGN_PATTERN must be a valid regular expression'),
+  INSTALL_CONFIG_FOREIGN: z.enum(['accept', 'refuse']).default('accept'),
+  // `learn` keeps the hash of every unsigned config served; `known-only` then serves those alone.
+  // Leave `learn` on for as long as an install may stay unused before it is asked to be made again.
+  INSTALL_CONFIG_UNSIGNED: z.enum(['accept', 'learn', 'known-only']).default('accept'),
+  // Cloudflare Turnstile (lib/human-check.ts): the widget's secret key, and where its token is
+  // required, as a comma-separated list of `login`, `unseen-login` and `install-url`. Require it
+  // on a route only once every site that calls the route sends the token.
+  TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
+  TURNSTILE_REQUIRED_ON: z
+    .string()
+    .default('')
+    .transform((val) => val.split(',').map((scope) => scope.trim()).filter(Boolean))
+    .pipe(z.array(z.enum(['login', 'unseen-login', 'install-url']))),
+
   POSTHOG_API_KEY: z.string().min(1).optional(),
   POSTHOG_HOST: z.string().url().default('https://us.i.posthog.com'),
 
@@ -88,6 +123,9 @@ export const envSchema = z.object({
   LOG_LEVEL: z
     .enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent'])
     .default('info'),
+}).refine((env) => env.TURNSTILE_REQUIRED_ON.length === 0 || env.TURNSTILE_SECRET_KEY !== undefined, {
+  path: ['TURNSTILE_REQUIRED_ON'],
+  message: 'TURNSTILE_REQUIRED_ON needs TURNSTILE_SECRET_KEY: a token cannot be checked without the secret key',
 });
 
 export type Env = z.infer<typeof envSchema>;

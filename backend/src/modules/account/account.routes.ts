@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { siteOnly } from '../../middleware/site-only.middleware.js';
 import { z } from 'zod';
 import { accountSessionMiddleware, readStremboxdSessionMember } from '../../middleware/auth.middleware.js';
 import { clearSessionCookie, clearUnseenSessionCookie } from '../../lib/session-cookie.js';
@@ -34,6 +35,9 @@ function sendAccountChangeError(reply: FastifyReply, error: AccountChangeError) 
  * /billing/portal?session=unseen.
  */
 export async function accountRoutes(app: FastifyInstance) {
+  // Every route here is called by the sites alone.
+  app.addHook('preValidation', siteOnly);
+
   app.post(
     '/account/identities/unlink',
     { preHandler: accountSessionMiddleware, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },

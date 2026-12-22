@@ -12,6 +12,13 @@ const UNSEEN_POSTER_PATH = '/unseen/poster';
 const ENCODED_SEGMENT = /^[A-Za-z0-9_+-]{32,}(?:=|%3D){0,2}$/i;
 
 /**
+ * The same segment followed by its signature (lib/config-admission.ts), or by anything sent in
+ * its place. Only where an install URL carries it, first in the path: further on, a catalog's
+ * file name may be as long and must stay readable.
+ */
+const SIGNED_SEGMENT = /^[A-Za-z0-9_+-]{32,}(?:=|%3D){0,2}\./i;
+
+/**
  * Replace the encoded preferences segment of a request path with a placeholder.
  *
  * That segment decodes to the member handle and the chosen list ids, so it is personal
@@ -26,8 +33,11 @@ export function sanitizeUrlForLog(url: string): string {
 
   const sanitized = path
     .split('/')
-    .map((segment) =>
-      !HASHED_ID.test(segment) && ENCODED_SEGMENT.test(segment) ? '[encoded]' : segment,
+    // The path starts with a slash: its first segment is at index 1.
+    .map((segment, index) =>
+      (!HASHED_ID.test(segment) && ENCODED_SEGMENT.test(segment)) || (index === 1 && SIGNED_SEGMENT.test(segment))
+        ? '[encoded]'
+        : segment,
     )
     .join('/');
 

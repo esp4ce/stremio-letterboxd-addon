@@ -96,3 +96,11 @@ export const preferencesBodySchema = z.object({
 });
 
 export type PreferencesBody = z.infer<typeof preferencesBodySchema>;
+
+/**
+ * An install config as /configure encodes it, to be signed. Its length stays under the longest
+ * path segment the addon routes read (maxParamLength in app.ts), signature included.
+ */
+export const installUrlBodySchema = z.object({
+  config: z.string().min(1).max(9000).regex(/^[A-Za-z0-9_-]+$/),
+});

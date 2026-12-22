@@ -24,6 +24,8 @@ import { sendSupporterReason, type CheckoutOffer, type SupporterReason } from ".
 import { browserTimeZone, withBrowserTimeZone, withNativeSync } from "../../lib/native-sync";
 import { clearPurchasedOffer, peekCheckoutIntent, readPurchasedOffer } from "../../lib/supporter-storage";
 import { retryWhileRateLimited } from "../../lib/login-retry";
+import { humanCheckMessage, humanToken } from "../../lib/human-check";
+import { signInstallConfig } from "../../lib/install-url";
 import { unseenUrl } from "../../lib/sites";
 
 const TOAST_DURATION = 3000;
@@ -362,6 +364,12 @@ function ConfigureInner() {
   const [rememberMe, setRememberMe] = useState(true);
   // Explicit choice between the two ways to use the addon; the password field only exists in full access.
   const [fullAccess, setFullAccess] = useState(true);
+
+  /** Where the human check shows when Cloudflare wants an answer from the person (lib/human-check.ts). */
+  const humanCheckRef = useRef<HTMLDivElement>(null);
+  /** The same on the configuration screen, above its install button. */
+  const installCheckRef = useRef<HTMLDivElement>(null);
+  const [isSigningInstall, setIsSigningInstall] = useState(false);
 
   const showErrorToast = (message: string) => {
     showToast(message, "error", TOAST_DURATION);
@@ -710,12 +718,13 @@ function ConfigureInner() {
         // Full auth flow
         // Letterboxd often rate-limits sign-ins for a few seconds: try again for the member.
         const { response, data } = await retryWhileRateLimited(
-          () =>
+          async () =>
             fetch(`${BACKEND_URL}/auth/login`, {
               method: "POST",
               credentials: "include",
               headers: { "Content-Type": "application/json", ...authHeaders() },
-              body: JSON.stringify({ username, password, rememberMe }),
+              // A token is good once: each try gets its own.
+              body: JSON.stringify({ username, password, rememberMe, turnstileToken: await humanToken(humanCheckRef.current) }),
             }),
           {
             maxRetries: LOGIN_RATE_LIMIT_RETRIES,
@@ -730,7 +739,7 @@ function ConfigureInner() {
             setTotpCode("");
             return;
           }
-          throw new Error(errorData.error || "Authentication failed");
+          throw new Error(humanCheckMessage(errorData.code) || errorData.error || "Authentication failed");
         }
 
         const resuming = peekCheckoutIntent() !== null;
@@ -786,14 +795,14 @@ function ConfigureInner() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ username, password, totp: code, rememberMe }),
+        body: JSON.stringify({ username, password, totp: code, rememberMe, turnstileToken: await humanToken(humanCheckRef.current) }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
         const errorData = data as LoginError;
-        throw new Error(errorData.error || "Authentication failed");
+        throw new Error(humanCheckMessage(errorData.code) || errorData.error || "Authentication failed");
       }
 
       setShow2FA(false);
@@ -1053,7 +1062,7 @@ function ConfigureInner() {
     });
   };
 
-  const handleInstallPublic = () => {
+  const handleInstallPublic = async () => {
     const cfg: PublicConfig = {
       c: {
         popular: publicCatalogs.popular,
@@ -1106,8 +1115,17 @@ function ConfigureInner() {
       }
     }
 
-    const encoded = encodePublicConfig(cfg);
-    const manifestUrl = `${BACKEND_URL}/${encoded}/manifest.json`;
+    let segment: string;
+    setIsSigningInstall(true);
+    try {
+      segment = await signInstallConfig(encodePublicConfig(cfg), installCheckRef.current);
+    } catch {
+      showErrorToast("We could not create your install link. Try again in a moment.");
+      return;
+    } finally {
+      setIsSigningInstall(false);
+    }
+    const manifestUrl = `${BACKEND_URL}/${segment}/manifest.json`;
     setGeneratedManifestUrl(manifestUrl);
     setShowPublicConfig(false);
 
@@ -1389,8 +1407,9 @@ function ConfigureInner() {
           onRemovePublicContributor={(id, kind) => setPublicContributors((prev) => prev.filter((c) => !(c.id === id && c.kind === kind)))}
           onAddExternalList={handleResolvePublicList}
           isResolvingList={isResolvingList}
-          onSave={handleInstallPublic}
-          isSaving={false}
+          onSave={() => void handleInstallPublic()}
+          isSaving={isSigningInstall}
+          humanCheckRef={installCheckRef}
           onUpsell={(message) => showUpsellToast(message, 6000)}
           onNotify={(message, tone) => showToast(message, tone, 6000)}
           onAccountDeleted={onAccountDeleted}
@@ -1635,6 +1654,7 @@ function ConfigureInner() {
               </button>
             </form>
           )}
+          <div ref={humanCheckRef} className="mt-6 flex justify-center empty:hidden" />
         </div>
       </div>
       {renderErrorToastStack()}

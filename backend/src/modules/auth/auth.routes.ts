@@ -1,6 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { siteOnly } from '../../middleware/site-only.middleware.js';
 import { z } from 'zod';
-import { loginBodySchema, preferencesBodySchema } from './auth.schemas.js';
+import { installUrlBodySchema, loginBodySchema, preferencesBodySchema } from './auth.schemas.js';
+import { decodeConfig } from '../../lib/config-encoding.js';
+import { signConfig } from '../../lib/config-admission.js';
+import { requireHuman } from '../../lib/human-check.js';
 import { loginUser, AuthenticationError, sendAuthenticationError, sendUpstreamFailure } from './auth.service.js';
 import { signUserToken } from '../../lib/jwt.js';
 import { setSessionCookie, clearSessionCookie } from '../../lib/session-cookie.js';
@@ -59,10 +63,14 @@ async function resolveMemberByUsername(username: string) {
 }
 
 export async function authRoutes(app: FastifyInstance) {
+  // Every route here is called by the sites alone.
+  app.addHook('preValidation', siteOnly);
+
   app.post(
     '/auth/login',
     {
       config: { rateLimit: { max: 3, timeWindow: '1 minute' } },
+      preValidation: requireHuman('login'),
       schema: {
         body: {
           type: 'object',
@@ -121,6 +129,22 @@ export async function authRoutes(app: FastifyInstance) {
         throw error;
       }
     }
+  );
+
+  /**
+   * Signs the install config /configure wrote: the install URL it shows is then one the backend
+   * goes on serving once unsigned configs no longer are (lib/config-admission.ts).
+   */
+  app.post(
+    '/auth/install-url',
+    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } }, preValidation: requireHuman('install-url') },
+    async (request, reply) => {
+      const body = installUrlBodySchema.safeParse(request.body);
+      if (!body.success || !decodeConfig(body.data.config)) {
+        return reply.status(400).send({ error: 'Invalid config' });
+      }
+      return { config: signConfig(body.data.config) };
+    },
   );
 
   // Restores the configuration of a returning user from the session cookie,

@@ -26,6 +26,7 @@ import {
   getPopularReviewsText,
 } from './meta.service.js';
 import { generateRatedPoster, isAllowedPosterUrl } from './poster.service.js';
+import { getReinstallPoster } from './reinstall-poster.js';
 import { createChildLogger } from '../../lib/logger.js';
 import {
   listNameCache,
@@ -39,7 +40,8 @@ import { knownLetterboxdId } from '../../lib/film-id-map.js';
 import { trackEvent, type EventType } from '../../lib/metrics.js';
 import { generateAnonId } from '../../lib/anonymous-id.js';
 import { appClient, callWithAppToken } from '../../lib/app-client.js';
-import { decodeConfig, type PublicConfig } from '../../lib/config-encoding.js';
+import { type PublicConfig } from '../../lib/config-encoding.js';
+import { admitConfig, type ConfigAdmission } from '../../lib/config-admission.js';
 import { catalogRouteConfig } from '../../middleware/rate-limit.js';
 import { serverConfig, polarConfig } from '../../config/index.js';
 import { getEntitlement } from '../billing/billing.service.js';
@@ -175,8 +177,59 @@ function resolveContributorNames(
 
 // ─── Route registration ───────────────────────────────────────────────────────
 
-export async function stremioRoutes(app: FastifyInstance) {
+const REINSTALL_MESSAGE = `This install link is no longer served. Install Stremboxd again from ${CONFIGURE_PAGE_URL}`;
+
+/** A config that is not served: a bad request as ever, or refused with where to install again. */
+function sendNotServed(reply: FastifyReply, outcome: Exclude<ConfigAdmission['outcome'], 'served'>) {
+  if (outcome === 'invalid') return reply.status(400).send({ error: 'Invalid config' });
+  // Stremio Web and other browser clients read the answer.
+  reply.header('Access-Control-Allow-Origin', '*');
+  return reply.status(403).send({ error: REINSTALL_MESSAGE });
+}
+
+/**
+ * The catalog of a config no longer served: one item telling where to install again, where an
+ * error would only show a failed row. Following pages, searches and sorts are empty, so the item
+ * is shown once.
+ */
+function sendReinstallCatalog(reply: FastifyReply, extra: string | undefined) {
+  reply.header('Access-Control-Allow-Origin', '*');
+  reply.header('Content-Type', 'application/json');
+  reply.header('Cache-Control', `public, max-age=${CONFIG_CATALOG_MAX_AGE}`);
+  if (extra !== undefined) return reply.send({ metas: [] });
+  return reply.send({
+    metas: [
+      {
+        id: 'stremboxd-reinstall',
+        type: 'movie',
+        // Short enough to show whole under the poster, which carries the message itself.
+        name: 'Reinstall from stremboxd.com',
+        poster: `${serverConfig.publicUrl}/reinstall-poster.png`,
+        posterShape: 'poster',
+        description: REINSTALL_MESSAGE,
+      },
+    ],
+  });
+}
+
+export interface StremioRoutesOptions {
+  /** Whether the config of an install URL is served; the settings' admission by default. */
+  admitConfig?: (segment: string) => ConfigAdmission;
+}
+
+export async function stremioRoutes(app: FastifyInstance, options: StremioRoutesOptions = {}) {
+  const admit = options.admitConfig ?? admitConfig;
+
   registerDiaryActionRoutes(app);
+
+  // The poster of the item a config no longer served gets in its catalogs (sendReinstallCatalog).
+  app.get('/reinstall-poster.png', async (_request, reply) => {
+    const poster = await getReinstallPoster();
+    return reply
+      .header('Content-Type', 'image/png')
+      .header('Cache-Control', 'public, max-age=86400')
+      .send(poster);
+  });
 
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -284,8 +337,9 @@ export async function stremioRoutes(app: FastifyInstance) {
   app.get(
     '/:config/manifest.json',
     async (request: FastifyRequest<{ Params: { config: string } }>, reply) => {
-      const cfg = decodeConfig(request.params.config);
-      if (!cfg) return reply.status(400).send({ error: 'Invalid config' });
+      const admission = admit(request.params.config);
+      if (admission.outcome !== 'served') return sendNotServed(reply, admission.outcome);
+      const cfg = admission.config;
 
       trackTier1('manifest_view', cfg, request);
       reply.header('Access-Control-Allow-Origin', '*');
@@ -346,8 +400,10 @@ export async function stremioRoutes(app: FastifyInstance) {
     '/:config/catalog/movie/:id.json',
     catalogRouteConfig,
     async (request: FastifyRequest<{ Params: { config: string; id: string } }>, reply) => {
-      const cfg = decodeConfig(request.params.config);
-      if (!cfg) return reply.status(400).send({ error: 'Invalid config' });
+      const admission = admit(request.params.config);
+      if (admission.outcome === 'reinstall') return sendReinstallCatalog(reply, undefined);
+      if (admission.outcome !== 'served') return sendNotServed(reply, admission.outcome);
+      const cfg = admission.config;
 
       trackTier1(catalogIdToEvent(request.params.id), cfg, request, { catalog: request.params.id });
       reply.header('Access-Control-Allow-Origin', '*');
@@ -366,8 +422,10 @@ export async function stremioRoutes(app: FastifyInstance) {
     '/:config/catalog/movie/:id/:extra.json',
     catalogRouteConfig,
     async (request: FastifyRequest<{ Params: { config: string; id: string; extra: string } }>, reply) => {
-      const cfg = decodeConfig(request.params.config);
-      if (!cfg) return reply.status(400).send({ error: 'Invalid config' });
+      const admission = admit(request.params.config);
+      if (admission.outcome === 'reinstall') return sendReinstallCatalog(reply, request.params.extra);
+      if (admission.outcome !== 'served') return sendNotServed(reply, admission.outcome);
+      const cfg = admission.config;
 
       trackTier1(catalogIdToEvent(request.params.id), cfg, request, { catalog: request.params.id });
       reply.header('Access-Control-Allow-Origin', '*');
@@ -389,8 +447,8 @@ export async function stremioRoutes(app: FastifyInstance) {
       const { imdbId } = request.params;
       if (!IMDB_REGEX.test(imdbId)) return reply.status(400).send({ error: 'Invalid IMDb ID' });
 
-      const cfg = decodeConfig(request.params.config);
-      if (!cfg) return reply.status(400).send({ error: 'Invalid config' });
+      const admission = admit(request.params.config);
+      if (admission.outcome !== 'served') return sendNotServed(reply, admission.outcome);
 
       reply.header('Access-Control-Allow-Origin', '*');
       reply.header('Content-Type', 'application/json');
