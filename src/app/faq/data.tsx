@@ -1,6 +1,7 @@
 import TransitionLink from "../components/TransitionLink";
 import type { FAQSection } from "../../lib/faq";
 import { OFFERS } from "../../lib/offers";
+import { CONTACT_EMAIL, ISSUES_URL } from "../../lib/seo";
 import { unseenUrl } from "../../lib/sites";
 
 const LINK = "text-foreground underline underline-offset-2 hover:text-foreground";
@@ -266,6 +267,24 @@ export const SECTIONS: FAQSection[] = [
       {
         q: "Actions are not working",
         a: "Actions open an external link to process the request. If nothing happens, try on Stremio desktop.",
+      },
+      {
+        q: "How do I report a problem or contact you?",
+        a: (
+          <>
+            Something broken or missing?{" "}
+            <a href={ISSUES_URL} target="_blank" rel="noopener noreferrer" className={LINK}>
+              Open an issue on GitHub
+            </a>
+            : it&apos;s the fastest way to get it fixed, and others with the same problem can find it. For anything else,
+            write to{" "}
+            <a href={`mailto:${CONTACT_EMAIL}`} className={LINK}>
+              {CONTACT_EMAIL}
+            </a>
+            .
+          </>
+        ),
+        aText: `Something broken or missing? Open an issue on GitHub (${ISSUES_URL}): it's the fastest way to get it fixed, and others with the same problem can find it. For anything else, write to ${CONTACT_EMAIL}.`,
       },
     ],
   },
