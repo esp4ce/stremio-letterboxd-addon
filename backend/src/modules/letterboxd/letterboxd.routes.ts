@@ -2,7 +2,14 @@ import { callTokenEndpoint } from '../../lib/token-endpoint.js';
 import { siteOnly } from '../../middleware/site-only.middleware.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { resolveFilmQuerySchema, filmRatingQuerySchema } from './letterboxd.schemas.js';
-import { resolveFilm, getFilmRating, parseLetterboxdListUrl, resolveExternalList } from './letterboxd.service.js';
+import {
+  resolveFilm,
+  getFilmRating,
+  parseLetterboxdListUrl,
+  resolveExternalList,
+  resolveListById,
+} from './letterboxd.service.js';
+import { parseShortLink, NOT_A_LIST_SHORT_LINK } from '../../lib/list-id.js';
 import { verifyUserToken } from '../../lib/jwt.js';
 import { sessionMiddleware } from '../../middleware/auth.middleware.js';
 import {
@@ -208,6 +215,19 @@ export async function letterboxdRoutes(app: FastifyInstance) {
       const { url } = request.body;
 
       try {
+        // A short link is read by ID with the app token: the member's client is not needed.
+        const shortLink = parseShortLink(url);
+        if (shortLink) {
+          if (shortLink.kind !== 'list') {
+            return reply.status(400).send({ error: NOT_A_LIST_SHORT_LINK });
+          }
+          const list = await resolveListById(shortLink.id);
+          if (!list) {
+            return reply.status(404).send({ error: 'List not found' });
+          }
+          return list;
+        }
+
         const result = await getClientForUserId(request.userPayload!.sub);
         if (!result) {
           return reply.status(401).send({ error: 'Invalid or expired token' });

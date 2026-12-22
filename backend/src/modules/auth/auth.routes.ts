@@ -31,7 +31,8 @@ import {
 } from '../../lib/html-scraper.js';
 import { contributorNameCache, contributorCacheKey, CONTRIBUTOR_KIND_SHORT } from '../../lib/cache.js';
 import { matchesSlug } from '../../lib/slug-match.js';
-import { listIdFromSlug } from '../../lib/list-id.js';
+import { listIdFromSlug, parseShortLink, NOT_A_LIST_SHORT_LINK } from '../../lib/list-id.js';
+import { resolveListById } from '../letterboxd/letterboxd.service.js';
 import {
   searchMemberByUsername as rawSearchMemberByUsername,
   getMember as rawGetMember,
@@ -402,6 +403,29 @@ export async function authRoutes(app: FastifyInstance) {
       const parsed = resolveListSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.status(400).send({ error: 'Invalid URL' });
+      }
+
+      const shortLink = parseShortLink(parsed.data.url);
+      if (shortLink) {
+        if (shortLink.kind !== 'list') {
+          return reply.status(400).send({ error: NOT_A_LIST_SHORT_LINK });
+        }
+        try {
+          const list = await resolveListById(shortLink.id);
+          if (!list) {
+            return reply.status(404).send({ error: 'List not found' });
+          }
+          if (list.id === TOP_250_LIST_ID) {
+            return reply.status(400).send({
+              error: 'This list is already available as a built-in catalog (Top 250 Narrative Features)',
+            });
+          }
+          return list;
+        } catch (err) {
+          if (sendUpstreamFailure(reply, err)) return reply;
+          logger.error({ err }, 'resolve-list-public failed');
+          return reply.status(500).send({ error: 'Failed to resolve list' });
+        }
       }
 
       // Validate it looks like a Letterboxd list URL

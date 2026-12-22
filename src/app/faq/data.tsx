@@ -89,7 +89,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "How do I add a custom list?",
-        a: "Paste any Letterboxd list URL in the configuration (e.g. letterboxd.com/user/list/slug). It works for your own lists and any public list from any user.",
+        a: "Paste any Letterboxd list URL in the configuration: the web address (e.g. letterboxd.com/user/list/slug) or the short link the app gives when you share a list (boxd.it/…). It works for your own lists and any public list from any user.",
       },
       {
         q: "How do actions work?",

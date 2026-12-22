@@ -3,6 +3,7 @@ import {
   type LetterboxdFilm,
   type UserList,
   getList as rawGetList,
+  UpstreamError,
 } from './letterboxd.client.js';
 import {
   filmCache,
@@ -138,6 +139,18 @@ export interface ResolvedExternalList {
   name: string;
   owner: string;
   filmCount: number;
+}
+
+// Null when the list does not exist or is private; any other upstream refusal is thrown.
+export async function resolveListById(listId: string): Promise<ResolvedExternalList | null> {
+  try {
+    const list = await callWithAppToken((token) => rawGetList(token, listId));
+    const owner = list.owner?.displayName || list.owner?.username || 'Unknown';
+    return { id: list.id, name: list.name, owner, filmCount: list.filmCount };
+  } catch (err) {
+    if (err instanceof UpstreamError && err.status === 404) return null;
+    throw err;
+  }
 }
 
 export async function resolveExternalList(
