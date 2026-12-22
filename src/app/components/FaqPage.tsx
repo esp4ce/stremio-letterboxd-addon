@@ -1,11 +1,9 @@
 "use client";
 
-import { useId, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import SiteHeader from "./SiteHeader";
 import Footer from "./Footer";
-import { answerText, type FAQItem, type FAQSection } from "../../lib/faq";
-
-const slug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+import { answerText, faqAnchor, sectionSlug, type FAQItem, type FAQSection } from "../../lib/faq";
 
 function subscribeToHash(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -20,7 +18,8 @@ interface Entry {
 /**
  * Categories on the left, questions in the middle, the answer on the right.
  * On small screens the same list reads as an accordion with the answer inline.
- * The category lives in the URL hash so a section can be linked directly.
+ * The category lives in the URL hash so a section can be linked directly; the id of a question
+ * opens that question in its section.
  */
 export default function FaqPage({ sections }: { sections: FAQSection[] }) {
   const baseId = useId();
@@ -29,13 +28,21 @@ export default function FaqPage({ sections }: { sections: FAQSection[] }) {
     () => window.location.hash.slice(1),
     () => ""
   );
-  const categoryIndex = Math.max(
-    0,
-    sections.findIndex((section) => slug(section.title) === hash)
-  );
+  const { section: categoryIndex, item: anchored } = useMemo(() => faqAnchor(sections, hash), [sections, hash]);
 
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<number | null>(null);
+  const searching = query.trim().length > 0;
+
+  // What the reader opened, or closed (null), under this hash. A new hash starts from what it points to.
+  const [choice, setChoice] = useState<{ hash: string; index: number | null } | null>(null);
+  const setOpen = (index: number | null) => setChoice({ hash, index });
+  const open = choice?.hash === hash ? choice.index : searching ? null : anchored;
+
+  // The list only exists once the hash is read, too late for the browser to scroll to the question itself.
+  const anchoredRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (anchored !== null) anchoredRef.current?.scrollIntoView({ block: "nearest" });
+  }, [anchored, hash]);
 
   const entries: Entry[] = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -49,7 +56,6 @@ export default function FaqPage({ sections }: { sections: FAQSection[] }) {
     );
   }, [sections, categoryIndex, query]);
 
-  const searching = query.trim().length > 0;
   const selected = open !== null && open < entries.length ? open : null;
   // Desktop always shows an answer; mobile only shows what was opened.
   const desktopEntry = entries[selected ?? 0];
@@ -99,11 +105,12 @@ export default function FaqPage({ sections }: { sections: FAQSection[] }) {
               return (
                 <a
                   key={section.title}
-                  href={`#${slug(section.title)}`}
+                  href={`#${sectionSlug(section.title)}`}
                   aria-current={active ? "true" : undefined}
                   onClick={() => {
                     setQuery("");
-                    setOpen(null);
+                    // Under the section's own hash, so going back to a linked question opens it again.
+                    setChoice({ hash: sectionSlug(section.title), index: null });
                   }}
                   className={`flex shrink-0 items-center justify-between gap-3 rounded-control px-4 py-3 text-[16px] transition-colors ${
                     active ? "bg-raised text-foreground" : "text-muted hover:text-foreground"
@@ -130,7 +137,10 @@ export default function FaqPage({ sections }: { sections: FAQSection[] }) {
               const isCurrent = (selected ?? 0) === index;
               const panelId = `${baseId}-a-${index}`;
               return (
-                <li key={`${entry.category}-${entry.item.q}`}>
+                <li
+                  key={`${entry.category}-${entry.item.q}`}
+                  ref={!searching && index === anchored ? anchoredRef : undefined}
+                >
                   <button
                     type="button"
                     onClick={() => setOpen(isOpen && window.matchMedia("(max-width: 1023px)").matches ? null : index)}

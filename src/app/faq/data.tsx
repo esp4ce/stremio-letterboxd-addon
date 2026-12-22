@@ -1,7 +1,7 @@
 import TransitionLink from "../components/TransitionLink";
 import type { FAQSection } from "../../lib/faq";
 import { OFFERS } from "../../lib/offers";
-import { CONTACT_EMAIL, ISSUES_URL } from "../../lib/seo";
+import { ADDON_CATALOG_URL, CONTACT_EMAIL, ISSUES_URL } from "../../lib/seo";
 import { unseenUrl } from "../../lib/sites";
 
 const LINK = "text-foreground underline underline-offset-2 hover:text-foreground";
@@ -238,6 +238,24 @@ export const SECTIONS: FAQSection[] = [
       {
         q: "How do I cancel, change plan or get an invoice?",
         a: "Open the Accounts tab of the configure page and click \"Manage subscription\". It opens your billing portal, where you can cancel, switch between yearly and every 2 months, update your card and download invoices. After cancelling, you keep auto-sync and the persistent session until the end of the period you paid for.",
+      },
+      {
+        id: "star",
+        q: "How can I support Stremboxd for free?",
+        a: (
+          <>
+            <a href={ADDON_CATALOG_URL} target="_blank" rel="noopener noreferrer" className={LINK}>
+              Star Stremboxd on the community addon catalog
+            </a>
+            : it helps other Letterboxd users find the addon. You need an account on that site. To help pay for the
+            hosting too,{" "}
+            <TransitionLink href="/#supporter" className={LINK}>
+              see the Supporter offer
+            </TransitionLink>
+            .
+          </>
+        ),
+        aText: `Star Stremboxd on the community addon catalog (${ADDON_CATALOG_URL}): it helps other Letterboxd users find the addon. You need an account on that site. To help pay for the hosting too, see the Supporter offer at stremboxd.com/#supporter.`,
       },
     ],
   },
