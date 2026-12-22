@@ -279,7 +279,7 @@ export async function loginUser(
 
   const preferences = getUserPreferences(user);
 
-  const manifestUrl = installUrlOf(user.id, { mayIssue: onSite });
+  const manifestUrl = installUrlOf(user.id, { mayIssue: onSite && !entitled });
 
   logger.info(
     { username, letterboxdId: letterboxdUser.member.id },

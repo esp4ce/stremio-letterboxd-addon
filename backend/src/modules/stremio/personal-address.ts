@@ -4,7 +4,7 @@ import { findAddressOwner, firstAddressState } from '../../db/repositories/membe
 import { countAddress } from '../../lib/access-counts.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
-import { sendReinstallCatalog, sendReinstallManifest } from './reinstall.js';
+import { sendReinstallCatalog } from './reinstall.js';
 
 const logger = createChildLogger('personal-address');
 
@@ -63,9 +63,12 @@ function resourceOf(route: string | undefined): Resource | null {
   return RESOURCES.find((resource) => resource === first) ?? null;
 }
 
-/** What a client is answered at an address no longer served, by what it asked for. */
-function sendReinstall(request: FastifyRequest, reply: FastifyReply, resource: Resource) {
-  if (resource === 'manifest.json') return sendReinstallManifest(reply);
+/**
+ * What a client is answered at an address no longer served, by what it asked for. The manifest is
+ * not one of them: it stays the member's, so a client that reads it again keeps every catalog in
+ * its place, each showing where to install again, and an address served again finds them there.
+ */
+function sendReinstall(request: FastifyRequest, reply: FastifyReply, resource: Exclude<Resource, 'manifest.json'>) {
   if (resource === 'catalog') return sendReinstallCatalog(reply, (request.params as { extra?: string }).extra);
 
   reply.header('Access-Control-Allow-Origin', '*');
@@ -97,5 +100,6 @@ export async function servePersonalAddress(request: FastifyRequest, reply: Fasti
     params.userId = resolution.userId;
     return;
   }
+  if (resource === 'manifest.json') return;
   return sendReinstall(request, reply, resource);
 }
