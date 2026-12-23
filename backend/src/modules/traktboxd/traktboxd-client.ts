@@ -45,7 +45,13 @@ async function callTraktboxd<T>(path: string, body: unknown, schema: z.ZodType<T
  * Where Follow stands for a member, in the service's own words: the site reads them, nothing here
  * does. `lastCheckedAt` and `since` are moments, or null.
  */
-const followStateSchema = z.object({ status: z.string().min(1).max(40), lastCheckedAt: z.string().max(40).nullable(), since: z.string().max(40).nullable() });
+const followStateSchema = z.object({
+  status: z.string().min(1).max(40),
+  lastCheckedAt: z.string().max(40).nullable(),
+  since: z.string().max(40).nullable(),
+  // Why it is broken, when it is.
+  reason: z.string().min(1).max(40).optional(),
+});
 
 export type TraktboxdFollowState = z.infer<typeof followStateSchema>;
 
@@ -56,13 +62,17 @@ const memberStateSchema = z.object({ linked: z.boolean(), keyLost: z.boolean().o
 export type TraktboxdMemberState = z.infer<typeof memberStateSchema>;
 
 /**
- * Whether a member is a Supporter, as said to the service with every question about their Follow:
- * null when billing could not confirm a "no", which is never to be taken for one.
+ * What is said of a member to the service with every question about their Follow, so it need not
+ * wait to find out. `supporter`: null when billing could not confirm a "no", which is never to be
+ * taken for one. `letterboxdSessionExpired`: as far as is known here, without asking upstream.
  */
-export type SupporterAccess = boolean | null;
+export interface KnownOfMember {
+  supporter: boolean | null;
+  letterboxdSessionExpired: boolean;
+}
 
-export function readTraktboxdMemberState(accountId: string, supporter: SupporterAccess): Promise<TraktboxdMemberState> {
-  return callTraktboxd('/member/state', { accountId, supporter }, memberStateSchema);
+export function readTraktboxdMemberState(accountId: string, known: KnownOfMember): Promise<TraktboxdMemberState> {
+  return callTraktboxd('/member/state', { accountId, ...known }, memberStateSchema);
 }
 
 /**
@@ -93,6 +103,6 @@ export function completeTraktLink(accountId: string, code: string, state: string
 const followChangeSchema = z.union([z.object({ status: z.literal('done'), follow: followStateSchema }), z.object({ status: z.literal('refused'), reason: z.enum(['not-linked']) })]);
 
 /** Has the service pause a member's Follow, or take it up again, and returns where it then stands. */
-export function changeFollow(action: 'pause' | 'resume', accountId: string, supporter: SupporterAccess): Promise<z.infer<typeof followChangeSchema>> {
-  return callTraktboxd(`/follow/${action}`, { accountId, supporter }, followChangeSchema);
+export function changeFollow(action: 'pause' | 'resume', accountId: string, known: KnownOfMember): Promise<z.infer<typeof followChangeSchema>> {
+  return callTraktboxd(`/follow/${action}`, { accountId, ...known }, followChangeSchema);
 }

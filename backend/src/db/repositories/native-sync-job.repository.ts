@@ -179,3 +179,24 @@ export function purgeJobs(now: Date): number {
 export function resetStaleProcessing(): number {
   return getDb().prepare(`UPDATE native_sync_jobs SET status = 'pending' WHERE status = 'processing'`).run().changes;
 }
+
+/**
+ * The Follow viewings of a member that wait for them to sign in to Letterboxd again: how many, and
+ * since when the oldest was queued. Null when none waits. `waitingWith` is what such a job waits with.
+ */
+export function findFollowJobsWaiting(userId: string, waitingWith: string): { count: number; since: string } | null {
+  const row = getDb()
+    .prepare(
+      `SELECT COUNT(*) AS n, MIN(COALESCE(queued_at, occurred_at)) AS since FROM native_sync_jobs
+       WHERE user_id = ? AND source = 'follow' AND status IN ('pending', 'processing') AND last_error = ?`,
+    )
+    .get(userId, waitingWith) as { n: number; since: string | null };
+  return row.n > 0 && row.since !== null ? { count: row.n, since: row.since } : null;
+}
+
+/** Has the Follow viewings of a member that wait for their Letterboxd session be tried now, not at their next hourly try. */
+export function wakeFollowJobsWaiting(userId: string, waitingWith: string, now: Date): void {
+  getDb()
+    .prepare(`UPDATE native_sync_jobs SET next_attempt_at = ? WHERE user_id = ? AND source = 'follow' AND status = 'pending' AND last_error = ? AND next_attempt_at > ?`)
+    .run(now.toISOString(), userId, waitingWith, now.toISOString());
+}

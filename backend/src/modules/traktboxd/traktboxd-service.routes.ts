@@ -2,14 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { traktboxdConfig } from '../../config/index.js';
 import { requirePrivateNetwork, requireServiceSecret } from '../../middleware/service-auth.middleware.js';
-import { findTimeZone, findUserById, isMember, type Member } from '../../db/repositories/user.repository.js';
+import { findTimeZone, findUserById, isMember } from '../../db/repositories/user.repository.js';
 import { claimTraktIdentity, findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
 import { enqueueJob, hasNativeDiaryJobBetween } from '../../db/repositories/native-sync-job.repository.js';
 import { getDb } from '../../db/index.js';
-import { findLibraryState } from '../../db/repositories/watched-library.repository.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { isValidTimeZone, SAME_VIEWING_MS } from '../native-sync/job-rules.js';
-import { isSessionKnownRejected } from '../stremio/user-client.service.js';
+import { letterboxdSessionExpired } from './letterboxd-session.js';
 
 /** The Stremboxd Account in the body, not the URL: request URLs are logged, account ids never are. */
 const bodySchema = z.object({ accountId: z.string().min(1).max(64) });
@@ -26,16 +25,6 @@ const viewingSchema = z
   })
   .strict();
 const viewingsBodySchema = bodySchema.extend({ viewings: z.array(viewingSchema).min(1).max(500) }).strict();
-
-/**
- * Whether the member's Letterboxd session is known to be expired, from what is already known here:
- * asking never renews a session, the service asks about every member again and again. True when no
- * session is stored, when upstream rejected the stored one, or while their Watched Library is
- * paused for it. A session that expired unnoticed is still reported as live: only a write finds out.
- */
-function letterboxdSessionExpired(member: Member): boolean {
-  return member.encrypted_refresh_token === null || isSessionKnownRejected(member) || findLibraryState(member.id)?.sessionExpired === true;
-}
 
 /**
  * Service routes for the Traktboxd service only: over the private network, with the service secret

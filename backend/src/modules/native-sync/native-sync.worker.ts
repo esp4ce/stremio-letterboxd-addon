@@ -30,6 +30,12 @@ const PURGE_EVERY_MS = 60 * 60 * 1000;
 export const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000];
 const ENTITLEMENT_RETRY_MS = 30 * 60 * 1000;
 const ENTITLEMENT_GIVE_UP_MS = 24 * 60 * 60 * 1000;
+/** How often a Follow viewing that waits for the member to sign in to Letterboxd again is tried. */
+const SESSION_RETRY_MS = 60 * 60 * 1000;
+/** What a Follow viewing waits with while the member's Letterboxd session is expired. */
+export const WAITING_FOR_SESSION = 'session_expired';
+/** How long it waits, from the moment it was queued; past that it is given up, and the viewing is left to a Catch-Up. */
+export const SESSION_GIVE_UP_MS = 30 * 24 * 60 * 60 * 1000;
 
 class TerminalError extends Error {
   constructor(readonly reason: string) {
@@ -113,6 +119,20 @@ export async function processNextJob(now: Date = new Date()): Promise<'idle' | '
     logger.info({ userId: job.userId, outcome }, 'Native sync job finished');
   } catch (err) {
     const failure = classify(err);
+    // A Follow viewing was taken while the session was live: the member is not there to do it again,
+    // so it waits for them to sign in to Letterboxd instead of failing.
+    if (job.source === 'follow' && failure instanceof TerminalError && failure.reason === 'token_revoked') {
+      if (now.getTime() - new Date(job.queuedAt).getTime() > SESSION_GIVE_UP_MS) {
+        markFailed(job.id, 'session_expired_given_up');
+        trackEvent('native_sync_failed', job.userId, { reason: 'session_expired_given_up' });
+        logger.warn({ userId: job.userId, reason: 'session_expired_given_up' }, 'Native sync job failed');
+        return 'processed';
+      }
+      scheduleRetryKeepingAttempts(job.id, new Date(now.getTime() + SESSION_RETRY_MS), WAITING_FOR_SESSION);
+      // Said once, when it starts to wait: it is tried every hour for up to 30 days.
+      if (job.lastError !== WAITING_FOR_SESSION) logger.warn({ userId: job.userId, reason: WAITING_FOR_SESSION }, 'Follow viewing waits for the Letterboxd session');
+      return 'processed';
+    }
     const outage = failure instanceof RetryableError && failure.reason === 'entitlement_unavailable';
     let delay: number | undefined;
     if (failure instanceof RetryableError) {
