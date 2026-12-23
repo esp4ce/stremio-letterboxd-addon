@@ -66,6 +66,16 @@ export const userPreferencesSchema = z.object({
   catalogOrder: z.array(z.string()).optional(),
   sortVariants: z.record(z.string(), z.array(z.string())).optional(),
   nativeSync: z.boolean().optional(),
+  // Native Sync per Stremio Profile: the Main Profile, and the others by the key the relay names them with.
+  nativeSyncProfiles: z
+    .object({
+      main: z.boolean().optional(),
+      others: z
+        .record(z.string().regex(/^[0-9a-f]{16}$/), z.boolean())
+        .refine((others) => Object.keys(others).length <= 6)
+        .optional(),
+    })
+    .optional(),
   timezone: z.string().max(64).refine(isValidTimeZone).optional().catch(undefined),
   metadataLanguage: z.enum(METADATA_LANGUAGES).optional(),
 });
