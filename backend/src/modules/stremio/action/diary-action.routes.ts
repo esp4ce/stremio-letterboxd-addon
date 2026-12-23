@@ -73,7 +73,7 @@ async function sendLockedUnlessSupporter(reply: FastifyReply, userId: string, fi
     return true;
   }
   trackEvent('diary_locked_click', userId, { filmId });
-  sendHtml(reply, buildDiaryLockedPage({ pricingUrl: new URL('/pricing', polarConfig.frontendUrl).toString(), stremioDeepLink }));
+  sendHtml(reply, buildDiaryLockedPage({ pricingUrl: new URL('/#supporter', polarConfig.frontendUrl).toString(), stremioDeepLink }));
   return true;
 }
 

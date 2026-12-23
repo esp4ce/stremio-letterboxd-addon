@@ -814,7 +814,7 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
         const upsell = showUpsell
           ? {
               text: 'Supporters add films to their Letterboxd diary, dated: automatically when they finish, or in one tap with the Diary button.',
-              href: new URL('/pricing', polarConfig.frontendUrl).toString(),
+              href: new URL('/#supporter', polarConfig.frontendUrl).toString(),
             }
           : undefined;
 
