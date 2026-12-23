@@ -896,11 +896,13 @@ function ConfigureInner() {
       }
 
       // Through Unseen when Stremio is linked there, else from this browser as before.
-      const { outcome, leftBehind } = await autoSyncStremio(result.manifestUrl, authKey);
+      const { outcome, leftBehind, unchecked } = await autoSyncStremio(result.manifestUrl, authKey);
       // What each profile holds may have changed with this save.
       void fetchStremioProfiles().then(setStremioProfiles);
       if (leftBehind.length > 0) {
         showErrorToast(`Preferences saved, but Stremboxd could not be updated on ${leftBehind.join(", ")}. We will try again.`);
+      } else if (unchecked) {
+        showErrorToast("Preferences saved, but your other Stremio profiles could not be updated. We will try again.");
       }
       if (outcome === "unauthorized") {
         setIsStremioLinked(false);

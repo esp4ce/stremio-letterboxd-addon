@@ -450,7 +450,7 @@ export async function unseenRoutes(app: FastifyInstance) {
         const user = findMemberById(userId);
         const choices = user ? getUserPreferences(user)?.nativeSyncProfiles : undefined;
         const { status, profiles } = await autoSyncStremboxd(stremioUserId, body.data.manifestUrl, choices);
-        return { status, leftBehind: profiles?.leftBehind ?? [] };
+        return { status, leftBehind: profiles?.leftBehind ?? [], ...(profiles?.unchecked && { unchecked: true }) };
       } catch (error) {
         // The relay no longer holds this member's Stremio key.
         if (error instanceof RelayRejectedError && error.status === 404) return { status: 'not-linked' };

@@ -190,6 +190,8 @@ export interface NativeSyncChoices {
 export interface ProfilesOutcome {
   count: number;
   leftBehind: string[];
+  /** Set when the account could not be read though it has several profiles: none of the others was looked at. */
+  unchecked?: true;
 }
 
 /** A Stremio Profile as the relay lists it: named by an opaque key (never its id), with what Stremio holds for it. */

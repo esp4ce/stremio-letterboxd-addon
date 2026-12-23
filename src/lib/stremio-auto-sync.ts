@@ -13,6 +13,8 @@ export interface StremioAutoSync {
   outcome: StremioAutoSyncResult;
   /** Stremio profiles the server could not update, by name. */
   leftBehind: string[];
+  /** The member's other Stremio profiles could not be looked at this time. */
+  unchecked: boolean;
 }
 
 /** The server's Auto-Sync answer, or null when the browser should sync as before. */
@@ -30,12 +32,12 @@ async function syncThroughServer(manifestUrl: string): Promise<StremioAutoSync |
   }
   // 503: Stremio is linked server-side but Unseen is unavailable. Writing from the browser could
   // drop Unseen's wrap, so nothing is written.
-  if (response.status === 503) return { outcome: "failed", leftBehind: [] };
+  if (response.status === 503) return { outcome: "failed", leftBehind: [], unchecked: false };
   if (!response.ok) return null;
-  const body = (await response.json().catch(() => null)) as { status?: unknown; leftBehind?: unknown } | null;
+  const body = (await response.json().catch(() => null)) as { status?: unknown; leftBehind?: unknown; unchecked?: unknown } | null;
   if (body?.status !== "synced" && body?.status !== "not-installed") return null;
   const leftBehind = Array.isArray(body.leftBehind) ? body.leftBehind.filter((name): name is string => typeof name === "string") : [];
-  return { outcome: body.status, leftBehind };
+  return { outcome: body.status, leftBehind, unchecked: body.unchecked === true };
 }
 
 /**
@@ -47,10 +49,10 @@ async function syncThroughServer(manifestUrl: string): Promise<StremioAutoSync |
 export async function autoSyncStremio(manifestUrl: string, authKey: string | null): Promise<StremioAutoSync> {
   const server = await syncThroughServer(manifestUrl);
   if (server) return server;
-  if (!authKey) return { outcome: "no-account", leftBehind: [] };
+  if (!authKey) return { outcome: "no-account", leftBehind: [], unchecked: false };
   try {
-    return { outcome: await syncAddon(authKey, manifestUrl), leftBehind: [] };
+    return { outcome: await syncAddon(authKey, manifestUrl), leftBehind: [], unchecked: false };
   } catch {
-    return { outcome: "failed", leftBehind: [] };
+    return { outcome: "failed", leftBehind: [], unchecked: false };
   }
 }
