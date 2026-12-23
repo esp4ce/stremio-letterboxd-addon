@@ -23,6 +23,7 @@ import { unseenPosterRoutes } from './modules/unseen/unseen-poster.routes.js';
 import { unseenPosterRatingsServiceRoutes } from './modules/unseen/poster-ratings-service.routes.js';
 import { accountRoutes } from './modules/account/account.routes.js';
 import { traktboxdServiceRoutes } from './modules/traktboxd/traktboxd-service.routes.js';
+import { traktboxdRoutes } from './modules/traktboxd/traktboxd.routes.js';
 import { ownerStatsRoutes } from './modules/owner-stats/owner-stats.routes.js';
 import { generateBaseManifest } from './modules/stremio/stremio.service.js';
 import { sendHtml, buildRedirectPage, CONFIGURE_PAGE_URL } from './modules/stremio/action/action-html.js';
@@ -165,6 +166,7 @@ export async function buildApp(httpsOptions?: ServerOptions) {
   await app.register(unseenPosterRatingsServiceRoutes);
   await app.register(accountRoutes);
   await app.register(traktboxdServiceRoutes);
+  await app.register(traktboxdRoutes);
   await app.register(ownerStatsRoutes);
 
   // Each request runs in its own upstream context, reported on its completion line.

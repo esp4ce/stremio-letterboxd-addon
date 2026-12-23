@@ -74,10 +74,15 @@ export function requirePolarConfig(): ResolvedPolarConfig {
 
 /**
  * Origins allowed to call the API with the session cookies: CORS_ORIGIN, plus the Unseen site's
- * own address, which the same frontend serves (so a new address needs no second setting).
+ * own address, which the same frontend serves (so a new address needs no second setting), and the
+ * Traktboxd site's.
  */
 export const corsOrigins = [
-  ...new Set([...config.CORS_ORIGIN.split(',').map((o) => o.trim()), new URL(config.UNSEEN_SITE_URL).origin]),
+  ...new Set([
+    ...config.CORS_ORIGIN.split(',').map((o) => o.trim()),
+    new URL(config.UNSEEN_SITE_URL).origin,
+    new URL(config.TRAKTBOXD_SITE_URL).origin,
+  ]),
 ];
 
 /** Who the backend serves besides the two sites: see the settings' own comments in env.schema.ts. */

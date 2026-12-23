@@ -283,6 +283,22 @@ export function getUserPreferences(user: User): UserPreferences | null {
 }
 
 /**
+ * Keeps the timezone a member's browser gave, for a member who has none: one already recorded is
+ * never replaced, and one saved in the preferences always wins over it (see findTimeZone).
+ */
+export function recordTimeZoneIfNone(id: string, timeZone: string): void {
+  getDb().prepare('UPDATE users SET timezone = ? WHERE id = ? AND timezone IS NULL').run(timeZone, id);
+}
+
+/** The timezone a member's Diary Entries are dated in: the one of their preferences, else the one their browser gave; null when none is known. */
+export function findTimeZone(user: User): string | null {
+  const chosen = getUserPreferences(user)?.timezone;
+  if (chosen) return chosen;
+  const recorded = getDb().prepare('SELECT timezone FROM users WHERE id = ?').pluck().get(user.id);
+  return typeof recorded === 'string' ? recorded : null;
+}
+
+/**
  * Invalidates every session token issued so far for this user.
  * Used on sign-out, and available to drop sessions on every device at once.
  */
