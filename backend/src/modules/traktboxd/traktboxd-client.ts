@@ -39,7 +39,9 @@ async function callTraktboxd<T>(path: string, body: unknown, schema: z.ZodType<T
   return parsed.data;
 }
 
-const memberStateSchema = z.object({ linked: z.boolean() });
+// `keyLost`: Trakt no longer takes the key the service holds, and only linking again gives a new one.
+// Optional, so a service that does not say it yet is still understood.
+const memberStateSchema = z.object({ linked: z.boolean(), keyLost: z.boolean().optional() });
 
 /** A member's state in Traktboxd, by their Stremboxd Account. */
 export type TraktboxdMemberState = z.infer<typeof memberStateSchema>;

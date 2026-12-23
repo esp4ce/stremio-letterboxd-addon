@@ -71,7 +71,7 @@ export async function traktboxdRoutes(app: FastifyInstance) {
       if (error instanceof TraktboxdUnavailableError) return null;
       throw error;
     });
-    return { letterboxd: isMember(user) ? { username: user.letterboxd_username } : null, trakt: trakt && { linked: trakt.linked } };
+    return { letterboxd: isMember(user) ? { username: user.letterboxd_username } : null, trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }) } };
   });
 
   /** Starts a link: the service prepares it, the member is sent to Trakt's own screen. */
