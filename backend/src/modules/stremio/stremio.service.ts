@@ -314,7 +314,7 @@ function listsToStremioCatalogs(lists: UserList[]): StremioCatalog[] {
  */
 export const PUBLIC_MANIFEST_DESCRIPTION =
   'Letterboxd for Stremio: popular films, Top 500, watchlist, custom lists, genre & decade filters, and search. Configure at https://stremboxd.com. ' +
-  'Everything here stays free. Supporting pays the hosting and adds automatic diary logging, changes without reinstalling, and staying signed in: https://stremboxd.com/pricing';
+  'Everything here stays free. Supporting pays the hosting and adds automatic diary logging, changes without reinstalling, and staying signed in: https://stremboxd.com/#supporter';
 
 export function generateBaseManifest(): StremioManifest {
   return {
