@@ -1,7 +1,8 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { optionalAccountSessionMiddleware, readStremboxdSessionMember } from '../../middleware/auth.middleware.js';
 import { z } from 'zod';
 import { siteOnly } from '../../middleware/site-only.middleware.js';
+import { errorHandler } from '../../middleware/error-handler.js';
 import { isMember, recordTimeZoneIfNone, type User } from '../../db/repositories/user.repository.js';
 import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, type TraktLinkRefusal } from './traktboxd-client.js';
@@ -52,8 +53,9 @@ export async function traktboxdRoutes(app: FastifyInstance) {
   app.addHook('preValidation', siteOnly);
 
   // A service that cannot be reached is not a refusal: the member may try again shortly.
-  app.setErrorHandler((error, _request, reply) => {
-    if (!(error instanceof TraktboxdUnavailableError)) throw error;
+  app.setErrorHandler((error, request, reply) => {
+    // Everything else is answered as on any other route: a request over the limit gets its 429.
+    if (!(error instanceof TraktboxdUnavailableError)) return errorHandler(error as FastifyError, request, reply);
     return reply
       .status(503)
       .header('Retry-After', '30')
