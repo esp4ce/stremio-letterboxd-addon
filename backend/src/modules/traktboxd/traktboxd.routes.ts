@@ -9,6 +9,7 @@ import { getEntitlementStatus } from '../billing/billing.service.js';
 import { changeFollow, completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
 import { findTraktIdentityOfUser, unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
+import { traktKeyIdsOf } from './trakt-unlinks-due.js';
 import { dropUnwrittenFollowJobs, findFollowJobsWaiting, wakeFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
 import { WAITING_FOR_SESSION } from '../native-sync/native-sync.worker.js';
 
@@ -134,7 +135,8 @@ export async function traktboxdRoutes(app: FastifyInstance) {
   app.post('/traktboxd/unlink', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     const user = await memberOf(request, reply);
     if (!user) return reply;
-    await unlinkTrakt(user.id);
+    // Every id must be unlinked before anything changes here: short of that, the member asks again.
+    for (const id of traktKeyIdsOf(user.id)) await unlinkTrakt(id);
     unlinkTraktIdentity(user.id);
     // Unlinking stops Follow: what it handed over and is not written yet is not written afterwards.
     dropUnwrittenFollowJobs(user.id);

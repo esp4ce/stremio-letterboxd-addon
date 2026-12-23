@@ -1,8 +1,18 @@
+import { listAbsorbedIds } from '../../db/repositories/account-merge.repository.js';
 import { forgetTraktUnlink, listTraktUnlinksDue } from '../../db/repositories/trakt-unlink.repository.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { TraktboxdUnavailableError, unlinkTrakt } from './traktboxd-client.js';
 
 const logger = createChildLogger('traktboxd');
+
+/**
+ * The ids the Traktboxd service may hold a Trakt key under for a Stremboxd Account: its own, and
+ * those of the accounts merged into it. A merge moves the Trakt Linked Identity over, and the
+ * service is told nothing of it: the key stays under the id of the account that linked it.
+ */
+export function traktKeyIdsOf(accountId: string): string[] {
+  return [accountId, ...listAbsorbedIds(accountId)];
+}
 
 /** How often the service is asked again to unlink the deleted accounts it could not be reached for. */
 const RETRY_EVERY_MS = 15 * 60_000;

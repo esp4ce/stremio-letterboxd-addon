@@ -12,6 +12,7 @@ import { createChildLogger } from '../../lib/logger.js';
 import { forgetEntitlement } from '../billing/billing.service.js';
 import { forgetNuvioAccount, forgetStremioMember } from '../unseen/relay-client.js';
 import { TraktboxdUnavailableError, unlinkTrakt } from '../traktboxd/traktboxd-client.js';
+import { traktKeyIdsOf } from '../traktboxd/trakt-unlinks-due.js';
 import { queueTraktUnlink } from '../../db/repositories/trakt-unlink.repository.js';
 import { getDb } from '../../db/index.js';
 
@@ -51,17 +52,20 @@ async function leaveUnseenOnNuvio(nuvioUserId: string): Promise<void> {
 }
 
 /**
- * Trakt leaves with the account: the Traktboxd service revokes the member's Trakt key and deletes
- * all it keeps for them. False when the service could not be reached: that never stops a deletion.
+ * Trakt leaves with the account: under each of these ids, the Traktboxd service revokes the Trakt
+ * key it holds and deletes all it keeps. Returns the ids still due: from the first the service
+ * could not be reached for, the rest are not waited for in turn. That never stops a deletion.
  */
-async function leaveTraktboxd(userId: string): Promise<boolean> {
-  try {
-    await unlinkTrakt(userId);
-    return true;
-  } catch (error) {
-    if (!(error instanceof TraktboxdUnavailableError)) throw error;
-    return false;
+async function unlinkTraktWhereReached(ids: string[]): Promise<string[]> {
+  for (const [index, id] of ids.entries()) {
+    try {
+      await unlinkTrakt(id);
+    } catch (error) {
+      if (!(error instanceof TraktboxdUnavailableError)) throw error;
+      return ids.slice(index);
+    }
   }
+  return [];
 }
 
 /** What is kept in memory of the account's Letterboxd data: its client and its catalogs. */
@@ -107,13 +111,13 @@ export async function deleteAccount(user: User): Promise<void> {
   if (stremio) await leaveUnseenOnStremio(stremio.providerUserId);
   if (nuvio) await leaveUnseenOnNuvio(nuvio.providerUserId);
   // Trakt is unlinked once nothing can stop the deletion any more, and before the account goes.
-  const traktLeft = findTraktIdentityOfUser(user.id) !== null && !(await leaveTraktboxd(user.id));
+  const unlinksDue = findTraktIdentityOfUser(user.id) !== null ? await unlinkTraktWhereReached(traktKeyIdsOf(user.id)) : [];
 
   const absorbed = listAbsorbedIds(user.id);
   // In one write: an account the service did not unlink is never deleted without its id being
   // kept for the service to be asked again.
   getDb().transaction(() => {
-    if (traktLeft) queueTraktUnlink(user.id);
+    for (const id of unlinksDue) queueTraktUnlink(id);
     deleteUser(user.id);
   })();
   forgetLetterboxdData(user.id);
