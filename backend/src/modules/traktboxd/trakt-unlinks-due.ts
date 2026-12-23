@@ -40,17 +40,30 @@ export async function finishTraktUnlinks(): Promise<void> {
   logger.info({ unlinked, waiting: due.length - unlinked }, 'Deleted accounts unlinked from Trakt');
 }
 
-/** Tries again on a timer for as long as the backend runs. Returns a stop function. */
-export function startTraktUnlinkRetries(): () => void {
+/** How long after the backend starts the first try is made: a backend restarted often still gets through what waits. */
+const FIRST_TRY_AFTER_MS = 30_000;
+
+/**
+ * Tries shortly after the backend starts, then on a timer for as long as it runs. Returns a stop
+ * function, which resolves once the try under way, if any, has ended.
+ */
+export function startTraktUnlinkRetries(): () => Promise<void> {
   let inflight: Promise<void> | null = null;
-  const timer = setInterval(() => {
+  const tryNow = () => {
     if (inflight) return;
     inflight = finishTraktUnlinks()
       .catch((error: unknown) => logger.error({ reason: error instanceof Error ? error.name : 'unknown' }, 'Unlinking deleted accounts from Trakt crashed'))
       .finally(() => {
         inflight = null;
       });
-  }, RETRY_EVERY_MS);
+  };
+  const first = setTimeout(tryNow, FIRST_TRY_AFTER_MS);
+  const timer = setInterval(tryNow, RETRY_EVERY_MS);
+  first.unref();
   timer.unref();
-  return () => clearInterval(timer);
+  return async () => {
+    clearTimeout(first);
+    clearInterval(timer);
+    await inflight;
+  };
 }

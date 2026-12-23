@@ -80,7 +80,8 @@ async function main() {
     clearInterval(eventPurgeTimer);
     stopBackups();
     stopWatchedLibrary();
-    stopTraktUnlinkRetries();
+    // Not waited for: a try cut short is made again after the restart.
+    void stopTraktUnlinkRetries();
     stopCinemetaCallLog();
     stopAccessLog();
     const nativeSyncStopped = stopNativeSync();
