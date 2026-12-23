@@ -1,6 +1,9 @@
 import { getDb } from '../index.js';
 import type { JobKind } from '../../modules/native-sync/job-rules.js';
 
+/** What queued the job: Native Sync from a Player or Library Event, or Follow from the Traktboxd service. */
+export type JobSource = 'native' | 'follow';
+
 export type NativeSyncJobStatus = 'pending' | 'processing' | 'done' | 'failed';
 
 export interface NativeSyncJob {
@@ -9,11 +12,15 @@ export interface NativeSyncJob {
   imdbId: string;
   kind: JobKind;
   localDate: string;
+  /** When the viewing occurred. */
   occurredAt: string;
+  /** When the job entered the queue: the same moment for Native Sync, later for a Follow viewing. */
+  queuedAt: string;
   status: NativeSyncJobStatus;
   attempts: number;
   nextAttemptAt: string;
   lastError: string | null;
+  source: JobSource;
 }
 
 interface JobRow {
@@ -27,6 +34,8 @@ interface JobRow {
   attempts: number;
   next_attempt_at: string;
   last_error: string | null;
+  source: JobSource;
+  queued_at: string | null;
 }
 
 function toJob(row: JobRow): NativeSyncJob {
@@ -37,10 +46,12 @@ function toJob(row: JobRow): NativeSyncJob {
     kind: row.kind,
     localDate: row.local_date,
     occurredAt: row.occurred_at,
+    queuedAt: row.queued_at ?? row.occurred_at,
     status: row.status,
     attempts: row.attempts,
     nextAttemptAt: row.next_attempt_at,
     lastError: row.last_error,
+    source: row.source,
   };
 }
 
@@ -50,13 +61,15 @@ export function enqueueJob(input: {
   kind: JobKind;
   localDate: string;
   occurredAt: string;
+  source?: JobSource;
+  queuedAt?: string;
 }): boolean {
   const result = getDb()
     .prepare(
-      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at, source, queued_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(input.userId, input.imdbId, input.kind, input.localDate, input.occurredAt, input.occurredAt);
+    .run(input.userId, input.imdbId, input.kind, input.localDate, input.occurredAt, input.occurredAt, input.source ?? 'native', input.queuedAt ?? null);
   return result.changes === 1;
 }
 
