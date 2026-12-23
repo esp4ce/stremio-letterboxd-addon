@@ -1,0 +1,49 @@
+import { z } from 'zod';
+import { traktboxdConfig } from '../../config/index.js';
+
+/**
+ * Traktboxd Client: the main backend's only way to the Traktboxd service, which alone holds
+ * members' Trakt keys. Calls go over the private network and carry the service secret the two
+ * share; the Stremboxd Account travels in the body, never the URL.
+ */
+export class TraktboxdUnavailableError extends Error {
+  constructor() {
+    super('Traktboxd service unavailable');
+    this.name = 'TraktboxdUnavailableError';
+  }
+}
+
+/** How long a call may take before the service counts as unavailable. */
+const CALL_TIMEOUT_MS = 15_000;
+
+/** Posts to the service and returns its answer, checked against `schema`. Throws TraktboxdUnavailableError, and nothing else. */
+async function callTraktboxd<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T> {
+  const { url, serviceSecret } = traktboxdConfig;
+  if (!url || !serviceSecret) throw new TraktboxdUnavailableError();
+
+  let answer: unknown;
+  try {
+    const response = await fetch(`${url.replace(/\/+$/, '')}${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${serviceSecret}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new TraktboxdUnavailableError();
+    answer = await response.json();
+  } catch {
+    throw new TraktboxdUnavailableError();
+  }
+  const parsed = schema.safeParse(answer);
+  if (!parsed.success) throw new TraktboxdUnavailableError();
+  return parsed.data;
+}
+
+const memberStateSchema = z.object({ linked: z.boolean() });
+
+/** A member's state in Traktboxd, by their Stremboxd Account. */
+export type TraktboxdMemberState = z.infer<typeof memberStateSchema>;
+
+export function readTraktboxdMemberState(accountId: string): Promise<TraktboxdMemberState> {
+  return callTraktboxd('/member/state', { accountId }, memberStateSchema);
+}

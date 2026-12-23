@@ -115,6 +115,11 @@ export const relayConfig = {
   serviceSecret: config.RELAY_SERVICE_SECRET,
 } as const;
 
+export const traktboxdConfig = {
+  url: config.TRAKTBOXD_URL,
+  serviceSecret: config.TRAKTBOXD_SERVICE_SECRET,
+} as const;
+
 /** Ratings on Unseen posters: read only while the switch is on (UNSEEN_POSTER_RATINGS). */
 export const unseenPosterConfig = {
   ratings: config.UNSEEN_POSTER_RATINGS === 'on',
