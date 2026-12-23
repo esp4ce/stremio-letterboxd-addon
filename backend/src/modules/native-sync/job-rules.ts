@@ -1,6 +1,8 @@
 import type { LibraryEvent, PlayerEvent } from './event-parser.js';
 
 export const COMPLETION_THRESHOLD = 0.8;
+/** One viewing can straddle midnight: a diary job this close for the same film is the same viewing. */
+export const SAME_VIEWING_MS = 6 * 60 * 60 * 1000;
 
 export type JobKind = 'diary' | 'watch_flag';
 

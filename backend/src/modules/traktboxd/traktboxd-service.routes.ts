@@ -4,11 +4,11 @@ import { traktboxdConfig } from '../../config/index.js';
 import { requirePrivateNetwork, requireServiceSecret } from '../../middleware/service-auth.middleware.js';
 import { findTimeZone, findUserById, isMember, type Member } from '../../db/repositories/user.repository.js';
 import { claimTraktIdentity, findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
-import { enqueueJob } from '../../db/repositories/native-sync-job.repository.js';
+import { enqueueJob, hasNativeDiaryJobBetween } from '../../db/repositories/native-sync-job.repository.js';
 import { getDb } from '../../db/index.js';
 import { findLibraryState } from '../../db/repositories/watched-library.repository.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
-import { isValidTimeZone } from '../native-sync/job-rules.js';
+import { isValidTimeZone, SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { isSessionKnownRejected } from '../stremio/user-client.service.js';
 
 /** The Stremboxd Account in the body, not the URL: request URLs are logged, account ids never are. */
@@ -100,6 +100,11 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
     const queuedAt = new Date().toISOString();
     getDb().transaction(() => {
       for (const viewing of body.data.viewings) {
+        // Stremio already told of this viewing: one that passed midnight is dated a day apart by the
+        // two, and is still one viewing. Between two Trakt Plays the day alone decides.
+        const watched = new Date(viewing.watchedAt).getTime();
+        const near = (offset: number) => new Date(watched + offset).toISOString();
+        if (hasNativeDiaryJobBetween(user.id, viewing.imdbId, near(-SAME_VIEWING_MS), near(SAME_VIEWING_MS))) continue;
         enqueueJob({ userId: user.id, imdbId: viewing.imdbId, kind: 'diary', localDate: viewing.localDate, occurredAt: viewing.watchedAt, source: 'follow', queuedAt });
       }
     })();

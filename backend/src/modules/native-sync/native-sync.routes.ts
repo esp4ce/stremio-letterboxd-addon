@@ -5,7 +5,7 @@ import { clientIp } from '../../lib/client-ip.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { servePersonalAddress } from '../stremio/personal-address.js';
 import { parseLibraryExtra, parsePlayerExtra } from './event-parser.js';
-import { draftFromLibraryEvent, draftFromPlayerEvent, type JobDraft } from './job-rules.js';
+import { draftFromLibraryEvent, draftFromPlayerEvent, SAME_VIEWING_MS, type JobDraft } from './job-rules.js';
 
 const logger = createChildLogger('native-sync-routes');
 
@@ -21,8 +21,6 @@ const RATE_LIMIT = {
 };
 /** No one finishes more films in a day; anything beyond is forged traffic. */
 const MAX_DIARY_JOBS_PER_DAY = 10;
-/** One viewing can straddle midnight: a diary job this recent for the same film is the same viewing. */
-const SAME_VIEWING_MS = 6 * 60 * 60 * 1000;
 
 type EventRequest = FastifyRequest<{ Params: { userId: string; type: string; id: string; extra: string } }>;
 
