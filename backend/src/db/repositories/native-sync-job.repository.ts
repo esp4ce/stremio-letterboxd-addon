@@ -138,9 +138,24 @@ export function hasRecentDiaryJob(userId: string, imdbId: string, since: string)
   return row !== undefined;
 }
 
+/**
+ * A live or written diary job Native Sync queued for this film, that occurred between `from` and
+ * `to`, whatever its local day: the same viewing, when it also reaches the queue another way.
+ */
+export function hasNativeDiaryJobBetween(userId: string, imdbId: string, from: string, to: string): boolean {
+  const row = getDb()
+    .prepare(
+      `SELECT 1 FROM native_sync_jobs WHERE user_id = ? AND imdb_id = ? AND kind = 'diary' AND source = 'native'
+         AND status IN ('pending', 'processing', 'done') AND occurred_at BETWEEN ? AND ? LIMIT 1`,
+    )
+    .get(userId, imdbId, from, to);
+  return row !== undefined;
+}
+
+/** The diary jobs Native Sync queued for this member on this local day. Follow viewings are not counted: no event forges them. */
 export function countDiaryJobsForDay(userId: string, localDate: string): number {
   const row = getDb()
-    .prepare(`SELECT COUNT(*) AS n FROM native_sync_jobs WHERE user_id = ? AND local_date = ? AND kind = 'diary'`)
+    .prepare(`SELECT COUNT(*) AS n FROM native_sync_jobs WHERE user_id = ? AND local_date = ? AND kind = 'diary' AND source = 'native'`)
     .get(userId, localDate) as { n: number };
   return row.n;
 }
