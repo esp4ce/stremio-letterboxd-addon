@@ -1,6 +1,9 @@
 import { getDb } from '../index.js';
 import type { JobKind } from '../../modules/native-sync/job-rules.js';
 
+/** What queued the job: Native Sync from a Player or Library Event, or Follow from the Traktboxd service. */
+export type JobSource = 'native' | 'follow';
+
 export type NativeSyncJobStatus = 'pending' | 'processing' | 'done' | 'failed';
 
 export interface NativeSyncJob {
@@ -9,11 +12,15 @@ export interface NativeSyncJob {
   imdbId: string;
   kind: JobKind;
   localDate: string;
+  /** When the viewing occurred. */
   occurredAt: string;
+  /** When the job entered the queue: the same moment for Native Sync, later for a Follow viewing. */
+  queuedAt: string;
   status: NativeSyncJobStatus;
   attempts: number;
   nextAttemptAt: string;
   lastError: string | null;
+  source: JobSource;
 }
 
 interface JobRow {
@@ -27,6 +34,8 @@ interface JobRow {
   attempts: number;
   next_attempt_at: string;
   last_error: string | null;
+  source: JobSource;
+  queued_at: string | null;
 }
 
 function toJob(row: JobRow): NativeSyncJob {
@@ -37,10 +46,12 @@ function toJob(row: JobRow): NativeSyncJob {
     kind: row.kind,
     localDate: row.local_date,
     occurredAt: row.occurred_at,
+    queuedAt: row.queued_at ?? row.occurred_at,
     status: row.status,
     attempts: row.attempts,
     nextAttemptAt: row.next_attempt_at,
     lastError: row.last_error,
+    source: row.source,
   };
 }
 
@@ -50,13 +61,15 @@ export function enqueueJob(input: {
   kind: JobKind;
   localDate: string;
   occurredAt: string;
+  source?: JobSource;
+  queuedAt?: string;
 }): boolean {
   const result = getDb()
     .prepare(
-      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at, source, queued_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(input.userId, input.imdbId, input.kind, input.localDate, input.occurredAt, input.occurredAt);
+    .run(input.userId, input.imdbId, input.kind, input.localDate, input.occurredAt, input.occurredAt, input.source ?? 'native', input.queuedAt ?? null);
   return result.changes === 1;
 }
 
@@ -125,9 +138,24 @@ export function hasRecentDiaryJob(userId: string, imdbId: string, since: string)
   return row !== undefined;
 }
 
+/**
+ * A live or written diary job Native Sync queued for this film, that occurred between `from` and
+ * `to`, whatever its local day: the same viewing, when it also reaches the queue another way.
+ */
+export function hasNativeDiaryJobBetween(userId: string, imdbId: string, from: string, to: string): boolean {
+  const row = getDb()
+    .prepare(
+      `SELECT 1 FROM native_sync_jobs WHERE user_id = ? AND imdb_id = ? AND kind = 'diary' AND source = 'native'
+         AND status IN ('pending', 'processing', 'done') AND occurred_at BETWEEN ? AND ? LIMIT 1`,
+    )
+    .get(userId, imdbId, from, to);
+  return row !== undefined;
+}
+
+/** The diary jobs Native Sync queued for this member on this local day. Follow viewings are not counted: no event forges them. */
 export function countDiaryJobsForDay(userId: string, localDate: string): number {
   const row = getDb()
-    .prepare(`SELECT COUNT(*) AS n FROM native_sync_jobs WHERE user_id = ? AND local_date = ? AND kind = 'diary'`)
+    .prepare(`SELECT COUNT(*) AS n FROM native_sync_jobs WHERE user_id = ? AND local_date = ? AND kind = 'diary' AND source = 'native'`)
     .get(userId, localDate) as { n: number };
   return row.n;
 }

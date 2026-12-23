@@ -3,16 +3,29 @@ import { z } from 'zod';
 import { traktboxdConfig } from '../../config/index.js';
 import { requirePrivateNetwork, requireServiceSecret } from '../../middleware/service-auth.middleware.js';
 import { findTimeZone, findUserById, isMember, type Member } from '../../db/repositories/user.repository.js';
-import { claimTraktIdentity } from '../../db/repositories/identity.repository.js';
+import { claimTraktIdentity, findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
+import { enqueueJob, hasNativeDiaryJobBetween } from '../../db/repositories/native-sync-job.repository.js';
+import { getDb } from '../../db/index.js';
 import { findLibraryState } from '../../db/repositories/watched-library.repository.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
-import { isValidTimeZone } from '../native-sync/job-rules.js';
+import { isValidTimeZone, SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { isSessionKnownRejected } from '../stremio/user-client.service.js';
 
 /** The Stremboxd Account in the body, not the URL: request URLs are logged, account ids never are. */
 const bodySchema = z.object({ accountId: z.string().min(1).max(64) });
 /** The Trakt account by the id Trakt gives it, and nothing else: no token ever comes here. */
 const identityBodySchema = bodySchema.extend({ traktUserId: z.string().min(1).max(128) }).strict();
+
+/** A viewing Follow found: the film, the moment Trakt gives, and that day in the member's own timezone. */
+const viewingSchema = z
+  .object({
+    imdbId: z.string().regex(/^tt\d{1,10}$/),
+    tmdbId: z.number().int().positive().nullable(),
+    watchedAt: z.iso.datetime(),
+    localDate: z.iso.date(),
+  })
+  .strict();
+const viewingsBodySchema = bodySchema.extend({ viewings: z.array(viewingSchema).min(1).max(500) }).strict();
 
 /**
  * Whether the member's Letterboxd session is known to be expired, from what is already known here:
@@ -67,5 +80,34 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
     if (!isMember(user)) return { status: 'refused', reason: 'no-letterboxd' };
     const outcome = claimTraktIdentity(user.id, body.data.traktUserId);
     return outcome === 'linked' ? { status: 'linked' } : { status: 'refused', reason: outcome };
+  });
+
+  /**
+   * Takes the viewings Follow found, each to be written as a Diary Entry through the Native Sync
+   * queue. All or none: accepted means they are stored and will be written; a refusal is an answer,
+   * with its reason, and stores nothing, so the service hands the same viewings over again later.
+   */
+  app.post('/internal/traktboxd/follow/viewings', { config: { rateLimit: false } }, async (request, reply) => {
+    const body = viewingsBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    const user = findUserById(body.data.accountId);
+    if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return { status: 'refused', reason: 'no-trakt-identity' };
+    const { entitled, trustworthy } = await getEntitlementStatus(user.id);
+    // A "no" billing did not confirm is not a refusal: the service tries again.
+    if (!entitled && !trustworthy) return reply.status(503).send({ error: 'Supporter access unavailable' });
+    if (!entitled) return { status: 'refused', reason: 'not-supporter' };
+    if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
+    const queuedAt = new Date().toISOString();
+    getDb().transaction(() => {
+      for (const viewing of body.data.viewings) {
+        // Stremio already told of this viewing: one that passed midnight is dated a day apart by the
+        // two, and is still one viewing. Between two Trakt Plays the day alone decides.
+        const watched = new Date(viewing.watchedAt).getTime();
+        const near = (offset: number) => new Date(watched + offset).toISOString();
+        if (hasNativeDiaryJobBetween(user.id, viewing.imdbId, near(-SAME_VIEWING_MS), near(SAME_VIEWING_MS))) continue;
+        enqueueJob({ userId: user.id, imdbId: viewing.imdbId, kind: 'diary', localDate: viewing.localDate, occurredAt: viewing.watchedAt, source: 'follow', queuedAt });
+      }
+    })();
+    return { status: 'accepted' };
   });
 }
