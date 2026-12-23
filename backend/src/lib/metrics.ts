@@ -68,6 +68,7 @@ export type EventType =
   | 'diary_locked_click'
   | 'diary_duplicate_shown'
   | 'diary_log_again'
+  | 'diary_entry_updated'
   | 'native_sync_logged'
   | 'native_sync_flagged'
   | 'native_sync_failed'

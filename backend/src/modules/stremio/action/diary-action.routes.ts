@@ -10,7 +10,7 @@ import { getEntitlementStatus } from '../../billing/billing.service.js';
 import { localDateIn } from '../../native-sync/job-rules.js';
 import { formatDiaryDate } from '../catalog.service.js';
 import { createClientForUser, SessionExpiredError } from '../user-client.service.js';
-import { hasDiaryEntryOn } from './diary-entry.js';
+import { findDiaryEntryOn } from './diary-entry.js';
 import {
   sendHtml,
   buildErrorPage,
@@ -35,7 +35,21 @@ export const MAX_DIARY_ACTIONS_PER_DAY = 10;
 // In-process guards, keyed by member, film and local day. They cover what the diary check cannot:
 // two submits racing each other, and a diary list that does not show a fresh entry yet.
 const writesInFlight = new Set<string>();
-const recentWrites = createCache<true>({ maxSize: 10_000, ttl: 10 * 60 * 1000 });
+/** What today's entry for a film carries, as far as Stremboxd knows. */
+interface KnownEntry {
+  entryId: string;
+  rating?: number;
+  like: boolean;
+}
+const recentWrites = createCache<KnownEntry>({ maxSize: 10_000, ttl: 10 * 60 * 1000 });
+
+/** What a submit adds to today's entry: a rating that differs, a like it lacks. Nothing is ever removed. */
+function additionsTo(entry: KnownEntry, rating: number | undefined, like: true | undefined): { rating?: number; like?: true } | null {
+  const addsRating = rating !== undefined && rating !== entry.rating;
+  const addsLike = like === true && !entry.like;
+  if (!addsRating && !addsLike) return null;
+  return { ...(addsRating && { rating }), ...(addsLike && { like }) };
+}
 const writesToday = createCache<number>({ maxSize: 10_000, ttl: 26 * 60 * 60 * 1000 });
 
 const paramsSchema = {
@@ -129,8 +143,10 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
       };
 
       // Checked and claimed before the first await, so a racing submit always sees the claim.
-      if (writesInFlight.has(writeKey) || (!again && recentWrites.has(writeKey))) return sendDuplicate();
-      if ((writesToday.get(dayKey) ?? 0) >= MAX_DIARY_ACTIONS_PER_DAY) {
+      const justWritten = again ? undefined : recentWrites.get(writeKey);
+      if (writesInFlight.has(writeKey) || (justWritten && !additionsTo(justWritten, rating, like))) return sendDuplicate();
+      // The cap counts new entries: a rating added to the entry just written is not one.
+      if (!justWritten && (writesToday.get(dayKey) ?? 0) >= MAX_DIARY_ACTIONS_PER_DAY) {
         return sendHtml(reply, buildErrorPage('Daily limit reached', `Stremio can add up to ${MAX_DIARY_ACTIONS_PER_DAY} diary entries a day.`), 429);
       }
       writesInFlight.add(writeKey);
@@ -138,10 +154,25 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
       try {
         const client = await createClientForUser(user);
 
-        if (!again && (await hasDiaryEntryOn(client, filmId, diaryDate))) return sendDuplicate();
+        if (!again) {
+          // Today's entry, written a moment ago from Stremio or found in the diary (logged automatically, or on Letterboxd).
+          const found = justWritten ? undefined : await findDiaryEntryOn(client, filmId, diaryDate);
+          const existing = justWritten ?? (found && { entryId: found.id, rating: found.rating, like: found.like === true });
+          if (existing) {
+            const additions = additionsTo(existing, rating, like);
+            if (!additions) return sendDuplicate();
+            await client.updateDiaryEntry(existing.entryId, additions);
+            applyWatchFlag(userId, filmId, { watched: true, ...(additions.rating !== undefined && { rating: additions.rating }) });
+            recentWrites.set(writeKey, { entryId: existing.entryId, rating: additions.rating ?? existing.rating, like: existing.like || additions.like === true });
+            userRatingCache.delete(`rating:${userId}:${filmId}`);
+            invalidateUserCatalogs(userId);
+            trackEvent('diary_entry_updated', userId, { filmId, rated: additions.rating !== undefined, liked: additions.like === true, ...(imdbId && { imdbId }) });
+            return reply.redirect(`/action/${userId}/diary/${filmId}/done?date=${diaryDate}&updated=1&imdb=${imdbId ?? ''}&tok=${tok}`, 303);
+          }
+        }
 
         const relationship = await client.getFilmRelationship(filmId);
-        await client.createDiaryEntry({
+        const created = await client.createDiaryEntry({
           filmId,
           diaryDate,
           rewatch: relationship.watched,
@@ -150,7 +181,7 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
         });
 
         applyWatchFlag(userId, filmId, { watched: true, ...(rating !== undefined && { rating }) });
-        recentWrites.set(writeKey, true);
+        recentWrites.set(writeKey, { entryId: created.id, rating, like: like === true });
         writesToday.set(dayKey, (writesToday.get(dayKey) ?? 0) + 1);
         userRatingCache.delete(`rating:${userId}:${filmId}`);
         invalidateUserCatalogs(userId);
@@ -172,16 +203,16 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
     },
   );
 
-  app.get<{ Params: DiaryParams; Querystring: { date?: string; imdb?: string; tok?: string } }>(
+  app.get<{ Params: DiaryParams; Querystring: { date?: string; updated?: string; imdb?: string; tok?: string } }>(
     '/action/:userId/diary/:filmId/done',
     routeConfig,
     async (request, reply) => {
       const { userId, filmId } = request.params;
-      const { tok, date } = request.query;
+      const { tok, date, updated } = request.query;
       if (!tok || !verifyAction(userId, filmId, 'diary', tok)) return sendHtml(reply, buildErrorPage('Forbidden'), 403);
       if (!date || !DATE_REGEX.test(date)) return sendHtml(reply, buildErrorPage('Invalid request'), 400);
       const { stremioDeepLink } = deepLinkFor(request.query.imdb);
-      return sendHtml(reply, buildActionSuccessPage({ message: 'Logged to your diary', statusLine: formatDiaryDate(date), stremioDeepLink }));
+      return sendHtml(reply, buildActionSuccessPage({ message: updated === '1' ? 'Diary entry updated' : 'Logged to your diary', statusLine: formatDiaryDate(date), stremioDeepLink }));
     },
   );
 }
