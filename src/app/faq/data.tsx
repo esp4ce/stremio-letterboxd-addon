@@ -100,6 +100,14 @@ export const SECTIONS: FAQSection[] = [
         a: "Watched marks the film as seen on Letterboxd, with no date. Diary adds a dated entry to your diary, with an optional rating and like; if you had already marked the film watched, it counts as a rewatch. Diary is a supporter feature; you can hide it under Letterboxd actions on the configure page.",
       },
       {
+        q: "Do my other Stremio profiles log to my diary?",
+        a: "No. Auto-log to Diary is on for your main Stremio profile only. If your Stremio account is linked to Stremboxd, each profile has its own switch under Auto-log to Diary on the configure page. A new profile starts as a copy of your main one, so the first film watched on it may still reach your diary before Stremboxd turns it off there.",
+      },
+      {
+        q: "I installed Stremboxd by hand. Can I choose which Stremio profiles log to my diary?",
+        a: "Link your Stremio account under Accounts on the configure page. Until then, every profile that holds your Stremboxd address logs to your diary.",
+      },
+      {
         q: "What sort options are available inside a catalog?",
         a: "Every catalog supports filtering by genre (Action, Comedy, Drama… 30+ genres) and by decade (1920s through 2020s). Most catalogs also support sorting by: Recently Added, Oldest Added, Film Name, Release Date (newest or oldest), Average Rating (high or low), Popularity, Popularity This Week, Popularity This Month, Shortest, and Longest. Logged-in users additionally get Your Rating (high or low) and the Not Watched filter.",
       },
