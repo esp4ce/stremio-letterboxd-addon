@@ -47,3 +47,28 @@ export type TraktboxdMemberState = z.infer<typeof memberStateSchema>;
 export function readTraktboxdMemberState(accountId: string): Promise<TraktboxdMemberState> {
   return callTraktboxd('/member/state', { accountId }, memberStateSchema);
 }
+
+/**
+ * Why the service does not link a member. A refusal is an answer of its own: never to be confused
+ * with a service that could not be reached.
+ */
+const linkRefusalSchema = z.object({
+  status: z.literal('refused'),
+  reason: z.enum(['no-account', 'no-letterboxd', 'already-linked', 'authorization-expired', 'trakt-refused', 'trakt-account-taken']),
+});
+
+export type TraktLinkRefusal = z.infer<typeof linkRefusalSchema>['reason'];
+
+const linkStartSchema = z.union([z.object({ status: z.literal('started'), authorizeUrl: z.string().url() }), linkRefusalSchema]);
+
+/** Has the service prepare one link for this account: where to send the member, on Trakt. */
+export function startTraktLink(accountId: string): Promise<z.infer<typeof linkStartSchema>> {
+  return callTraktboxd('/link/start', { accountId }, linkStartSchema);
+}
+
+const linkCompletionSchema = z.union([z.object({ status: z.literal('linked') }), linkRefusalSchema]);
+
+/** Hands the service what the member's browser brought back from Trakt, for the account that started the link. */
+export function completeTraktLink(accountId: string, code: string, state: string): Promise<z.infer<typeof linkCompletionSchema>> {
+  return callTraktboxd('/link/complete', { accountId, code, state }, linkCompletionSchema);
+}

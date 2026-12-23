@@ -80,6 +80,8 @@ export const envSchema = z.object({
   // relay's opens nothing here. Optional: unset means its routes refuse every call.
   TRAKTBOXD_URL: z.string().url().optional(),
   TRAKTBOXD_SERVICE_SECRET: z.string().min(32, 'TRAKTBOXD_SERVICE_SECRET must be at least 32 characters').optional(),
+  // The Traktboxd site, on an address of its own. Always an allowed origin, like the Unseen site.
+  TRAKTBOXD_SITE_URL: z.string().url().default('https://trakt.stremboxd.com'),
   // Letterboxd average ratings on the posters of Supporters' catalogs served through Unseen
   // (esp4ce/unseen-core#18). Off by default; `off` stops every rating read for Unseen at once.
   // The relay has a switch of the same name: it stops pointing posters here.

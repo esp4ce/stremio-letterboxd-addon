@@ -32,26 +32,52 @@ export function linkIdentity(userId: string, provider: IdentityProvider, provide
     .run(userId, provider, providerUserId);
 }
 
-/** Every platform account linked to a Stremboxd Account: Letterboxd, then Stremio, then Nuvio. */
+/** Every platform account that signs a Stremboxd Account in: Letterboxd, then Stremio, then Nuvio. Never Trakt. */
 export function listIdentitiesOfUser(userId: string): Identity[] {
   const rows = getDb()
-    .prepare(`SELECT user_id, provider, provider_user_id FROM identities WHERE user_id = ?
+    .prepare(`SELECT user_id, provider, provider_user_id FROM identities WHERE user_id = ? AND provider != 'trakt'
      ORDER BY CASE provider WHEN 'letterboxd' THEN 0 WHEN 'stremio' THEN 1 ELSE 2 END, created_at`)
     .all(userId) as Array<{ user_id: string; provider: IdentityProvider; provider_user_id: string }>;
   return rows.map((row) => ({ userId: row.user_id, provider: row.provider, providerUserId: row.provider_user_id }));
 }
 
 /**
- * Detaches the account's identity on a platform, unless it is the account's last one: a Stremboxd
- * Account always keeps one to sign in with. Checked and done in one statement. True when detached.
+ * Detaches the account's identity on a platform, unless it is the last one it signs in with: a
+ * Stremboxd Account always keeps one, and Trakt signs nobody in, so it does not count. Checked and done in one statement. True when detached.
  */
 export function unlinkIdentityUnlessLast(userId: string, provider: IdentityProvider): boolean {
   return (
     getDb()
       .prepare(
         `DELETE FROM identities WHERE user_id = ? AND provider = ?
-         AND (SELECT COUNT(*) FROM identities WHERE user_id = ?) > 1`,
+         AND (SELECT COUNT(*) FROM identities WHERE user_id = ? AND provider != 'trakt') > 1`,
       )
       .run(userId, provider, userId).changes === 1
   );
+}
+
+/**
+ * The Trakt account linked to a Stremboxd Account. It is a Linked Identity that signs nobody in,
+ * so it is no IdentityProvider and is kept out of every reading above; the row holds no secret:
+ * the Trakt key stays with the Traktboxd service.
+ */
+export function findTraktIdentityOfUser(userId: string): string | null {
+  const id = getDb().prepare("SELECT provider_user_id FROM identities WHERE user_id = ? AND provider = 'trakt'").pluck().get(userId);
+  return typeof id === 'string' ? id : null;
+}
+
+/**
+ * Attaches a Trakt account to a Stremboxd Account, unless another account holds it or this account
+ * holds another one: checked and done in one transaction. Asking again for the same pair changes
+ * nothing.
+ */
+export function claimTraktIdentity(userId: string, traktUserId: string): 'linked' | 'held-by-another-account' | 'another-trakt-account-linked' {
+  const db = getDb();
+  return db.transaction(() => {
+    const holder = db.prepare("SELECT user_id FROM identities WHERE provider = 'trakt' AND provider_user_id = ?").pluck().get(traktUserId);
+    if (holder !== undefined) return holder === userId ? 'linked' : 'held-by-another-account';
+    if (findTraktIdentityOfUser(userId) !== null) return 'another-trakt-account-linked';
+    db.prepare("INSERT INTO identities (user_id, provider, provider_user_id) VALUES (?, 'trakt', ?)").run(userId, traktUserId);
+    return 'linked';
+  })();
 }

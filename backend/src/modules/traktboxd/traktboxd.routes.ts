@@ -1,0 +1,100 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { optionalAccountSessionMiddleware, readStremboxdSessionMember } from '../../middleware/auth.middleware.js';
+import { z } from 'zod';
+import { siteOnly } from '../../middleware/site-only.middleware.js';
+import { isMember, recordTimeZoneIfNone, type User } from '../../db/repositories/user.repository.js';
+import { isValidTimeZone } from '../native-sync/job-rules.js';
+import { completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, type TraktLinkRefusal } from './traktboxd-client.js';
+
+/**
+ * The member a request of the Traktboxd site is for: the Stremboxd Account signed in on the
+ * account pages, or else the one signed in on Stremboxd itself in this browser. Trakt signs nobody
+ * in, so there is no session of its own to open. Null when a reply was already sent.
+ */
+async function memberOf(request: FastifyRequest, reply: FastifyReply): Promise<User | null> {
+  await optionalAccountSessionMiddleware(request, reply);
+  if (reply.sent) return null;
+  const user = request.accountUser ?? (await readStremboxdSessionMember(request));
+  if (!user) {
+    await reply.status(401).send({ error: 'No active session', code: 'NO_SESSION' });
+    return null;
+  }
+  return user;
+}
+
+/** What Trakt sent the member's browser back with, and the browser's timezone. */
+const completionBodySchema = z.object({
+  code: z.string().min(1).max(2048),
+  state: z.string().min(1).max(256),
+  timezone: z.string().max(64).optional(),
+});
+
+/** What the member reads when a link is not made; nothing was kept. */
+const REFUSALS: Record<TraktLinkRefusal, { code: string; error: string }> = {
+  'no-account': { code: 'NO_SESSION', error: 'No active session' },
+  'no-letterboxd': { code: 'NO_LETTERBOXD', error: 'Link a Letterboxd account to your Stremboxd Account first' },
+  'already-linked': { code: 'ALREADY_LINKED', error: 'Trakt is already linked to your Stremboxd Account' },
+  'authorization-expired': { code: 'AUTHORIZATION_EXPIRED', error: 'This authorization is no longer valid: start again' },
+  'trakt-refused': { code: 'TRAKT_REFUSED', error: 'Trakt did not grant the authorization: start again' },
+  'trakt-account-taken': { code: 'TRAKT_ACCOUNT_TAKEN', error: 'This Trakt account is already linked to another Stremboxd Account' },
+};
+
+function sendRefusal(reply: FastifyReply, reason: TraktLinkRefusal) {
+  return reply.status(reason === 'no-account' ? 401 : 409).send(REFUSALS[reason]);
+}
+
+/**
+ * What the Traktboxd site asks: thin routes that find the member from their session, then carry
+ * the request to the Traktboxd service over the private network. No product rule lives here.
+ */
+export async function traktboxdRoutes(app: FastifyInstance) {
+  // Every route here is called by the sites alone.
+  app.addHook('preValidation', siteOnly);
+
+  // A service that cannot be reached is not a refusal: the member may try again shortly.
+  app.setErrorHandler((error, _request, reply) => {
+    if (!(error instanceof TraktboxdUnavailableError)) throw error;
+    return reply
+      .status(503)
+      .header('Retry-After', '30')
+      .send({ error: 'Traktboxd is unavailable, try again shortly', code: 'TRAKTBOXD_UNAVAILABLE' });
+  });
+
+  /** Who is signed in, as the site shows them: never an account id. */
+  app.get('/traktboxd/session', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    // Null while the service cannot say: never taken for a member who did not link.
+    const trakt = await readTraktboxdMemberState(user.id).catch((error: unknown) => {
+      if (error instanceof TraktboxdUnavailableError) return null;
+      throw error;
+    });
+    return { letterboxd: isMember(user) ? { username: user.letterboxd_username } : null, trakt: trakt && { linked: trakt.linked } };
+  });
+
+  /** Starts a link: the service prepares it, the member is sent to Trakt's own screen. */
+  app.post('/traktboxd/link/start', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    // Said here, before the service is asked: Trakt only joins an account that holds Letterboxd.
+    if (!isMember(user)) return sendRefusal(reply, 'no-letterboxd');
+    const answer = await startTraktLink(user.id);
+    if (answer.status === 'refused') return sendRefusal(reply, answer.reason);
+    return { authorizeUrl: answer.authorizeUrl };
+  });
+
+  /** Finishes a link with what Trakt sent the member back with; the service makes the exchange. */
+  app.post('/traktboxd/link/complete', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    const body = completionBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+    if (!isMember(user)) return sendRefusal(reply, 'no-letterboxd');
+    const answer = await completeTraktLink(user.id, body.data.code, body.data.state);
+    if (answer.status === 'refused') return sendRefusal(reply, answer.reason);
+    // A member who links from here may never have opened /configure, where a timezone is saved.
+    const { timezone } = body.data;
+    if (timezone && isValidTimeZone(timezone)) recordTimeZoneIfNone(user.id, timezone);
+    return { linked: true };
+  });
+}
