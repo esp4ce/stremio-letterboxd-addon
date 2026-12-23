@@ -192,6 +192,14 @@ export const memberIdCache = createCache<string>({
   ttl: 24 * 60 * 60 * 1000,
 });
 
+// Username (lowercased) → display name, for the catalog names of a public manifest.
+// `name: null` is a member upstream does not know (404), remembered so each manifest
+// does not ask again. Sized well above the members named in an hour.
+export const memberDisplayNameCache = createCache<{ name: string | null }>({
+  maxSize: 5000,
+  ttl: 60 * 60 * 1000,
+});
+
 // Public watchlist (configurable freshness, default 5 min)
 export const PUBLIC_WATCHLIST_FRESH_MS = cacheConfig.watchlistTtl;
 export const publicWatchlistCache = createCache<{ metas: StremioMeta[] }>({
@@ -538,6 +546,7 @@ export const allCaches = [
   { name: 'cinemetaMiss', cache: cinemetaMissCache },
   { name: 'userLists', cache: userListsCache },
   { name: 'memberId', cache: memberIdCache },
+  { name: 'memberDisplayName', cache: memberDisplayNameCache },
   { name: 'listName', cache: listNameCache },
   { name: 'listNotPublic', cache: listNotPublicCache },
   { name: 'contributorName', cache: contributorNameCache },
@@ -572,6 +581,7 @@ export function getCacheStats(): CacheStats {
     popularCatalog: { size: popularCatalogCache.size, max: popularCatalogCache.max },
     top250Catalog: { size: top250CatalogCache.size, max: top250CatalogCache.max },
     memberId: { size: memberIdCache.size, max: memberIdCache.max },
+    memberDisplayName: { size: memberDisplayNameCache.size, max: memberDisplayNameCache.max },
     publicWatchlist: { size: publicWatchlistCache.size, max: publicWatchlistCache.max },
     publicList: { size: publicListCache.size, max: publicListCache.max },
     publicContributor: { size: publicContributorCache.size, max: publicContributorCache.max },
