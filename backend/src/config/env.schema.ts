@@ -76,6 +76,10 @@ export const envSchema = z.object({
   // Optional: unset means the /unseen routes answer 503.
   RELAY_URL: z.string().url().optional(),
   RELAY_SERVICE_SECRET: z.string().min(32, 'RELAY_SERVICE_SECRET must be at least 32 characters').optional(),
+  // Traktboxd service, reached over Railway's private network, with a secret of its own: the
+  // relay's opens nothing here. Optional: unset means its routes refuse every call.
+  TRAKTBOXD_URL: z.string().url().optional(),
+  TRAKTBOXD_SERVICE_SECRET: z.string().min(32, 'TRAKTBOXD_SERVICE_SECRET must be at least 32 characters').optional(),
   // Letterboxd average ratings on the posters of Supporters' catalogs served through Unseen
   // (esp4ce/unseen-core#18). Off by default; `off` stops every rating read for Unseen at once.
   // The relay has a switch of the same name: it stops pointing posters here.

@@ -63,6 +63,14 @@ function isKnownRejected(user: Member): boolean {
   return rejected?.token === user.encrypted_refresh_token && Date.now() < rejected.until;
 }
 
+/**
+ * Whether upstream is known to have rejected the member's stored session, without asking it: true
+ * from the rejection until they sign in again, for as long as this process remembers it.
+ */
+export function isSessionKnownRejected(user: Member): boolean {
+  return isKnownRejected(user);
+}
+
 /** Trades the member's refresh token for a new client and caches it. */
 async function refreshClient(user: Member): Promise<AuthenticatedClient> {
   if (isKnownRejected(user)) throw new SessionExpiredError(user.id);
