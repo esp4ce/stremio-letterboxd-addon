@@ -176,6 +176,14 @@ export function purgeJobs(now: Date): number {
   return result.changes;
 }
 
+/**
+ * Drops the Follow viewings of a member that are not written: those still queued, and those given
+ * up. One being written is left to end, and those written stay until their day is purged.
+ */
+export function dropUnwrittenFollowJobs(userId: string): number {
+  return getDb().prepare(`DELETE FROM native_sync_jobs WHERE user_id = ? AND source = 'follow' AND status IN ('pending', 'failed')`).run(userId).changes;
+}
+
 export function resetStaleProcessing(): number {
   return getDb().prepare(`UPDATE native_sync_jobs SET status = 'pending' WHERE status = 'processing'`).run().changes;
 }

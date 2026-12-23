@@ -6,9 +6,11 @@ import { errorHandler } from '../../middleware/error-handler.js';
 import { isMember, recordTimeZoneIfNone, type User } from '../../db/repositories/user.repository.js';
 import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
-import { changeFollow, completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
+import { changeFollow, completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
+import { findTraktIdentityOfUser, unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
-import { findFollowJobsWaiting, wakeFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
+import { traktKeyIdsOf } from './trakt-unlinks-due.js';
+import { dropUnwrittenFollowJobs, findFollowJobsWaiting, wakeFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
 import { WAITING_FOR_SESSION } from '../native-sync/native-sync.worker.js';
 
 /** What is known here of the member, said to the service with each question about their Follow. */
@@ -88,9 +90,13 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     const sessionExpired = isMember(user) && letterboxdSessionExpired(user);
     if (!sessionExpired) wakeFollowJobsWaiting(user.id, WAITING_FOR_SESSION, new Date());
     const waiting = sessionExpired ? findFollowJobsWaiting(user.id, WAITING_FOR_SESSION) : null;
+    // Unlinking can be done here for whoever has something to unlink: a member the service says is
+    // linked, or one whose Trakt Linked Identity is still held here after the service unlinked and
+    // its answer was lost. Asking again then finishes it.
+    const canUnlink = trakt !== null && (trakt.linked || findTraktIdentityOfUser(user.id) !== null);
     return {
       letterboxd: isMember(user) ? { username: user.letterboxd_username } : null,
-      trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }), ...(trakt.follow && { follow: trakt.follow }) },
+      trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }), ...(trakt.follow && { follow: trakt.follow }), ...(canUnlink && { canUnlink: true }) },
       ...(waiting && { waiting: { viewings: waiting.count, since: waiting.since } }),
     };
   });
@@ -119,6 +125,22 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     const { timezone } = body.data;
     if (timezone && isValidTimeZone(timezone)) recordTimeZoneIfNone(user.id, timezone);
     return { linked: true };
+  });
+
+  /**
+   * Unlinks Trakt: the service revokes the member's Trakt key and deletes it with all it keeps for
+   * them, then the Trakt Linked Identity leaves their Stremboxd Account. Nothing on Letterboxd is
+   * removed or changed. A service that cannot be reached changes nothing here: the member tries again.
+   */
+  app.post('/traktboxd/unlink', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    // Every id must be unlinked before anything changes here: short of that, the member asks again.
+    for (const id of traktKeyIdsOf(user.id)) await unlinkTrakt(id);
+    unlinkTraktIdentity(user.id);
+    // Unlinking stops Follow: what it handed over and is not written yet is not written afterwards.
+    dropUnwrittenFollowJobs(user.id);
+    return { unlinked: true };
   });
 
   // The member pauses Follow, or takes it up again: the service does it, and says where Follow then stands.

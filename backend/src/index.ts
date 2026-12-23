@@ -6,6 +6,7 @@ import { initDb, closeDb, getDb } from './db/index.js';
 import { backupOptionsFromEnv, startBackupScheduler } from './lib/backup.js';
 import { startNativeSyncWorker } from './modules/native-sync/native-sync.worker.js';
 import { startWatchedLibraryWorker } from './modules/watched-library/watched-library.service.js';
+import { startTraktUnlinkRetries } from './modules/traktboxd/trakt-unlinks-due.js';
 import { startCinemetaCallLog } from './modules/stremio/cinemeta-calls.js';
 import { startAccessLog } from './lib/access-counts.js';
 import { config, catalogConfig } from './config/index.js';
@@ -60,6 +61,7 @@ async function main() {
   const stopBackups = startBackupScheduler(getDb, backupOptionsFromEnv(config));
   const stopNativeSync = startNativeSyncWorker();
   const stopWatchedLibrary = startWatchedLibraryWorker();
+  const stopTraktUnlinkRetries = startTraktUnlinkRetries();
   const stopCinemetaCallLog = startCinemetaCallLog();
   const stopAccessLog = startAccessLog();
 
@@ -78,6 +80,8 @@ async function main() {
     clearInterval(eventPurgeTimer);
     stopBackups();
     stopWatchedLibrary();
+    // Not waited for: a try cut short is made again after the restart.
+    void stopTraktUnlinkRetries();
     stopCinemetaCallLog();
     stopAccessLog();
     const nativeSyncStopped = stopNativeSync();
