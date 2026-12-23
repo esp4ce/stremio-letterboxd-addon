@@ -35,6 +35,29 @@ export function faqAnchor(sections: FAQSection[], hash: string): { section: numb
   return { section: 0, item: null };
 }
 
+/** A question as the page lists it: `index` is its place among the questions shown, null when it is not shown. */
+export interface FAQEntry {
+  item: FAQItem;
+  category: string;
+  index: number | null;
+}
+
+/**
+ * Every question of every section, in order: the page serves them all, so a search engine reads
+ * the whole FAQ in its HTML. The ones shown are the current section's or, under a search, the
+ * matches of every section.
+ */
+export function faqEntries(sections: FAQSection[], current: number, query: string): FAQEntry[] {
+  const q = query.trim().toLowerCase();
+  let shown = 0;
+  return sections.flatMap((section, sectionIndex) =>
+    section.items.map((item) => {
+      const visible = q ? `${item.q} ${answerText(item)}`.toLowerCase().includes(q) : sectionIndex === current;
+      return { item, category: section.title, index: visible ? shown++ : null };
+    }),
+  );
+}
+
 /** A site's FAQ as schema.org FAQPage structured data, every question of every section. */
 export function faqJsonLd(sections: FAQSection[]) {
   return {
