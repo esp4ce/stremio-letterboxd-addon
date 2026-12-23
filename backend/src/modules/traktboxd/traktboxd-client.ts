@@ -13,11 +13,16 @@ export class TraktboxdUnavailableError extends Error {
   }
 }
 
-/** How long a call may take before the service counts as unavailable. */
-const CALL_TIMEOUT_MS = 15_000;
+/**
+ * How long the service is waited for, in ms, before it counts as unavailable. Unlinking is waited
+ * for longer than any other call: the service may itself wait on Trakt twice before it answers,
+ * for a key renewal under way and then for the revocation, up to 10 s each. Kept together so a
+ * test can shorten them rather than wait for real.
+ */
+export const traktboxdWaits = { call: 15_000, unlink: 30_000 };
 
 /** Posts to the service and returns its answer, checked against `schema`. Throws TraktboxdUnavailableError, and nothing else. */
-async function callTraktboxd<T>(path: string, body: unknown, schema: z.ZodType<T>): Promise<T> {
+async function callTraktboxd<T>(path: string, body: unknown, schema: z.ZodType<T>, waitMs: number = traktboxdWaits.call): Promise<T> {
   const { url, serviceSecret } = traktboxdConfig;
   if (!url || !serviceSecret) throw new TraktboxdUnavailableError();
 
@@ -27,7 +32,7 @@ async function callTraktboxd<T>(path: string, body: unknown, schema: z.ZodType<T
       method: 'POST',
       headers: { authorization: `Bearer ${serviceSecret}`, 'content-type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      signal: AbortSignal.timeout(waitMs),
     });
     if (!response.ok) throw new TraktboxdUnavailableError();
     answer = await response.json();
@@ -107,7 +112,7 @@ const unlinkSchema = z.object({ status: z.literal('unlinked') });
  * keeps for them. Answered the same when it held nothing of them, so asking again is harmless.
  */
 export async function unlinkTrakt(accountId: string): Promise<void> {
-  await callTraktboxd('/unlink', { accountId }, unlinkSchema);
+  await callTraktboxd('/unlink', { accountId }, unlinkSchema, traktboxdWaits.unlink);
 }
 
 const followChangeSchema = z.union([z.object({ status: z.literal('done'), follow: followStateSchema }), z.object({ status: z.literal('refused'), reason: z.enum(['not-linked']) })]);

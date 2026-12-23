@@ -7,7 +7,7 @@ import { isMember, recordTimeZoneIfNone, type User } from '../../db/repositories
 import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { changeFollow, completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
-import { unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
+import { findTraktIdentityOfUser, unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 import { dropUnwrittenFollowJobs, findFollowJobsWaiting, wakeFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
 import { WAITING_FOR_SESSION } from '../native-sync/native-sync.worker.js';
@@ -89,10 +89,13 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     const sessionExpired = isMember(user) && letterboxdSessionExpired(user);
     if (!sessionExpired) wakeFollowJobsWaiting(user.id, WAITING_FOR_SESSION, new Date());
     const waiting = sessionExpired ? findFollowJobsWaiting(user.id, WAITING_FOR_SESSION) : null;
+    // Unlinking can be done here for whoever has something to unlink: a member the service says is
+    // linked, or one whose Trakt Linked Identity is still held here after the service unlinked and
+    // its answer was lost. Asking again then finishes it.
+    const canUnlink = trakt !== null && (trakt.linked || findTraktIdentityOfUser(user.id) !== null);
     return {
       letterboxd: isMember(user) ? { username: user.letterboxd_username } : null,
-      // `canUnlink`: said to a linked member, so the site offers to unlink only where it can be done.
-      trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }), ...(trakt.follow && { follow: trakt.follow }), ...(trakt.linked && { canUnlink: true }) },
+      trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }), ...(trakt.follow && { follow: trakt.follow }), ...(canUnlink && { canUnlink: true }) },
       ...(waiting && { waiting: { viewings: waiting.count, since: waiting.since } }),
     };
   });
