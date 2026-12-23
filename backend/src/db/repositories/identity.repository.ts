@@ -66,6 +66,11 @@ export function findTraktIdentityOfUser(userId: string): string | null {
   return typeof id === 'string' ? id : null;
 }
 
+/** Detaches the Trakt account of a Stremboxd Account. Trakt signs nobody in, so it is never the last identity. True when one was detached. */
+export function unlinkTraktIdentity(userId: string): boolean {
+  return getDb().prepare("DELETE FROM identities WHERE user_id = ? AND provider = 'trakt'").run(userId).changes > 0;
+}
+
 /**
  * Attaches a Trakt account to a Stremboxd Account, unless another account holds it or this account
  * holds another one: checked and done in one transaction. Asking again for the same pair changes

@@ -100,6 +100,16 @@ export function completeTraktLink(accountId: string, code: string, state: string
   return callTraktboxd('/link/complete', { accountId, code, state }, linkCompletionSchema);
 }
 
+const unlinkSchema = z.object({ status: z.literal('unlinked') });
+
+/**
+ * Has the service unlink a member: it revokes their Trakt key and deletes it with everything it
+ * keeps for them. Answered the same when it held nothing of them, so asking again is harmless.
+ */
+export async function unlinkTrakt(accountId: string): Promise<void> {
+  await callTraktboxd('/unlink', { accountId }, unlinkSchema);
+}
+
 const followChangeSchema = z.union([z.object({ status: z.literal('done'), follow: followStateSchema }), z.object({ status: z.literal('refused'), reason: z.enum(['not-linked']) })]);
 
 /** Has the service pause a member's Follow, or take it up again, and returns where it then stands. */

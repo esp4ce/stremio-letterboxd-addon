@@ -6,7 +6,8 @@ import { errorHandler } from '../../middleware/error-handler.js';
 import { isMember, recordTimeZoneIfNone, type User } from '../../db/repositories/user.repository.js';
 import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
-import { changeFollow, completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
+import { changeFollow, completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
+import { unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 import { findFollowJobsWaiting, wakeFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
 import { WAITING_FOR_SESSION } from '../native-sync/native-sync.worker.js';
@@ -119,6 +120,19 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     const { timezone } = body.data;
     if (timezone && isValidTimeZone(timezone)) recordTimeZoneIfNone(user.id, timezone);
     return { linked: true };
+  });
+
+  /**
+   * Unlinks Trakt: the service revokes the member's Trakt key and deletes it with all it keeps for
+   * them, then the Trakt Linked Identity leaves their Stremboxd Account. Nothing on Letterboxd is
+   * touched. A service that cannot be reached changes nothing here: the member tries again.
+   */
+  app.post('/traktboxd/unlink', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    await unlinkTrakt(user.id);
+    unlinkTraktIdentity(user.id);
+    return { unlinked: true };
   });
 
   // The member pauses Follow, or takes it up again: the service does it, and says where Follow then stands.
