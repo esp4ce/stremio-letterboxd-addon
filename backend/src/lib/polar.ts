@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { requirePolarConfig, type ResolvedPolarConfig } from '../config/index.js';
+import { config, requirePolarConfig, type ResolvedPolarConfig } from '../config/index.js';
 import { createChildLogger } from './logger.js';
 
 const POLAR_API_BASE = {
@@ -32,7 +32,7 @@ export class PolarApiError extends Error {
   }
 }
 
-type PolarOperation = 'checkout' | 'customer_session' | 'customer_state' | 'order_count';
+type PolarOperation = 'checkout' | 'customer_session' | 'customer_state' | 'order_count' | 'metrics';
 type PolarOutcome = 'ok' | 'not_found' | 'http_4xx' | 'http_5xx' | 'network';
 
 // Successful calls are not logged one by one: a per-minute summary gives the real call rate.
@@ -66,14 +66,15 @@ async function polarRequest(
   method: 'GET' | 'POST',
   path: string,
   body?: unknown,
+  // The billing token unless another one is given (the read-only one of the owner's figures).
+  accessToken: string = requirePolarConfig().accessToken,
 ): Promise<Response> {
-  const polar = requirePolarConfig();
   let response: Response;
   try {
-    response = await fetch(`${POLAR_API_BASE[polar.server]}${path}`, {
+    response = await fetch(`${POLAR_API_BASE[config.POLAR_SERVER]}${path}`, {
       method,
       headers: {
-        Authorization: `Bearer ${polar.accessToken}`,
+        Authorization: `Bearer ${accessToken}`,
         Accept: 'application/json',
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
@@ -180,4 +181,54 @@ export function countFounderSeatsSold(): Promise<number> {
     ['status', 'paid'],
     ['status', 'partially_refunded'],
   ]);
+}
+
+const amount = z.number().nullable().transform((value) => value ?? 0);
+const metricsResponseSchema = z.object({
+  periods: z.array(
+    z.object({
+      timestamp: z.string(),
+      net_revenue: amount,
+      net_cumulative_revenue: amount,
+      one_time_products_net_revenue: amount,
+      new_subscriptions_net_revenue: amount,
+      renewed_subscriptions_net_revenue: amount,
+    }),
+  ),
+});
+
+/** One month of Polar's own accounts, in cents of the organization's currency. */
+export type NetRevenueMonth = z.infer<typeof metricsResponseSchema>['periods'][number];
+
+const NET_REVENUE_METRICS = [
+  'net_revenue',
+  'net_cumulative_revenue',
+  'one_time_products_net_revenue',
+  'new_subscriptions_net_revenue',
+  'renewed_subscriptions_net_revenue',
+] as const;
+
+/**
+ * Net revenue (after Polar's fees and sales tax, the "Net" of Polar's Finance page) month by
+ * month, oldest first, the months being those of `timezone`. The cumulative figure counts every
+ * sale since the first one, whatever the range asked.
+ */
+export async function getNetRevenueByMonth(params: {
+  accessToken: string;
+  startDate: string;
+  endDate: string;
+  timezone: string;
+}): Promise<NetRevenueMonth[]> {
+  const query = new URLSearchParams([
+    ['start_date', params.startDate],
+    ['end_date', params.endDate],
+    ['interval', 'month'],
+    ['timezone', params.timezone],
+    ...NET_REVENUE_METRICS.map((metric): [string, string] => ['metrics', metric]),
+  ]);
+  const response = await polarRequest('metrics', 'GET', `/v1/metrics/?${query.toString()}`, undefined, params.accessToken);
+  if (!response.ok) {
+    throw new PolarApiError('metrics lookup', response.status);
+  }
+  return metricsResponseSchema.parse(await response.json()).periods;
 }

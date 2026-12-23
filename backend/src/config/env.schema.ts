@@ -34,6 +34,16 @@ export const envSchema = z.object({
   POLAR_PRODUCT_ID_FOUNDER: z.string().min(1).optional(),
   POLAR_FOUNDER_BENEFIT_ID: z.string().min(1).optional(),
   POLAR_SERVER: z.enum(['production', 'sandbox']).default('production'),
+  // The owner's own figures (modules/owner-stats), read by a client that can send no header: the
+  // path is the secret, so the route exists only when it is set. 43 URL-safe characters or more
+  // (32 random bytes), which the request log masks as an encoded segment.
+  OWNER_STATS_PATH: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43,128}$/, 'OWNER_STATS_PATH must be 43 to 128 URL-safe characters (A-Z a-z 0-9 _ -)')
+    .optional(),
+  // A read-only Polar token with the metrics:read scope alone, for those figures. Unset, they
+  // carry no revenue.
+  POLAR_STATS_TOKEN: z.string().min(1).optional(),
   FRONTEND_URL: z.string().url().default('https://stremboxd.com'),
   // The Unseen site, served from its own address by the same frontend. Always an allowed origin.
   UNSEEN_SITE_URL: z.string().url().default('https://unseen.stremboxd.com'),
