@@ -1,4 +1,5 @@
 import { getDb } from '../index.js';
+import { dropUnwrittenFollowJobs } from './native-sync-job.repository.js';
 
 /** A platform whose account can sign a member in to their Stremboxd Account. */
 export type IdentityProvider = 'letterboxd' | 'stremio' | 'nuvio';
@@ -74,7 +75,7 @@ export function unlinkTraktIdentity(userId: string): boolean {
 /**
  * Attaches a Trakt account to a Stremboxd Account, unless another account holds it or this account
  * holds another one: checked and done in one transaction. Asking again for the same pair changes
- * nothing.
+ * nothing, and keeps what Follow handed over.
  */
 export function claimTraktIdentity(userId: string, traktUserId: string): 'linked' | 'held-by-another-account' | 'another-trakt-account-linked' {
   const db = getDb();
@@ -82,6 +83,9 @@ export function claimTraktIdentity(userId: string, traktUserId: string): 'linked
     const holder = db.prepare("SELECT user_id FROM identities WHERE provider = 'trakt' AND provider_user_id = ?").pluck().get(traktUserId);
     if (holder !== undefined) return holder === userId ? 'linked' : 'held-by-another-account';
     if (findTraktIdentityOfUser(userId) !== null) return 'another-trakt-account-linked';
+    // A new link starts afresh: a viewing Follow handed over under an earlier one, still unwritten
+    // because its write failed as the member unlinked, is not written under this one.
+    dropUnwrittenFollowJobs(userId);
     db.prepare("INSERT INTO identities (user_id, provider, provider_user_id) VALUES (?, 'trakt', ?)").run(userId, traktUserId);
     return 'linked';
   })();
