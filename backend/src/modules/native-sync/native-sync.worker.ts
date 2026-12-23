@@ -129,7 +129,8 @@ export async function processNextJob(now: Date = new Date()): Promise<'idle' | '
         return 'processed';
       }
       scheduleRetryKeepingAttempts(job.id, new Date(now.getTime() + SESSION_RETRY_MS), WAITING_FOR_SESSION);
-      logger.warn({ userId: job.userId, reason: WAITING_FOR_SESSION }, 'Follow viewing waits for the Letterboxd session');
+      // Said once, when it starts to wait: it is tried every hour for up to 30 days.
+      if (job.lastError !== WAITING_FOR_SESSION) logger.warn({ userId: job.userId, reason: WAITING_FOR_SESSION }, 'Follow viewing waits for the Letterboxd session');
       return 'processed';
     }
     const outage = failure instanceof RetryableError && failure.reason === 'entitlement_unavailable';

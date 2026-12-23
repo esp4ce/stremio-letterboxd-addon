@@ -193,3 +193,10 @@ export function findFollowJobsWaiting(userId: string, waitingWith: string): { co
     .get(userId, waitingWith) as { n: number; since: string | null };
   return row.n > 0 && row.since !== null ? { count: row.n, since: row.since } : null;
 }
+
+/** Has the Follow viewings of a member that wait for their Letterboxd session be tried now, not at their next hourly try. */
+export function wakeFollowJobsWaiting(userId: string, waitingWith: string, now: Date): void {
+  getDb()
+    .prepare(`UPDATE native_sync_jobs SET next_attempt_at = ? WHERE user_id = ? AND source = 'follow' AND status = 'pending' AND last_error = ? AND next_attempt_at > ?`)
+    .run(now.toISOString(), userId, waitingWith, now.toISOString());
+}

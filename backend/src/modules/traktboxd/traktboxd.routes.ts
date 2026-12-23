@@ -8,7 +8,7 @@ import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { changeFollow, completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
-import { findFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
+import { findFollowJobsWaiting, wakeFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
 import { WAITING_FOR_SESSION } from '../native-sync/native-sync.worker.js';
 
 /** What is known here of the member, said to the service with each question about their Follow. */
@@ -83,7 +83,11 @@ export async function traktboxdRoutes(app: FastifyInstance) {
       throw error;
     });
     // Viewings Follow handed over that wait for the member to sign in to Letterboxd again: only the queue here knows of them.
-    const waiting = findFollowJobsWaiting(user.id, WAITING_FOR_SESSION);
+    // Once the session is no longer known to be expired they are not told of: they are tried now
+    // instead, and wait again if the session turns out to be expired still.
+    const sessionExpired = isMember(user) && letterboxdSessionExpired(user);
+    if (!sessionExpired) wakeFollowJobsWaiting(user.id, WAITING_FOR_SESSION, new Date());
+    const waiting = sessionExpired ? findFollowJobsWaiting(user.id, WAITING_FOR_SESSION) : null;
     return {
       letterboxd: isMember(user) ? { username: user.letterboxd_username } : null,
       trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }), ...(trakt.follow && { follow: trakt.follow }) },
