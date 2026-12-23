@@ -1,5 +1,6 @@
 import {
   findIdentityOfUser,
+  findTraktIdentityOfUser,
   listIdentitiesOfUser,
   unlinkIdentityUnlessLast,
   type IdentityProvider,
@@ -10,6 +11,9 @@ import { invalidateUserCatalogs, userClientCache, watchedImdbCache } from '../..
 import { createChildLogger } from '../../lib/logger.js';
 import { forgetEntitlement } from '../billing/billing.service.js';
 import { forgetNuvioAccount, forgetStremioMember } from '../unseen/relay-client.js';
+import { TraktboxdUnavailableError, unlinkTrakt } from '../traktboxd/traktboxd-client.js';
+import { queueTraktUnlink } from '../../db/repositories/trakt-unlink.repository.js';
+import { getDb } from '../../db/index.js';
 
 const logger = createChildLogger('account');
 
@@ -46,6 +50,20 @@ async function leaveUnseenOnNuvio(nuvioUserId: string): Promise<void> {
   }
 }
 
+/**
+ * Trakt leaves with the account: the Traktboxd service revokes the member's Trakt key and deletes
+ * all it keeps for them. False when the service could not be reached: that never stops a deletion.
+ */
+async function leaveTraktboxd(userId: string): Promise<boolean> {
+  try {
+    await unlinkTrakt(userId);
+    return true;
+  } catch (error) {
+    if (!(error instanceof TraktboxdUnavailableError)) throw error;
+    return false;
+  }
+}
+
 /** What is kept in memory of the account's Letterboxd data: its client and its catalogs. */
 function forgetLetterboxdData(userId: string): void {
   userClientCache.delete(userId);
@@ -77,19 +95,27 @@ export async function unlinkIdentity(user: User, provider: IdentityProvider): Pr
 
 /**
  * Deletes the member's Stremboxd Account: Stremio leaves Unseen first (Restore, then the relay
- * forgets it), the relay forgets the Nuvio session, then the account goes with everything kept
- * for it. When the Restore fails nothing is deleted, unless Stremio no longer takes the key (see
- * leaveUnseenOnStremio). A subscription is not cancelled: the member
- * cancels it themselves.
+ * forgets it), the relay forgets the Nuvio session, Trakt is unlinked by the Traktboxd service,
+ * then the account goes with everything kept for it. When the Restore fails nothing is deleted,
+ * unless Stremio no longer takes the key (see leaveUnseenOnStremio). A Traktboxd service that
+ * cannot be reached stops nothing: it is asked again afterwards (see finishTraktUnlinks). A
+ * subscription is not cancelled: the member cancels it themselves.
  */
 export async function deleteAccount(user: User): Promise<void> {
   const stremio = findIdentityOfUser(user.id, 'stremio');
   const nuvio = findIdentityOfUser(user.id, 'nuvio');
   if (stremio) await leaveUnseenOnStremio(stremio.providerUserId);
   if (nuvio) await leaveUnseenOnNuvio(nuvio.providerUserId);
+  // Trakt is unlinked once nothing can stop the deletion any more, and before the account goes.
+  const traktLeft = findTraktIdentityOfUser(user.id) !== null && !(await leaveTraktboxd(user.id));
 
   const absorbed = listAbsorbedIds(user.id);
-  deleteUser(user.id);
+  // In one write: an account the service did not unlink is never deleted without its id being
+  // kept for the service to be asked again.
+  getDb().transaction(() => {
+    if (traktLeft) queueTraktUnlink(user.id);
+    deleteUser(user.id);
+  })();
   forgetLetterboxdData(user.id);
   for (const id of [user.id, ...absorbed]) forgetEntitlement(id);
   logger.info({ stremio: Boolean(stremio), nuvio: Boolean(nuvio) }, 'Account deleted');
