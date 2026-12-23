@@ -74,10 +74,15 @@ export function requirePolarConfig(): ResolvedPolarConfig {
 
 /**
  * Origins allowed to call the API with the session cookies: CORS_ORIGIN, plus the Unseen site's
- * own address, which the same frontend serves (so a new address needs no second setting).
+ * own address, which the same frontend serves (so a new address needs no second setting), and the
+ * Traktboxd site's.
  */
 export const corsOrigins = [
-  ...new Set([...config.CORS_ORIGIN.split(',').map((o) => o.trim()), new URL(config.UNSEEN_SITE_URL).origin]),
+  ...new Set([
+    ...config.CORS_ORIGIN.split(',').map((o) => o.trim()),
+    new URL(config.UNSEEN_SITE_URL).origin,
+    new URL(config.TRAKTBOXD_SITE_URL).origin,
+  ]),
 ];
 
 /** Who the backend serves besides the two sites: see the settings' own comments in env.schema.ts. */
@@ -113,6 +118,11 @@ export const serverConfig = {
 export const relayConfig = {
   url: config.RELAY_URL,
   serviceSecret: config.RELAY_SERVICE_SECRET,
+} as const;
+
+export const traktboxdConfig = {
+  url: config.TRAKTBOXD_URL,
+  serviceSecret: config.TRAKTBOXD_SERVICE_SECRET,
 } as const;
 
 /** Ratings on Unseen posters: read only while the switch is on (UNSEEN_POSTER_RATINGS). */
