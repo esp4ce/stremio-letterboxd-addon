@@ -5,7 +5,14 @@ import { siteOnly } from '../../middleware/site-only.middleware.js';
 import { errorHandler } from '../../middleware/error-handler.js';
 import { isMember, recordTimeZoneIfNone, type User } from '../../db/repositories/user.repository.js';
 import { isValidTimeZone } from '../native-sync/job-rules.js';
-import { completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, type TraktLinkRefusal } from './traktboxd-client.js';
+import { getEntitlementStatus } from '../billing/billing.service.js';
+import { changeFollow, completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, type SupporterAccess, type TraktLinkRefusal } from './traktboxd-client.js';
+
+/** Whether the member is a Supporter, as billing has it now: null for a "no" it could not confirm. */
+async function supporterAccessOf(user: User): Promise<SupporterAccess> {
+  const { entitled, trustworthy } = await getEntitlementStatus(user.id);
+  return entitled || trustworthy ? entitled : null;
+}
 
 /**
  * The member a request of the Traktboxd site is for: the Stremboxd Account signed in on the
@@ -67,11 +74,11 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     const user = await memberOf(request, reply);
     if (!user) return reply;
     // Null while the service cannot say: never taken for a member who did not link.
-    const trakt = await readTraktboxdMemberState(user.id).catch((error: unknown) => {
+    const trakt = await readTraktboxdMemberState(user.id, await supporterAccessOf(user)).catch((error: unknown) => {
       if (error instanceof TraktboxdUnavailableError) return null;
       throw error;
     });
-    return { letterboxd: isMember(user) ? { username: user.letterboxd_username } : null, trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }) } };
+    return { letterboxd: isMember(user) ? { username: user.letterboxd_username } : null, trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }), ...(trakt.follow && { follow: trakt.follow }) } };
   });
 
   /** Starts a link: the service prepares it, the member is sent to Trakt's own screen. */
@@ -99,4 +106,15 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     if (timezone && isValidTimeZone(timezone)) recordTimeZoneIfNone(user.id, timezone);
     return { linked: true };
   });
+
+  // The member pauses Follow, or takes it up again: the service does it, and says where Follow then stands.
+  for (const action of ['pause', 'resume'] as const) {
+    app.post(`/traktboxd/follow/${action}`, { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+      const user = await memberOf(request, reply);
+      if (!user) return reply;
+      const answer = await changeFollow(action, user.id, await supporterAccessOf(user));
+      if (answer.status === 'refused') return reply.status(409).send({ code: 'NOT_LINKED', error: 'Trakt is not linked to your Stremboxd Account' });
+      return { follow: answer.follow };
+    });
+  }
 }
