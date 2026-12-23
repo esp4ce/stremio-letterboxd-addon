@@ -74,7 +74,26 @@ export interface OwnerUserStats {
   active_7d: number;
   total: number;
   total_by_tier: { public: number; linked: number };
+  /**
+   * The same counts by tier: t1 only gave a username on the configure page, t2 signed in. The
+   * tier is the one the account has now: one that gave a username and signed in later is t2.
+   */
+  by_tier: {
+    new_today: TierCount;
+    new_7d: Array<{ day: string } & TierCount>;
+    new_7d_total: TierCount;
+    new_month: TierCount;
+    total: TierCount;
+  };
 }
+
+export interface TierCount {
+  t1: number;
+  t2: number;
+}
+
+const noOne = (): TierCount => ({ t1: 0, t2: 0 });
+const sumOf = ({ t1, t2 }: TierCount): number => t1 + t2;
 
 export function getOwnerUserStats(now: Date): OwnerUserStats {
   const db = getDb();
@@ -85,25 +104,36 @@ export function getOwnerUserStats(now: Date): OwnerUserStats {
 
   // datetime() reads both spellings the column holds (SQLite's own and ISO 8601).
   const joined = db
-    .prepare('SELECT created_at FROM users WHERE datetime(created_at) >= datetime(?)')
-    .all(startOfOwnerDay(earliest).toISOString()) as Array<{ created_at: string }>;
+    .prepare('SELECT created_at, tier FROM users WHERE datetime(created_at) >= datetime(?)')
+    .all(startOfOwnerDay(earliest).toISOString()) as Array<{ created_at: string; tier: number }>;
 
-  const perDay = new Map<string, number>();
-  for (const { created_at } of joined) {
+  const perDay = new Map<string, TierCount>();
+  for (const { created_at, tier } of joined) {
     // SQLite's own spelling carries no zone: it is UTC.
     const instant = new Date(/[zZ]|[+-]\d\d:\d\d$/.test(created_at) ? created_at : `${created_at.replace(' ', 'T')}Z`);
     const day = ownerDayOf(instant);
-    perDay.set(day, (perDay.get(day) ?? 0) + 1);
+    const count = perDay.get(day) ?? noOne();
+    count[tier === 1 ? 't1' : 't2'] += 1;
+    perDay.set(day, count);
   }
 
   const series = Array.from({ length: SERIES_DAYS }, (_, index) => {
     const day = shiftDay(firstSeriesDay, index);
-    return { day, count: perDay.get(day) ?? 0 };
+    return { day, ...(perDay.get(day) ?? noOne()) };
   });
-  let newMonth = 0;
-  for (const [day, count] of perDay) {
-    if (day >= firstMonthDay && day <= today) newMonth += count;
+  const week = noOne();
+  for (const { t1, t2 } of series) {
+    week.t1 += t1;
+    week.t2 += t2;
   }
+  const month = noOne();
+  for (const [day, count] of perDay) {
+    if (day >= firstMonthDay && day <= today) {
+      month.t1 += count.t1;
+      month.t2 += count.t2;
+    }
+  }
+  const newToday = perDay.get(today) ?? noOne();
 
   // The dashboard's own definition of an active member: one with an event in the window.
   const { count: active } = db
@@ -113,13 +143,20 @@ export function getOwnerUserStats(now: Date): OwnerUserStats {
   const totals = getTotalUniqueUsers();
   return {
     status: 'ok',
-    new_today: perDay.get(today) ?? 0,
-    new_7d: series,
-    new_7d_total: series.reduce((sum, entry) => sum + entry.count, 0),
-    new_month: newMonth,
+    new_today: sumOf(newToday),
+    new_7d: series.map((entry) => ({ day: entry.day, count: sumOf(entry) })),
+    new_7d_total: sumOf(week),
+    new_month: sumOf(month),
     active_7d: active,
     total: totals.total,
     total_by_tier: { public: totals.tier1, linked: totals.tier2 },
+    by_tier: {
+      new_today: newToday,
+      new_7d: series,
+      new_7d_total: week,
+      new_month: month,
+      total: { t1: totals.tier1, t2: totals.tier2 },
+    },
   };
 }
 
@@ -132,7 +169,20 @@ export type OwnerRevenueStats =
   | ({ status: 'ok' | 'stale'; as_of: string; currency: string } & OwnerRevenueFigures)
   | { status: 'unavailable'; as_of: null; currency: string };
 
-let lastRevenue: { figures: OwnerRevenueFigures; readAt: number } | null = null;
+export interface OwnerSupporterCounts {
+  /** Subscriptions running now, the free ones included. */
+  supporters: number;
+  /** Those of them not set to end with their period. */
+  supporters_renewing: number;
+  /** One-time purchases, over the same days as the revenue shares: the Founder seats sold. */
+  founders: number;
+}
+
+export type OwnerSupporterStats =
+  | ({ status: 'ok' | 'stale'; as_of: string } & OwnerSupporterCounts)
+  | { status: 'unavailable'; as_of: null };
+
+let lastRevenue: { figures: OwnerRevenueFigures; counts: OwnerSupporterCounts; readAt: number } | null = null;
 let lastRevenueAttemptAt = 0;
 
 /** Forget the revenue read from Polar (tests). */
@@ -141,7 +191,10 @@ export function clearOwnerRevenueCache(): void {
   lastRevenueAttemptAt = 0;
 }
 
-async function readRevenue(accessToken: string, now: Date): Promise<OwnerRevenueFigures> {
+async function readRevenue(
+  accessToken: string,
+  now: Date,
+): Promise<{ figures: OwnerRevenueFigures; counts: OwnerSupporterCounts }> {
   const today = ownerDayOf(now);
   const months = await getNetRevenueByMonth({
     accessToken,
@@ -154,14 +207,21 @@ async function readRevenue(accessToken: string, now: Date): Promise<OwnerRevenue
   const last = months.at(-1);
   const current = last && ownerDayOf(new Date(last.timestamp)).slice(0, 7) === period ? last : undefined;
   return {
-    month: { period, net_cents: current?.net_revenue ?? 0 },
-    lifetime: {
-      net_cents: last?.net_cumulative_revenue ?? 0,
-      supporter_net_cents: months.reduce(
-        (sum, month) => sum + month.new_subscriptions_net_revenue + month.renewed_subscriptions_net_revenue,
-        0,
-      ),
-      founder_net_cents: months.reduce((sum, month) => sum + month.one_time_products_net_revenue, 0),
+    figures: {
+      month: { period, net_cents: current?.net_revenue ?? 0 },
+      lifetime: {
+        net_cents: last?.net_cumulative_revenue ?? 0,
+        supporter_net_cents: months.reduce(
+          (sum, month) => sum + month.new_subscriptions_net_revenue + month.renewed_subscriptions_net_revenue,
+          0,
+        ),
+        founder_net_cents: months.reduce((sum, month) => sum + month.one_time_products_net_revenue, 0),
+      },
+    },
+    counts: {
+      supporters: last?.active_subscriptions ?? 0,
+      supporters_renewing: last?.committed_subscriptions ?? 0,
+      founders: months.reduce((sum, month) => sum + month.one_time_products, 0),
     },
   };
 }
@@ -177,7 +237,7 @@ export async function getOwnerRevenueStats(now: Date): Promise<OwnerRevenueStats
   if (now.getTime() - lastRevenueAttemptAt >= REVENUE_TTL_MS) {
     lastRevenueAttemptAt = now.getTime();
     try {
-      lastRevenue = { figures: await readRevenue(accessToken, now), readAt: now.getTime() };
+      lastRevenue = { ...(await readRevenue(accessToken, now)), readAt: now.getTime() };
     } catch (err) {
       // Status only: nothing of Polar's answer is logged.
       logger.warn({ status: err instanceof PolarApiError ? err.status : undefined }, 'Revenue read failed');
@@ -193,20 +253,33 @@ export async function getOwnerRevenueStats(now: Date): Promise<OwnerRevenueStats
   };
 }
 
+/** The Supporter and Founder counts of the read that getOwnerRevenueStats last made. */
+export function getOwnerSupporterStats(now: Date): OwnerSupporterStats {
+  if (!lastRevenue) return { status: 'unavailable', as_of: null };
+  return {
+    status: now.getTime() - lastRevenue.readAt < REVENUE_TTL_MS ? 'ok' : 'stale',
+    as_of: new Date(lastRevenue.readAt).toISOString(),
+    ...lastRevenue.counts,
+  };
+}
+
 export interface OwnerStats {
   v: 1;
   generated_at: string;
   tz: string;
   users: OwnerUserStats;
   revenue: OwnerRevenueStats;
+  supporters: OwnerSupporterStats;
 }
 
 export async function getOwnerStats(now: Date = new Date()): Promise<OwnerStats> {
+  const revenue = await getOwnerRevenueStats(now);
   return {
     v: 1,
     generated_at: now.toISOString(),
     tz: OWNER_TIME_ZONE,
     users: getOwnerUserStats(now),
-    revenue: await getOwnerRevenueStats(now),
+    revenue,
+    supporters: getOwnerSupporterStats(now),
   };
 }

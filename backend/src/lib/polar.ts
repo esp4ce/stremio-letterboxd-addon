@@ -184,6 +184,7 @@ export function countFounderSeatsSold(): Promise<number> {
 }
 
 const amount = z.number().nullable().transform((value) => value ?? 0);
+const count = z.number().nullish().transform((value) => value ?? 0);
 const metricsResponseSchema = z.object({
   periods: z.array(
     z.object({
@@ -193,6 +194,11 @@ const metricsResponseSchema = z.object({
       one_time_products_net_revenue: amount,
       new_subscriptions_net_revenue: amount,
       renewed_subscriptions_net_revenue: amount,
+      // Subscriptions running at the end of the month, the free ones included; those not set to
+      // end with their period; one-time purchases made in the month.
+      active_subscriptions: count,
+      committed_subscriptions: count,
+      one_time_products: count,
     }),
   ),
 });
@@ -206,6 +212,9 @@ const NET_REVENUE_METRICS = [
   'one_time_products_net_revenue',
   'new_subscriptions_net_revenue',
   'renewed_subscriptions_net_revenue',
+  'active_subscriptions',
+  'committed_subscriptions',
+  'one_time_products',
 ] as const;
 
 /**
