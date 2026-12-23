@@ -5,6 +5,7 @@ import { clientIp } from '../../lib/client-ip.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { servePersonalAddress } from '../stremio/personal-address.js';
 import { parseLibraryExtra, parsePlayerExtra } from './event-parser.js';
+import { requestProfileCheck } from './profile-check.js';
 import { draftFromLibraryEvent, draftFromPlayerEvent, type JobDraft } from './job-rules.js';
 
 const logger = createChildLogger('native-sync-routes');
@@ -48,6 +49,8 @@ function handler(resource: 'player' | 'library') {
 
       const preferences = getUserPreferences(user);
       if (preferences?.nativeSync !== true) return OK;
+      // The event may come from a new Stremio Profile, born with Native Sync on (ADR 0007).
+      requestProfileCheck(userId);
 
       const now = new Date();
       const draft = draftFor(resource, extra, now, preferences.timezone);

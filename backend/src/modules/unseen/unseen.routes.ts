@@ -21,7 +21,7 @@ import {
 import { AccountLinkError, linkLetterboxdAccount, signInWithLetterboxd, signInWithPlatform } from './account-link.service.js';
 import { getEntitlement } from '../billing/billing.service.js';
 import { clearUnseenSessionCookie } from '../../lib/session-cookie.js';
-import { revokeUserSessions } from '../../db/repositories/user.repository.js';
+import { findMemberById, getUserPreferences, revokeUserSessions } from '../../db/repositories/user.repository.js';
 import { accountView, startUnseenSession } from '../account/account-session.js';
 import {
   applyChoices,
@@ -31,6 +31,8 @@ import {
   restoreNuvio,
   undoNuvioWrite,
   autoSyncStremboxd,
+  checkStremioProfiles,
+  listStremioProfiles,
   createStremioLinkCode,
   listAddonBackups,
   listStremioAddons,
@@ -444,12 +446,47 @@ export async function unseenRoutes(app: FastifyInstance) {
       const stremioUserId = stremioUserIdOf(userId);
       if (!stremioUserId) return { status: 'not-linked' };
       try {
-        return await autoSyncStremboxd(stremioUserId, body.data.manifestUrl);
+        // Native Sync stays only on the Stremio Profiles the member chose (ADR 0007).
+        const user = findMemberById(userId);
+        const choices = user ? getUserPreferences(user)?.nativeSyncProfiles : undefined;
+        const { status, profiles } = await autoSyncStremboxd(stremioUserId, body.data.manifestUrl, choices);
+        return { status, leftBehind: profiles?.leftBehind ?? [] };
       } catch (error) {
         // The relay no longer holds this member's Stremio key.
         if (error instanceof RelayRejectedError && error.status === 404) return { status: 'not-linked' };
         if (error instanceof RelayRejectedError || error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
         throw error;
+      }
+    },
+  );
+
+  /**
+   * The member's Stremio Profiles, for the Native Sync switches of /configure (ADR 0007). The relay
+   * checks them first, so a profile still holding Native Sync against the member's choice is one it
+   * could not correct. None for anyone the relay cannot reach, or with a single profile.
+   */
+  app.get(
+    '/unseen/stremio/profiles',
+    { preHandler: sessionMiddleware, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (request) => {
+      const userId = request.userPayload!.sub;
+      const stremioUserId = stremioUserIdOf(userId);
+      if (!stremioUserId) return { linked: false, profiles: [] };
+      if (!(await getEntitlement(userId))) return { linked: true, profiles: [] };
+      const manifestUrl = installUrlOf(userId);
+      const user = findMemberById(userId);
+      const choices = user ? getUserPreferences(user)?.nativeSyncProfiles : undefined;
+      const notLinked = (error: unknown) => error instanceof RelayRejectedError && error.status === 404;
+      try {
+        await checkStremioProfiles(stremioUserId, manifestUrl, choices);
+      } catch (error) {
+        if (notLinked(error)) return { linked: false, profiles: [] };
+        // The list still says what each profile holds.
+      }
+      try {
+        return { linked: true, profiles: (await listStremioProfiles(stremioUserId, manifestUrl)).profiles };
+      } catch (error) {
+        return { linked: !notLinked(error), profiles: [] };
       }
     },
   );

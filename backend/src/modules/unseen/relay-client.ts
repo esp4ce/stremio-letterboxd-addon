@@ -180,12 +180,50 @@ export function restoreAddons(stremioUserId: string): Promise<{ status: 'restore
   return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/restore`);
 }
 
+/** Native Sync per Stremio Profile, as the member chose: the Main Profile, and the others by profile key. */
+export interface NativeSyncChoices {
+  main?: boolean;
+  others?: Record<string, boolean>;
+}
+
+/** How the relay's pass over the member's Stremio Profiles went: how many there are, and those it could not correct, by name. */
+export interface ProfilesOutcome {
+  count: number;
+  leftBehind: string[];
+}
+
+/** A Stremio Profile as the relay lists it: named by an opaque key (never its id), with what Stremio holds for it. */
+export interface StremioProfileView {
+  key: string;
+  name: string;
+  main: boolean;
+  /** Whether it holds the member's Stremboxd. */
+  installed: boolean;
+  /** Whether the manifest it holds carries Native Sync; null when it does not hold Stremboxd. */
+  nativeSync: boolean | null;
+}
+
 /**
  * Auto-Sync through the relay: the Stremboxd addon installed from `manifestUrl` gets its current
- * manifest, and keeps its single-entry wrap when Unseen holds one.
+ * manifest on every Stremio Profile that holds it, and keeps its single-entry wrap when Unseen
+ * holds one. Native Sync stays only where `nativeSync` says (ADR 0007).
  */
-export function autoSyncStremboxd(stremioUserId: string, manifestUrl: string): Promise<{ status: 'synced' | 'not-installed' }> {
-  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/auto-sync`, { manifestUrl });
+export function autoSyncStremboxd(
+  stremioUserId: string,
+  manifestUrl: string,
+  nativeSync?: NativeSyncChoices,
+): Promise<{ status: 'synced' | 'not-installed'; profiles?: ProfilesOutcome }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/auto-sync`, { manifestUrl, ...(nativeSync && { nativeSync }) });
+}
+
+/** Native Sync turned off on the secondary Stremio Profiles where the member did not turn it on; Stremboxd is not asked for its manifest. */
+export function checkStremioProfiles(stremioUserId: string, manifestUrl: string, nativeSync?: NativeSyncChoices): Promise<{ profiles: ProfilesOutcome }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/profiles/check`, { manifestUrl, ...(nativeSync && { nativeSync }) });
+}
+
+/** The member's Stremio Profiles, the Main Profile first; none for an account with a single profile. */
+export function listStremioProfiles(stremioUserId: string, manifestUrl: string): Promise<{ profiles: StremioProfileView[] }> {
+  return callRelay(`/stremio/${encodeURIComponent(stremioUserId)}/profiles`, { manifestUrl });
 }
 
 /**
