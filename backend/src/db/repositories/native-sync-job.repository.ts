@@ -12,7 +12,10 @@ export interface NativeSyncJob {
   imdbId: string;
   kind: JobKind;
   localDate: string;
+  /** When the viewing occurred. */
   occurredAt: string;
+  /** When the job entered the queue: the same moment for Native Sync, later for a Follow viewing. */
+  queuedAt: string;
   status: NativeSyncJobStatus;
   attempts: number;
   nextAttemptAt: string;
@@ -32,6 +35,7 @@ interface JobRow {
   next_attempt_at: string;
   last_error: string | null;
   source: JobSource;
+  queued_at: string | null;
 }
 
 function toJob(row: JobRow): NativeSyncJob {
@@ -42,6 +46,7 @@ function toJob(row: JobRow): NativeSyncJob {
     kind: row.kind,
     localDate: row.local_date,
     occurredAt: row.occurred_at,
+    queuedAt: row.queued_at ?? row.occurred_at,
     status: row.status,
     attempts: row.attempts,
     nextAttemptAt: row.next_attempt_at,
@@ -57,13 +62,14 @@ export function enqueueJob(input: {
   localDate: string;
   occurredAt: string;
   source?: JobSource;
+  queuedAt?: string;
 }): boolean {
   const result = getDb()
     .prepare(
-      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at, source)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at, source, queued_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(input.userId, input.imdbId, input.kind, input.localDate, input.occurredAt, input.occurredAt, input.source ?? 'native');
+    .run(input.userId, input.imdbId, input.kind, input.localDate, input.occurredAt, input.occurredAt, input.source ?? 'native', input.queuedAt ?? null);
   return result.changes === 1;
 }
 

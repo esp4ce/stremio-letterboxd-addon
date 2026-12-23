@@ -97,9 +97,10 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
     if (!entitled && !trustworthy) return reply.status(503).send({ error: 'Supporter access unavailable' });
     if (!entitled) return { status: 'refused', reason: 'not-supporter' };
     if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
+    const queuedAt = new Date().toISOString();
     getDb().transaction(() => {
       for (const viewing of body.data.viewings) {
-        enqueueJob({ userId: user.id, imdbId: viewing.imdbId, kind: 'diary', localDate: viewing.localDate, occurredAt: viewing.watchedAt, source: 'follow' });
+        enqueueJob({ userId: user.id, imdbId: viewing.imdbId, kind: 'diary', localDate: viewing.localDate, occurredAt: viewing.watchedAt, source: 'follow', queuedAt });
       }
     })();
     return { status: 'accepted' };

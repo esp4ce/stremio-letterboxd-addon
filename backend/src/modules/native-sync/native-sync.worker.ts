@@ -118,7 +118,8 @@ export async function processNextJob(now: Date = new Date()): Promise<'idle' | '
     if (failure instanceof RetryableError) {
       if (outage) {
         // A billing outage must not cost a paying member their watch, nor their retry budget: keep trying for a day.
-        const age = now.getTime() - new Date(job.occurredAt).getTime();
+        // Counted from when the job was queued: a Follow viewing may already be days old by then.
+        const age = now.getTime() - new Date(job.queuedAt).getTime();
         delay = age <= ENTITLEMENT_GIVE_UP_MS ? ENTITLEMENT_RETRY_MS : undefined;
       } else {
         delay = RETRY_DELAYS_MS[job.attempts - 1];
