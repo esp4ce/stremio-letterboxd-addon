@@ -1,6 +1,9 @@
 import { getDb } from '../index.js';
 import type { JobKind } from '../../modules/native-sync/job-rules.js';
 
+/** What queued the job: Native Sync from a Player or Library Event, or Follow from the Traktboxd service. */
+export type JobSource = 'native' | 'follow';
+
 export type NativeSyncJobStatus = 'pending' | 'processing' | 'done' | 'failed';
 
 export interface NativeSyncJob {
@@ -14,6 +17,7 @@ export interface NativeSyncJob {
   attempts: number;
   nextAttemptAt: string;
   lastError: string | null;
+  source: JobSource;
 }
 
 interface JobRow {
@@ -27,6 +31,7 @@ interface JobRow {
   attempts: number;
   next_attempt_at: string;
   last_error: string | null;
+  source: JobSource;
 }
 
 function toJob(row: JobRow): NativeSyncJob {
@@ -41,6 +46,7 @@ function toJob(row: JobRow): NativeSyncJob {
     attempts: row.attempts,
     nextAttemptAt: row.next_attempt_at,
     lastError: row.last_error,
+    source: row.source,
   };
 }
 
@@ -50,13 +56,14 @@ export function enqueueJob(input: {
   kind: JobKind;
   localDate: string;
   occurredAt: string;
+  source?: JobSource;
 }): boolean {
   const result = getDb()
     .prepare(
-      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(input.userId, input.imdbId, input.kind, input.localDate, input.occurredAt, input.occurredAt);
+    .run(input.userId, input.imdbId, input.kind, input.localDate, input.occurredAt, input.occurredAt, input.source ?? 'native');
   return result.changes === 1;
 }
 

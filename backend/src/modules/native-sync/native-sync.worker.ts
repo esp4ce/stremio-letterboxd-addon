@@ -1,5 +1,6 @@
 import { applyWatchFlag } from '../watched-library/watched-library.service.js';
 import { findMemberById, getUserPreferences } from '../../db/repositories/user.repository.js';
+import { findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
 import {
   claimNextJob,
   deleteJob,
@@ -57,7 +58,11 @@ function classify(err: unknown): TerminalError | RetryableError {
 async function runJob(job: NativeSyncJob): Promise<'done' | 'dropped'> {
   const user = findMemberById(job.userId);
   if (!user?.encrypted_refresh_token) return 'dropped';
-  if (getUserPreferences(user)?.nativeSync !== true) return 'dropped';
+  // Each source has its own gate: Follow asks for the Trakt Linked Identity, never for the Native
+  // Sync preference; both ask for supporter access, below.
+  if (job.source === 'follow') {
+    if (findTraktIdentityOfUser(user.id) === null) return 'dropped';
+  } else if (getUserPreferences(user)?.nativeSync !== true) return 'dropped';
 
   const entitlement = await getEntitlementStatus(job.userId);
   if (!entitlement.entitled) {
