@@ -6,12 +6,16 @@ import { errorHandler } from '../../middleware/error-handler.js';
 import { isMember, recordTimeZoneIfNone, type User } from '../../db/repositories/user.repository.js';
 import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
-import { changeFollow, completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, type SupporterAccess, type TraktLinkRefusal } from './traktboxd-client.js';
+import { changeFollow, completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
+import { letterboxdSessionExpired } from './letterboxd-session.js';
+import { findFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
+import { WAITING_FOR_SESSION } from '../native-sync/native-sync.worker.js';
 
-/** Whether the member is a Supporter, as billing has it now: null for a "no" it could not confirm. */
-async function supporterAccessOf(user: User): Promise<SupporterAccess> {
+/** What is known here of the member, said to the service with each question about their Follow. */
+async function knownOf(user: User): Promise<KnownOfMember> {
   const { entitled, trustworthy } = await getEntitlementStatus(user.id);
-  return entitled || trustworthy ? entitled : null;
+  // A "no" billing could not confirm is not one: their access is unknown.
+  return { supporter: entitled || trustworthy ? entitled : null, letterboxdSessionExpired: isMember(user) && letterboxdSessionExpired(user) };
 }
 
 /**
@@ -74,11 +78,17 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     const user = await memberOf(request, reply);
     if (!user) return reply;
     // Null while the service cannot say: never taken for a member who did not link.
-    const trakt = await readTraktboxdMemberState(user.id, await supporterAccessOf(user)).catch((error: unknown) => {
+    const trakt = await readTraktboxdMemberState(user.id, await knownOf(user)).catch((error: unknown) => {
       if (error instanceof TraktboxdUnavailableError) return null;
       throw error;
     });
-    return { letterboxd: isMember(user) ? { username: user.letterboxd_username } : null, trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }), ...(trakt.follow && { follow: trakt.follow }) } };
+    // Viewings Follow handed over that wait for the member to sign in to Letterboxd again: only the queue here knows of them.
+    const waiting = findFollowJobsWaiting(user.id, WAITING_FOR_SESSION);
+    return {
+      letterboxd: isMember(user) ? { username: user.letterboxd_username } : null,
+      trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }), ...(trakt.follow && { follow: trakt.follow }) },
+      ...(waiting && { waiting: { viewings: waiting.count, since: waiting.since } }),
+    };
   });
 
   /** Starts a link: the service prepares it, the member is sent to Trakt's own screen. */
@@ -112,7 +122,7 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     app.post(`/traktboxd/follow/${action}`, { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
       const user = await memberOf(request, reply);
       if (!user) return reply;
-      const answer = await changeFollow(action, user.id, await supporterAccessOf(user));
+      const answer = await changeFollow(action, user.id, await knownOf(user));
       if (answer.status === 'refused') return reply.status(409).send({ code: 'NOT_LINKED', error: 'Trakt is not linked to your Stremboxd Account' });
       return { follow: answer.follow };
     });
