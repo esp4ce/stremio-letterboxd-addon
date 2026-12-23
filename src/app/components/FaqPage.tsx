@@ -3,16 +3,11 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import SiteHeader from "./SiteHeader";
 import Footer from "./Footer";
-import { answerText, faqAnchor, sectionSlug, type FAQItem, type FAQSection } from "../../lib/faq";
+import { faqAnchor, faqEntries, sectionSlug, type FAQSection } from "../../lib/faq";
 
 function subscribeToHash(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
   return () => window.removeEventListener("hashchange", onChange);
-}
-
-interface Entry {
-  item: FAQItem;
-  category: string;
 }
 
 /**
@@ -20,6 +15,8 @@ interface Entry {
  * On small screens the same list reads as an accordion with the answer inline.
  * The category lives in the URL hash so a section can be linked directly; the id of a question
  * opens that question in its section.
+ * Every question of every section is in the page, the ones out of view hidden, so the HTML a
+ * search engine reads holds the whole FAQ.
  */
 export default function FaqPage({ sections }: { sections: FAQSection[] }) {
   const baseId = useId();
@@ -44,17 +41,8 @@ export default function FaqPage({ sections }: { sections: FAQSection[] }) {
     if (anchored !== null) anchoredRef.current?.scrollIntoView({ block: "nearest" });
   }, [anchored, hash]);
 
-  const entries: Entry[] = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) {
-      return sections[categoryIndex].items.map((item) => ({ item, category: sections[categoryIndex].title }));
-    }
-    return sections.flatMap((section) =>
-      section.items
-        .filter((item) => `${item.q} ${answerText(item)}`.toLowerCase().includes(q))
-        .map((item) => ({ item, category: section.title }))
-    );
-  }, [sections, categoryIndex, query]);
+  const all = useMemo(() => faqEntries(sections, categoryIndex, query), [sections, categoryIndex, query]);
+  const entries = useMemo(() => all.filter((entry) => entry.index !== null), [all]);
 
   const selected = open !== null && open < entries.length ? open : null;
   // Desktop always shows an answer; mobile only shows what was opened.
@@ -132,14 +120,16 @@ export default function FaqPage({ sections }: { sections: FAQSection[] }) {
                 No question matches. Try another word, or open an issue on GitHub.
               </li>
             )}
-            {entries.map((entry, index) => {
-              const isOpen = selected === index;
-              const isCurrent = (selected ?? 0) === index;
-              const panelId = `${baseId}-a-${index}`;
+            {all.map((entry, position) => {
+              const { index } = entry;
+              const isOpen = index !== null && selected === index;
+              const isCurrent = index !== null && (selected ?? 0) === index;
+              const panelId = `${baseId}-a-${position}`;
               return (
                 <li
                   key={`${entry.category}-${entry.item.q}`}
-                  ref={!searching && index === anchored ? anchoredRef : undefined}
+                  hidden={index === null}
+                  ref={!searching && index !== null && index === anchored ? anchoredRef : undefined}
                 >
                   <button
                     type="button"
