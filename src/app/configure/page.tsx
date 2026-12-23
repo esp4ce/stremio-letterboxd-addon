@@ -16,6 +16,7 @@ import { Toggle } from "./components/primitives";
 import type { UserPreferences } from "../../types/preferences";
 import { getStremioAccountLocale, readAuthKey } from "../../lib/stremio-sync";
 import { autoSyncStremio } from "../../lib/stremio-auto-sync";
+import { fetchStremioProfiles, type StremioProfiles } from "../../lib/stremio-profiles";
 import { suggestMetadataLanguage, suggestMetadataLanguageFrom, type MetadataLanguage } from "../../lib/metadata-language";
 import { readSession as readNuvioSession, syncAddon as syncNuvioAddon } from "../../lib/nuvio-sync";
 import { track } from "../../lib/analytics";
@@ -286,6 +287,8 @@ function ConfigureInner() {
   const [isStremioLinked, setIsStremioLinked] = useState(false);
   const [isNuvioLinked, setIsNuvioLinked] = useState(false);
   const [syncOutcome, setSyncOutcome] = useState<"synced" | "not-installed" | null>(null);
+  // The Supporter's Stremio profiles, for the per-profile switches of Auto-log to Diary.
+  const [stremioProfiles, setStremioProfiles] = useState<StremioProfiles | null>(null);
   const [entitled, setEntitled] = useState(false);
   const [suggestedMetadataLanguage, setSuggestedMetadataLanguage] = useState<MetadataLanguage | null>(null);
 
@@ -298,6 +301,19 @@ function ConfigureInner() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
+
+  // A signed-in Supporter's Stremio profiles, asked when the configuration opens.
+  const signedInUserId = result?.user.id;
+  useEffect(() => {
+    if (!entitled || !signedInUserId || !showConfig) return;
+    let cancelled = false;
+    void fetchStremioProfiles().then((profiles) => {
+      if (!cancelled) setStremioProfiles(profiles);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [entitled, signedInUserId, showConfig]);
 
   // Only a Supporter can pick a Metadata Language: guess one from their Stremio account,
   // else the browser. It is shown as a suggestion, never saved without a click.
@@ -880,7 +896,12 @@ function ConfigureInner() {
       }
 
       // Through Unseen when Stremio is linked there, else from this browser as before.
-      const outcome = await autoSyncStremio(result.manifestUrl, authKey);
+      const { outcome, leftBehind } = await autoSyncStremio(result.manifestUrl, authKey);
+      // What each profile holds may have changed with this save.
+      void fetchStremioProfiles().then(setStremioProfiles);
+      if (leftBehind.length > 0) {
+        showErrorToast(`Preferences saved, but Stremboxd could not be updated on ${leftBehind.join(", ")}. We will try again.`);
+      }
       if (outcome === "unauthorized") {
         setIsStremioLinked(false);
         showErrorToast("Your Stremio session expired. Link your account again to keep syncing.");
@@ -1352,6 +1373,7 @@ function ConfigureInner() {
           isNuvioLinked={isNuvioLinked}
           onNuvioLinkedChange={setIsNuvioLinked}
           entitled={entitled}
+          stremioProfiles={stremioProfiles}
           suggestedMetadataLanguage={suggestedMetadataLanguage}
           externalListUrl={externalListUrl}
           onExternalListUrlChange={setExternalListUrl}

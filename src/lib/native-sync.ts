@@ -1,4 +1,5 @@
 import type { UserPreferences } from "../types/preferences";
+import type { StremioProfileView } from "./stremio-profiles";
 
 export function withNativeSync(prefs: UserPreferences, enabled: boolean, timeZone: string | undefined): UserPreferences {
   if (!enabled) return { ...prefs, nativeSync: false };
@@ -30,6 +31,44 @@ export function nativeSyncBlockedMessage(reason: NativeSyncBlockReason): string 
   return reason === "signin"
     ? "Auto-log to Diary needs you to sign in with your Letterboxd password and a supporter subscription."
     : "Auto-log to Diary needs a supporter subscription.";
+}
+
+/** One profile's switch under Auto-log to Diary. */
+export interface ProfileSwitch {
+  key: string;
+  name: string;
+  main: boolean;
+  enabled: boolean;
+  /** Still on in Stremio though the member has it off: it could not be turned off there yet. */
+  stuck: boolean;
+}
+
+/**
+ * The switches of an account with several Stremio profiles, the main one first: on for the main
+ * profile, off for any other, unless the member said otherwise. Only the profiles that hold
+ * Stremboxd, and none when a single one does.
+ */
+export function profileSwitches(prefs: UserPreferences, profiles: StremioProfileView[]): ProfileSwitch[] {
+  const choices = prefs.nativeSyncProfiles;
+  const switches = profiles
+    .filter((profile) => profile.installed)
+    .map((profile) => {
+      const enabled = profile.main ? choices?.main !== false : choices?.others?.[profile.key] === true;
+      return { key: profile.key, name: profile.name, main: profile.main, enabled, stuck: !enabled && profile.nativeSync === true };
+    });
+  return switches.length > 1 ? switches : [];
+}
+
+export function withProfileNativeSync(prefs: UserPreferences, profile: { key: string; main: boolean }, enabled: boolean): UserPreferences {
+  const choices = prefs.nativeSyncProfiles ?? {};
+  const next = profile.main ? { ...choices, main: enabled } : { ...choices, others: { ...choices.others, [profile.key]: enabled } };
+  return { ...prefs, nativeSyncProfiles: next };
+}
+
+/** For a Supporter whose Stremio cannot be reached profile by profile: how to get the switches. */
+export function profilesNote(access: { signedIn: boolean; entitled: boolean; linked: boolean | null }): string | null {
+  if (!access.signedIn || !access.entitled || access.linked !== false) return null;
+  return "Several Stremio profiles? Link Stremio in Accounts to choose which ones log to your diary.";
 }
 
 export function browserTimeZone(): string | undefined {

@@ -27,6 +27,7 @@ import { AccountSection, useStremboxdAccount } from "./components/AccountSection
 import { playerSyncSummary } from "../../lib/player-sync";
 import { ConfigureShell, ConfigureSummary } from "./components/ConfigureShell";
 import { NativeSyncRow } from "./components/NativeSyncRow";
+import type { StremioProfiles } from "../../lib/stremio-profiles";
 import { MetadataLanguageRow } from "./components/MetadataLanguageRow";
 import { LikedListsSection } from "./components/LikedListsSection";
 import { track } from "../../lib/analytics";
@@ -67,6 +68,8 @@ interface FullModeProps extends BaseProps {
   isNuvioLinked: boolean;
   onNuvioLinkedChange: (linked: boolean) => void;
   entitled: boolean;
+  /** The member's Stremio profiles, for the per-profile switches of Auto-log to Diary */
+  stremioProfiles?: StremioProfiles | null;
   /** Language guessed from the Stremio account or browser, offered but never applied */
   suggestedMetadataLanguage?: MetadataLanguage | null;
 }
@@ -908,6 +911,7 @@ export default function ConfigurationModal(props: ConfigurationModalProps) {
               signedIn
               entitled={fullProps.entitled}
               onBlocked={props.onUpsell}
+              stremioProfiles={fullProps.stremioProfiles}
             />
             <MetadataLanguageRow
               preferences={fullProps.preferences}

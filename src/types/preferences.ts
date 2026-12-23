@@ -36,6 +36,8 @@ export interface UserPreferences {
   hideSeen?: Record<string, boolean>;
   search?: boolean;
   nativeSync?: boolean;
+  /** Native Sync per Stremio profile: on for the main one, off for any other, unless said here (others by profile key). */
+  nativeSyncProfiles?: { main?: boolean; others?: Record<string, boolean> };
   timezone?: string;
   metadataLanguage?: string;
 }
