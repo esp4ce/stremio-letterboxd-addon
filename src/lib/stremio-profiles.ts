@@ -12,6 +12,8 @@ export interface StremioProfileView {
   installed: boolean;
   /** Whether Auto-log to Diary is on in what it holds; null when it does not hold Stremboxd. */
   nativeSync: boolean | null;
+  /** Still on in Stremio though the member's saved choice is off: it could not be turned off there yet. */
+  stuck?: boolean;
 }
 
 export interface StremioProfiles {

@@ -39,7 +39,7 @@ export interface ProfileSwitch {
   name: string;
   main: boolean;
   enabled: boolean;
-  /** Still on in Stremio though the member has it off: it could not be turned off there yet. */
+  /** Still on in Stremio though the member saved it off, and still off here: it could not be turned off there yet. */
   stuck: boolean;
 }
 
@@ -54,7 +54,7 @@ export function profileSwitches(prefs: UserPreferences, profiles: StremioProfile
     .filter((profile) => profile.installed)
     .map((profile) => {
       const enabled = profile.main ? choices?.main !== false : choices?.others?.[profile.key] === true;
-      return { key: profile.key, name: profile.name, main: profile.main, enabled, stuck: !enabled && profile.nativeSync === true };
+      return { key: profile.key, name: profile.name, main: profile.main, enabled, stuck: !enabled && profile.stuck === true };
     });
   return switches.length > 1 ? switches : [];
 }

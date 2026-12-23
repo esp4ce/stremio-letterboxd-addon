@@ -484,7 +484,10 @@ export async function unseenRoutes(app: FastifyInstance) {
         // The list still says what each profile holds.
       }
       try {
-        return { linked: true, profiles: (await listStremioProfiles(stremioUserId, manifestUrl)).profiles };
+        const { profiles } = await listStremioProfiles(stremioUserId, manifestUrl);
+        // Still on in Stremio against the member's saved choice, after the check: it could not be turned off.
+        const wanted = (profile: { key: string; main: boolean }) => (profile.main ? choices?.main !== false : choices?.others?.[profile.key] === true);
+        return { linked: true, profiles: profiles.map((profile) => ({ ...profile, stuck: profile.nativeSync === true && !wanted(profile) })) };
       } catch (error) {
         return { linked: !notLinked(error), profiles: [] };
       }
