@@ -276,7 +276,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "My diary or friends feed is outdated",
-        a: "Personal catalogs are cached for 5 minutes. Restarting Stremio usually forces a refresh.",
+        a: "When you are signed in, personal catalogs refresh every 5 minutes. Restarting Stremio usually forces a refresh. Without a password, lists refresh every 6 hours: sign in to see your changes within minutes.",
       },
       {
         q: "I get a 2FA prompt when logging in",
@@ -323,7 +323,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "How often does data refresh?",
-        a: "Signed-in catalogs (watchlist, diary, friends, your lists) refresh every 5 minutes. Without a password, lists refresh every 6 hours. Recommendations are recalculated every 48 hours. Popular and Top 500 update every 24 hours. In the Watched catalog, new films appear within 30 minutes (at once when you use the buttons in Stremio), and films you unmark on Letterboxd disappear within a week.",
+        a: "Signed-in catalogs (watchlist, diary, friends, your lists) refresh every 5 minutes. Without a password, lists refresh every 6 hours: signing in brings them down to 5 minutes. Recommendations are recalculated every 48 hours. Popular and Top 500 update every 24 hours. In the Watched catalog, new films appear within 30 minutes (at once when you use the buttons in Stremio), and films you unmark on Letterboxd disappear within a week.",
       },
       {
         q: "Is it free?",
