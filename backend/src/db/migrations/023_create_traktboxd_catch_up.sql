@@ -11,6 +11,7 @@
 CREATE TABLE IF NOT EXISTS traktboxd_catch_up_runs (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   run_id TEXT NOT NULL,                  -- the id of the preview the member approved
+  letterboxd_id TEXT NOT NULL,           -- the Letterboxd account it was approved for: it is written to no other
   status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'finished', 'stopped')),
   diary_entries INTEGER NOT NULL,        -- how many the plan held, of each kind
   watch_flags INTEGER NOT NULL,

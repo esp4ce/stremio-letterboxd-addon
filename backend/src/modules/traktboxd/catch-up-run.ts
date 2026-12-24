@@ -110,10 +110,12 @@ let runsMayBeGoing = true;
 
 /**
  * Takes the plan a member approved, whole or not at all, named by the id of the preview they were
- * shown. Handing the same one again changes nothing.
+ * shown, for the Letterboxd account they hold at that moment. Handing the same one again changes
+ * nothing.
  */
-export function takeCatchUpPlan(userId: string, runId: string, writes: PlannedWrite[]): { status: 'accepted' | 'already-held'; run: CatchUpRunTold } | { status: 'refused'; reason: 'run-held' } {
-  const outcome = holdCatchUpPlan(userId, runId, writes, new Date().toISOString());
+export function takeCatchUpPlan(user: Member, runId: string, writes: PlannedWrite[]): { status: 'accepted' | 'already-held'; run: CatchUpRunTold } | { status: 'refused'; reason: 'run-held' } {
+  const userId = user.id;
+  const outcome = holdCatchUpPlan(userId, user.letterboxd_id, runId, writes, new Date().toISOString());
   if (outcome === 'another') return { status: 'refused', reason: 'run-held' };
   runsMayBeGoing = true;
   // Counts only: no account, no film.
@@ -317,28 +319,54 @@ function mirrorWatched(userId: string, filmId: string): void {
 
 // ── May this run go on ──────────────────────────────────────────────
 
+/** Why a run is stopped for good by the worker, whatever is left of it. */
+type CatchUpStop = 'letterboxd-changed';
+
 /**
- * Whether a member's run may go on, asked before each write: nothing is written for a member who
- * is no longer a Supporter, who no longer holds a Trakt Linked Identity, or whose Letterboxd
- * session is known to be expired. A "no" makes the run wait; it drops nothing.
+ * The member, as long as the Letterboxd account they hold is the one the run was approved for;
+ * null once that Linked Identity was removed or is another one. Read afresh each time: it is asked
+ * again after every wait, as the member may unlink Letterboxd at any moment.
  */
-async function mayRunGoOn(userId: string): Promise<{ user: Member } | { wait: CatchUpWait; retryMs: number }> {
-  const user = findMemberById(userId);
-  if (!user || findTraktIdentityOfUser(userId) === null) return { wait: 'trakt-unlinked', retryMs: catchUpRunPace.memberRetryMs };
+function memberApprovedFor(run: CatchUpRun): Member | null {
+  const user = findMemberById(run.userId);
+  return user?.letterboxd_id === run.letterboxdId ? user : null;
+}
+
+/** The member's Letterboxd account changed while a write of their run was on its way to being made. */
+class LetterboxdChanged extends Error {}
+
+/**
+ * Whether a member's run may go on, asked before each write. A run belongs to the Letterboxd
+ * account it was approved for: once that is no longer the member's, it is stopped. And nothing is
+ * written for a member who is no longer a Supporter, who no longer holds a Trakt Linked Identity,
+ * or whose Letterboxd session is known to be expired: such a "no" makes the run wait, and drops
+ * nothing.
+ */
+async function mayRunGoOn(run: CatchUpRun): Promise<{ user: Member } | { wait: CatchUpWait; retryMs: number } | { stop: CatchUpStop }> {
+  const user = memberApprovedFor(run);
+  if (!user) return { stop: 'letterboxd-changed' };
+  if (findTraktIdentityOfUser(user.id) === null) return { wait: 'trakt-unlinked', retryMs: catchUpRunPace.memberRetryMs };
   if (letterboxdSessionExpired(user)) return { wait: 'letterboxd-session', retryMs: catchUpRunPace.memberRetryMs };
-  const { entitled, trustworthy } = await getEntitlementStatus(userId);
+  const { entitled, trustworthy } = await getEntitlementStatus(user.id);
   // Neither a "no" billing could not check, nor a "yes" it only remembers.
   if (!trustworthy) return { wait: 'supporter-unconfirmed', retryMs: catchUpRunPace.billingRetryMs };
   if (!entitled) return { wait: 'supporter-access', retryMs: catchUpRunPace.memberRetryMs };
-  return { user };
+  // Billing was waited for: the Letterboxd account is looked at again.
+  const still = memberApprovedFor(run);
+  return still ? { user: still } : { stop: 'letterboxd-changed' };
+}
+
+/** The run is stopped for good: what is left of its queue is dropped and counted. */
+function stop(run: CatchUpRun, endedFor: string): void {
+  stopCatchUpRun(run.userId, endedFor, new Date().toISOString());
+  ended(run.userId, 'Catch-Up run stopped');
 }
 
 /** The run waits: its queue stays as it is. One that waited 30 days for the member to sign in to Letterboxd again is stopped. */
 function hold(run: CatchUpRun, wait: CatchUpWait, retryMs: number): void {
   const now = Date.now();
   if (wait === 'letterboxd-session' && run.waitingFor === wait && run.waitingSince !== null && now - Date.parse(run.waitingSince) >= catchUpRunPace.sessionGiveUpMs) {
-    stopCatchUpRun(run.userId, wait, new Date(now).toISOString());
-    ended(run.userId, 'Catch-Up run stopped');
+    stop(run, wait);
     return;
   }
   holdCatchUpRun(run.userId, wait, new Date(now + retryMs).toISOString(), new Date(now).toISOString());
@@ -350,6 +378,17 @@ function ended(userId: string, line: string): void {
   invalidateUserCatalogs(userId);
   const run = findCatchUpRun(userId);
   if (run) logger.info({ diaryEntries: run.writtenDiaryEntries, watchFlags: run.writtenWatchFlags, skipped: run.skipped, failed: run.failed, dropped: run.dropped }, line);
+}
+
+/**
+ * A run belongs to the Letterboxd account it was approved for. That account is no longer the
+ * member's: their run, if one is going, is stopped for good, and nothing more of it is written,
+ * whatever Letterboxd account they link afterwards.
+ */
+export function stopCatchUpRunOfLetterboxd(userId: string): void {
+  const run = findCatchUpRun(userId);
+  if (run?.status === 'running') stop(run, 'letterboxd-changed');
+  diaries.delete(userId);
 }
 
 /** Has a run that waits for the member's Letterboxd session be tried now: they just signed in again. */
@@ -364,7 +403,11 @@ export function wakeCatchUpRunWaitingForSession(userId: string): void {
  * the run may go on at once; false when it waits, or has ended.
  */
 async function workOn(run: CatchUpRun): Promise<boolean> {
-  const gate = await mayRunGoOn(run.userId);
+  const gate = await mayRunGoOn(run);
+  if ('stop' in gate) {
+    stop(run, gate.stop);
+    return false;
+  }
   if ('wait' in gate) {
     hold(run, gate.wait, gate.retryMs);
     return false;
@@ -383,11 +426,20 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
     // name each film, which here would spell out what one member watched.
     outcome = await optionalUpstream(() =>
       withoutClientLogs(async () => {
-        const client = await createClientForUser(user);
+        // A slot may have been waited for. The member's client is kept by account, not by
+        // Letterboxd account: it is asked for in the very moment that account is seen to be the
+        // one the run was approved for, and every call of this write is then made with it.
+        const approvedFor = memberApprovedFor(run);
+        if (!approvedFor) throw new LetterboxdChanged();
+        const client = await createClientForUser(approvedFor);
         return queued.kind === 'diary' ? writeDiaryEntry(client, user, queued) : writeWatchFlag(client, user, queued);
       }),
     );
   } catch (err) {
+    if (err instanceof LetterboxdChanged) {
+      stop(run, 'letterboxd-changed');
+      return false;
+    }
     const failure = classify(err);
     if (failure !== 'film') {
       hold(run, failure, failure === 'letterboxd-session' ? catchUpRunPace.memberRetryMs : catchUpRunPace.pauseMs);

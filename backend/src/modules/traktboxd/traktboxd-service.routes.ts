@@ -172,7 +172,7 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
     if (!trustworthy) return { status: 'refused', reason: 'supporter-unconfirmed' };
     if (!entitled) return { status: 'refused', reason: 'not-supporter' };
     if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
-    return takeCatchUpPlan(user.id, body.data.runId, body.data.writes);
+    return takeCatchUpPlan(user, body.data.runId, body.data.writes);
   });
 
   /** Where a member's Catch-Up run stands: counts and dates, never a film. */

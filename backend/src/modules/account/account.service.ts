@@ -13,6 +13,7 @@ import { forgetEntitlement } from '../billing/billing.service.js';
 import { forgetNuvioAccount, forgetStremioMember } from '../unseen/relay-client.js';
 import { TraktboxdUnavailableError, unlinkTrakt } from '../traktboxd/traktboxd-client.js';
 import { dropCatchUpReading } from '../traktboxd/catch-up-reading.js';
+import { stopCatchUpRunOfLetterboxd } from '../traktboxd/catch-up-run.js';
 import { traktKeyIdsOf } from '../traktboxd/trakt-unlinks-due.js';
 import { queueTraktUnlink } from '../../db/repositories/trakt-unlink.repository.js';
 import { getDb } from '../../db/index.js';
@@ -69,12 +70,17 @@ async function unlinkTraktWhereReached(ids: string[]): Promise<string[]> {
   return [];
 }
 
-/** What is kept in memory of the account's Letterboxd data: its client, its catalogs, and what was being read of it for a Catch-Up preview. */
+/**
+ * What is kept in memory of the account's Letterboxd data: its client, its catalogs, and what was
+ * being read of it for a Catch-Up preview. And a Catch-Up run approved for that Letterboxd account
+ * is stopped: it is never written to another one.
+ */
 function forgetLetterboxdData(userId: string): void {
   userClientCache.delete(userId);
   watchedImdbCache.delete(userId);
   invalidateUserCatalogs(userId);
   dropCatchUpReading(userId);
+  stopCatchUpRunOfLetterboxd(userId);
 }
 
 /**

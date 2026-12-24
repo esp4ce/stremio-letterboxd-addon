@@ -21,6 +21,8 @@ export interface CatchUpRun {
   userId: string;
   /** The id of the preview the member approved. */
   runId: string;
+  /** The Letterboxd account it was approved for. */
+  letterboxdId: string;
   status: CatchUpRunStatus;
   diaryEntries: number;
   watchFlags: number;
@@ -40,6 +42,7 @@ export interface CatchUpRun {
 interface RunRow {
   user_id: string;
   run_id: string;
+  letterboxd_id: string;
   status: CatchUpRunStatus;
   diary_entries: number;
   watch_flags: number;
@@ -60,6 +63,7 @@ function toRun(row: RunRow): CatchUpRun {
   return {
     userId: row.user_id,
     runId: row.run_id,
+    letterboxdId: row.letterboxd_id,
     status: row.status,
     diaryEntries: row.diary_entries,
     watchFlags: row.watch_flags,
@@ -110,7 +114,7 @@ export function findCatchUpRun(userId: string): CatchUpRun | null {
  * very plan is already held, and nothing changes. `another`: a run of theirs is still going, and
  * a member has one at a time. An ended run gives way to the new one.
  */
-export function holdCatchUpPlan(userId: string, runId: string, writes: PlannedWrite[], now: string): 'accepted' | 'held' | 'another' {
+export function holdCatchUpPlan(userId: string, letterboxdId: string, runId: string, writes: PlannedWrite[], now: string): 'accepted' | 'held' | 'another' {
   const db = getDb();
   return db.transaction((): 'accepted' | 'held' | 'another' => {
     const held = findCatchUpRun(userId);
@@ -118,7 +122,7 @@ export function holdCatchUpPlan(userId: string, runId: string, writes: PlannedWr
     if (held?.status === 'running') return 'another';
     db.prepare('DELETE FROM traktboxd_catch_up_runs WHERE user_id = ?').run(userId);
     const diaryEntries = writes.filter((write) => write.kind === 'diary-entry').length;
-    db.prepare('INSERT INTO traktboxd_catch_up_runs (user_id, run_id, diary_entries, watch_flags, handed_at, next_turn_at) VALUES (?, ?, ?, ?, ?, ?)').run(userId, runId, diaryEntries, writes.length - diaryEntries, now, now);
+    db.prepare('INSERT INTO traktboxd_catch_up_runs (user_id, run_id, letterboxd_id, diary_entries, watch_flags, handed_at, next_turn_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, runId, letterboxdId, diaryEntries, writes.length - diaryEntries, now, now);
     const insert = db.prepare('INSERT INTO traktboxd_catch_up_writes (user_id, position, kind, imdb_id, local_date, watched_at, rewatch) VALUES (?, ?, ?, ?, ?, ?, ?)');
     writes.forEach((write, position) => {
       if (write.kind === 'diary-entry') insert.run(userId, position, 'diary', write.imdbId, write.localDate, write.watchedAt, write.rewatch ? 1 : 0);
