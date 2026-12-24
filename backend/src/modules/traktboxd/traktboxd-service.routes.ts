@@ -11,6 +11,7 @@ import { isValidTimeZone, SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 import { catchUpReadingResult, dropCatchUpReading, startCatchUpReading } from './catch-up-reading.js';
 import { catchUpRunState, heldCatchUpPlan, takeCatchUpPlan } from './catch-up-run.js';
+import { traktUnlinkOnItsWay } from './trakt-unlinks-due.js';
 
 /** The Stremboxd Account in the body, not the URL: request URLs are logged, account ids never are. */
 const bodySchema = z.object({ accountId: z.string().min(1).max(64) });
@@ -86,6 +87,9 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
   app.post('/internal/traktboxd/identity/link', { config: { rateLimit: false } }, async (request, reply) => {
     const body = identityBodySchema.safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    // An unlinking still due for this account may be with the service at this very moment: the
+    // link is recorded once that one is answered, so that it never comes after the link.
+    await traktUnlinkOnItsWay(body.data.accountId);
     const user = findUserById(body.data.accountId);
     if (!user) return { status: 'refused', reason: 'no-account' };
     // Trakt signs nobody in: it only joins an account that holds a Letterboxd Linked Identity.
