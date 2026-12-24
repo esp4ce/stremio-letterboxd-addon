@@ -15,6 +15,8 @@ import { resumeWatchedLibrary } from '../../db/repositories/watched-library.repo
 import { createChildLogger } from '../../lib/logger.js';
 import { letterboxdInputOf, recordLetterboxdSignIn, type LetterboxdSignIn } from '../auth/auth.service.js';
 import { forgetEntitlement, getEntitlementStatus } from '../billing/billing.service.js';
+import { traktboxdWaits } from '../traktboxd/traktboxd-client.js';
+import { unlinkTraktKeptAsDue } from '../traktboxd/trakt-unlinks-due.js';
 
 const logger = createChildLogger('account-link');
 
@@ -33,6 +35,9 @@ export class AccountLinkError extends Error {
  * is in the member's Stremboxd install URL, and it holds their preferences and Watched Library.
  * Supporter access is kept whichever account holds it (the absorbed id stays readable in Polar).
  * Two Supporters are never merged automatically: two subscriptions need a person to sort out.
+ * Trakt on the account that goes is unlinked with the merge (see absorbAccount); the Traktboxd
+ * service is asked at once, for a few seconds: one that cannot be reached, or does not answer,
+ * never stops a merge, and is asked again afterwards (see finishTraktUnlinks).
  * Logs carry no account id.
  */
 async function mergeIntoLetterboxdAccount(letterboxdAccountId: string, otherAccountId: string): Promise<void> {
@@ -46,15 +51,18 @@ async function mergeIntoLetterboxdAccount(letterboxdAccountId: string, otherAcco
     throw new AccountLinkError('MERGE_NEEDS_SUPPORT');
   }
 
+  let traktIds: string[];
   try {
-    absorbAccount(letterboxdAccountId, otherAccountId);
+    traktIds = absorbAccount(letterboxdAccountId, otherAccountId);
   } catch (error) {
     if (error instanceof IdentityConflictError) throw new AccountLinkError('IDENTITY_CONFLICT');
     throw error;
   }
   forgetEntitlement(letterboxdAccountId);
   forgetEntitlement(otherAccountId);
-  logger.info({ supporterWasMerged: absorbed.entitled }, 'Accounts merged');
+  // Asked now that the merge is made, and not for long: the member waits on a page.
+  if (traktIds.length > 0) await unlinkTraktKeptAsDue(traktIds, traktboxdWaits.unlinkWithMerge);
+  logger.info({ supporterWasMerged: absorbed.entitled, ...(traktIds.length > 0 && { trakt: true }) }, 'Accounts merged');
 }
 
 /**

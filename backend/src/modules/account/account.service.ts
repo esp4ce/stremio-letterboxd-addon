@@ -12,11 +12,11 @@ import { invalidateUserCatalogs, userClientCache, watchedImdbCache } from '../..
 import { createChildLogger } from '../../lib/logger.js';
 import { forgetEntitlement } from '../billing/billing.service.js';
 import { forgetNuvioAccount, forgetStremioMember } from '../unseen/relay-client.js';
-import { TraktboxdUnavailableError, traktboxdWaits, unlinkTrakt } from '../traktboxd/traktboxd-client.js';
+import { traktboxdWaits } from '../traktboxd/traktboxd-client.js';
 import { forgetCatchUpReadingsOf } from '../traktboxd/catch-up-reading.js';
 import { stopCatchUpRunOfLetterboxd } from '../traktboxd/catch-up-run.js';
-import { traktKeyIdsOf } from '../traktboxd/trakt-unlinks-due.js';
-import { forgetTraktUnlink, queueTraktUnlink } from '../../db/repositories/trakt-unlink.repository.js';
+import { traktKeyIdsOf, unlinkTraktKeptAsDue, unlinkTraktWhereReached } from '../traktboxd/trakt-unlinks-due.js';
+import { queueTraktUnlink } from '../../db/repositories/trakt-unlink.repository.js';
 import { dropUnwrittenFollowJobs } from '../../db/repositories/native-sync-job.repository.js';
 import { getDb } from '../../db/index.js';
 
@@ -53,29 +53,6 @@ async function leaveUnseenOnNuvio(nuvioUserId: string): Promise<void> {
   } catch {
     throw new AccountChangeError('RESTORE_FAILED');
   }
-}
-
-/**
- * Trakt leaves with the account, or with its Letterboxd: under each of these ids, the Traktboxd
- * service revokes the Trakt key it holds and deletes all it keeps. Returns the ids still due: from
- * the first the service could not be reached for, the rest are not waited for in turn. That never
- * stops a deletion, nor Letterboxd from being unlinked. `withinMs`: how long the service is waited
- * for in all, when the member is not to wait as long as an unlinking usually may take; the ids
- * that time did not reach are still due.
- */
-async function unlinkTraktWhereReached(ids: string[], withinMs?: number): Promise<string[]> {
-  const until = withinMs === undefined ? null : Date.now() + withinMs;
-  for (const [index, id] of ids.entries()) {
-    const left = until === null ? undefined : until - Date.now();
-    if (left !== undefined && left <= 0) return ids.slice(index);
-    try {
-      await unlinkTrakt(id, left);
-    } catch (error) {
-      if (!(error instanceof TraktboxdUnavailableError)) throw error;
-      return ids.slice(index);
-    }
-  }
-  return [];
 }
 
 /**
@@ -137,8 +114,7 @@ export async function unlinkIdentity(user: User, provider: IdentityProvider): Pr
     // Asked now that nothing can stop the unlink any more, and not for long: the member waits on
     // the page of their account. An id the service unlinked is no longer due; the others stay
     // kept, and are asked for again on the clock.
-    const stillDue = new Set(await unlinkTraktWhereReached(traktIds, traktboxdWaits.unlinkWithLetterboxd));
-    for (const id of traktIds) if (!stillDue.has(id)) forgetTraktUnlink(id);
+    await unlinkTraktKeptAsDue(traktIds, traktboxdWaits.unlinkWithLetterboxd);
   }
   logger.info({ provider, ...(traktIds && traktIds.length > 0 && { trakt: true }) }, 'Identity unlinked');
   return findUserById(user.id)!;
