@@ -11,6 +11,7 @@ import { localDateIn } from '../../native-sync/job-rules.js';
 import { formatDiaryDate } from '../catalog.service.js';
 import { createClientForUser, SessionExpiredError } from '../user-client.service.js';
 import { findDiaryEntryOn } from './diary-entry.js';
+import { noteDiaryEntryWritten } from '../../traktboxd/catch-up-run.js';
 import {
   sendHtml,
   buildErrorPage,
@@ -181,6 +182,8 @@ export function registerDiaryActionRoutes(app: FastifyInstance): void {
         });
 
         applyWatchFlag(userId, filmId, { watched: true, ...(rating !== undefined && { rating }) });
+        // A Catch-Up being written for this member knows of this entry without reading their diary again.
+        noteDiaryEntryWritten(userId, filmId, diaryDate);
         recentWrites.set(writeKey, { entryId: created.id, rating, like: like === true });
         writesToday.set(dayKey, (writesToday.get(dayKey) ?? 0) + 1);
         userRatingCache.delete(`rating:${userId}:${filmId}`);
