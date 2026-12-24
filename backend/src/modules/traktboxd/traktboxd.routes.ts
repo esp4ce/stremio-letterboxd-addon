@@ -6,7 +6,7 @@ import { errorHandler } from '../../middleware/error-handler.js';
 import { isMember, recordTimeZoneIfNone, type User } from '../../db/repositories/user.repository.js';
 import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
-import { askCatchUpPreview, CATCH_UP_CHOICES, changeFollow, completeTraktLink, readCatchUp, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
+import { askCatchUpPreview, CATCH_UP_CHOICES, changeFollow, completeTraktLink, readCatchUp, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, turnCatchUpDay, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
 import { dropCatchUpReading } from './catch-up-reading.js';
 import { findTraktIdentityOfUser, unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
@@ -46,6 +46,9 @@ const completionBodySchema = z.object({
 
 /** The choice a member made for a Catch-Up. */
 const previewBodySchema = z.object({ choice: z.enum(CATCH_UP_CHOICES) });
+
+/** A busy day of the preview the member is shown, by the preview's id, and what they want of it. */
+const dayBodySchema = z.object({ previewId: z.string().min(1).max(64), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), watchFlagsOnly: z.boolean() });
 
 const NOT_LINKED = { code: 'NOT_LINKED', error: 'Trakt is not linked to your Stremboxd Account' };
 
@@ -181,6 +184,21 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     const user = await memberOf(request, reply);
     if (!user) return reply;
     const answer = await readCatchUp(user.id);
+    if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
+    return { catchUp: answer.catchUp };
+  });
+
+  /**
+   * The member turns a busy day of the preview they are shown into Watch Flags only, or back: the
+   * service does it, and says where their Catch-Up then stands. Nothing is written, and nothing of
+   * the day is kept or logged here.
+   */
+  app.post('/traktboxd/catch-up/day', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    const body = dayBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+    const answer = await turnCatchUpDay(user.id, body.data.previewId, body.data.date, body.data.watchFlagsOnly);
     if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
     return { catchUp: answer.catchUp };
   });

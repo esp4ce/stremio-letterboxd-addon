@@ -65,6 +65,9 @@ const countSchema = z.number().int().nonnegative();
 /** A film by what Trakt calls it, and how many of the member's plays are of it. */
 const namedFilmSchema = z.object({ title: z.string().max(500).nullable(), year: z.number().int().nullable(), plays: countSchema });
 
+/** A day that carries many of the member's plays: how many, how many Diary Entries it would get, and whether they turned it into Watch Flags only. */
+const busyDaySchema = z.object({ date: z.string().min(1).max(10), traktPlays: countSchema.optional(), diaryEntries: countSchema, watchFlagsOnly: z.boolean() });
+
 /**
  * Where a member's Catch-Up stands, in the service's own words: the site reads them, nothing here
  * does, and nothing of it is kept. `preview`: what a Catch-Up would write, in numbers, with the
@@ -88,6 +91,11 @@ const catchUpStateSchema = z.object({
       absent: z.array(namedFilmSchema).max(50_000),
       // The plays left aside for want of an IMDb id, by what Trakt calls their films; absent from a service that does not list them.
       withoutImdbId: z.array(namedFilmSchema).max(50_000).optional(),
+      // The days that carry many plays, as many as the service lists, and how many more it leaves out; absent from a service that points none out.
+      busyDays: z.array(busyDaySchema).max(5_000).optional(),
+      busyDaysNotListed: countSchema.optional(),
+      // Told when the preview holds more Diary Entries than a Catch-Up writes: the most it writes, and how many are beyond it.
+      cap: z.object({ limit: countSchema, beyond: countSchema }).optional(),
     })
     .optional(),
 });
@@ -174,4 +182,13 @@ export function askCatchUpPreview(accountId: string, choice: (typeof CATCH_UP_CH
 /** Where a member's Catch-Up preview stands, as their page asks while one is being prepared. */
 export function readCatchUp(accountId: string): Promise<z.infer<typeof catchUpAnswerSchema>> {
   return callTraktboxd('/catch-up/state', { accountId }, catchUpAnswerSchema);
+}
+
+/**
+ * Has the service turn a busy day of the preview a member is shown into Watch Flags only, or back,
+ * and returns where their Catch-Up then stands. The preview is named by its id: one the service no
+ * longer holds is not changed. Nothing is written.
+ */
+export function turnCatchUpDay(accountId: string, previewId: string, date: string, watchFlagsOnly: boolean): Promise<z.infer<typeof catchUpAnswerSchema>> {
+  return callTraktboxd('/catch-up/day', { accountId, previewId, date, watchFlagsOnly }, catchUpAnswerSchema);
 }
