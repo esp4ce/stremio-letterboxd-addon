@@ -18,6 +18,7 @@ import {
 } from '../../db/repositories/watched-library.repository.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import { runCatchUpReadingStep } from '../traktboxd/catch-up-reading.js';
+import { catchUpWriteDue, runCatchUpWriteStep } from '../traktboxd/catch-up-run.js';
 import {
   buildPosterUrl,
   cacheFilmMapping,
@@ -329,13 +330,20 @@ export function startWatchedLibraryWorker(): () => void {
   // A Catch-Up preview's reading takes its pages out of the same turns, one turn in two while
   // both have work, so neither is kept waiting by the other and upstream sees no more of them.
   let readingFirst = false;
-  const tick = setInterval(() => {
-    if (inflight) return;
+  const readTurn = () => {
     const [first, second] = readingFirst ? [runCatchUpReadingStep, runFullLoadStep] : [runFullLoadStep, runCatchUpReadingStep];
     readingFirst = !readingFirst;
-    inflight = first()
+    return first()
       .then((done) => done || second())
-      .then((done) => done || runReconciliationStep())
+      .then((done) => done || runReconciliationStep());
+  };
+  // A Catch-Up run is written on the same turns, one turn in two while it has a write to make.
+  // With no run to write, every turn is the readings' and the Full Loads', as it ever was.
+  let writeTurn = false;
+  const tick = setInterval(() => {
+    if (inflight) return;
+    writeTurn = !writeTurn && catchUpWriteDue();
+    inflight = (writeTurn ? runCatchUpWriteStep().then((done) => done || readTurn()) : readTurn())
       .catch((err: unknown) => logger.error({ err }, 'Watched Library worker tick crashed'))
       .finally(() => {
         inflight = null;
