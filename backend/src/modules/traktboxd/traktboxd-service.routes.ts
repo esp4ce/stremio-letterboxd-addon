@@ -46,7 +46,7 @@ const plannedWriteSchema = z.discriminatedUnion('kind', [
  */
 const MOST_PLANNED_WRITES = 60_000;
 const PLAN_BODY_LIMIT = 8 * 1024 * 1024;
-const planBodySchema = bodySchema.extend({ runId: z.string().min(1).max(64), writes: z.array(plannedWriteSchema).min(1).max(MOST_PLANNED_WRITES) }).strict();
+const planBodySchema = bodySchema.extend({ runId: z.string().min(1).max(64), readingToken: z.string().min(1).max(64), writes: z.array(plannedWriteSchema).min(1).max(MOST_PLANNED_WRITES) }).strict();
 const runBodySchema = bodySchema.strict();
 
 /**
@@ -134,7 +134,7 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
     const user = findUserById(body.data.accountId);
     if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return { status: 'refused', reason: 'no-trakt-identity' };
     if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
-    return { status: 'started', readingId: startCatchUpReading(user.id, body.data.imdbIds) };
+    return { status: 'started', readingId: startCatchUpReading(user, body.data.imdbIds) };
   });
 
   /** Where a reading stands, and what it read once it is done. */
@@ -172,7 +172,7 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
     if (!trustworthy) return { status: 'refused', reason: 'supporter-unconfirmed' };
     if (!entitled) return { status: 'refused', reason: 'not-supporter' };
     if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
-    return takeCatchUpPlan(user, body.data.runId, body.data.writes);
+    return takeCatchUpPlan(user.id, body.data.runId, body.data.writes, body.data.readingToken);
   });
 
   /** Where a member's Catch-Up run stands: counts and dates, never a film. */

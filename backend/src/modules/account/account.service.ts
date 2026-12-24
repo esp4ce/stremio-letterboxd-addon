@@ -12,7 +12,7 @@ import { createChildLogger } from '../../lib/logger.js';
 import { forgetEntitlement } from '../billing/billing.service.js';
 import { forgetNuvioAccount, forgetStremioMember } from '../unseen/relay-client.js';
 import { TraktboxdUnavailableError, unlinkTrakt } from '../traktboxd/traktboxd-client.js';
-import { dropCatchUpReading } from '../traktboxd/catch-up-reading.js';
+import { forgetCatchUpReadingsOf } from '../traktboxd/catch-up-reading.js';
 import { stopCatchUpRunOfLetterboxd } from '../traktboxd/catch-up-run.js';
 import { traktKeyIdsOf } from '../traktboxd/trakt-unlinks-due.js';
 import { queueTraktUnlink } from '../../db/repositories/trakt-unlink.repository.js';
@@ -79,7 +79,7 @@ function forgetLetterboxdData(userId: string): void {
   userClientCache.delete(userId);
   watchedImdbCache.delete(userId);
   invalidateUserCatalogs(userId);
-  dropCatchUpReading(userId);
+  forgetCatchUpReadingsOf(userId);
   stopCatchUpRunOfLetterboxd(userId);
 }
 

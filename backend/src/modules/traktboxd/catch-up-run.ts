@@ -31,6 +31,7 @@ import { resolveFilmForWrite, ResolverUnavailableError } from '../native-sync/fi
 import { SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import { applyWatchFlag } from '../watched-library/watched-library.service.js';
+import { catchUpReadingServed, catchUpReadingServes } from './catch-up-reading.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 
 const logger = createChildLogger('traktboxd-catch-up-run');
@@ -113,16 +114,31 @@ let runsMayBeGoing = true;
 
 /**
  * Takes the plan a member approved, whole or not at all, named by the id of the preview they were
- * shown, for the Letterboxd account they hold at that moment. Handing the same one again changes
- * nothing.
+ * shown, for the Letterboxd account they hold at that moment, and only when that account is the
+ * one the preview was read from: the token of that reading says so. Handing the same one again
+ * changes nothing.
  */
-export function takeCatchUpPlan(user: Member, runId: string, writes: PlannedWrite[]): { status: 'accepted' | 'already-held'; run: CatchUpRunTold } | { status: 'refused'; reason: 'run-held' } {
-  const userId = user.id;
-  const outcome = holdCatchUpPlan(userId, user.letterboxd_id, runId, writes, new Date().toISOString());
+export function takeCatchUpPlan(
+  userId: string,
+  runId: string,
+  writes: PlannedWrite[],
+  readingToken: string,
+): { status: 'accepted' | 'already-held'; run: CatchUpRunTold } | { status: 'refused'; reason: 'run-held' | 'reading-outdated' } {
+  // Who the member is now, asked as the plan is held and not before: their Letterboxd account
+  // may have changed while billing was being asked.
+  const outcome = holdCatchUpPlan(userId, runId, writes, new Date().toISOString(), () => {
+    const member = findMemberById(userId);
+    return member && catchUpReadingServes(userId, member.letterboxd_id, readingToken) ? member.letterboxd_id : null;
+  });
   if (outcome === 'another') return { status: 'refused', reason: 'run-held' };
+  if (outcome === 'outdated') return { status: 'refused', reason: 'reading-outdated' };
   runsMayBeGoing = true;
-  // Counts only: no account, no film.
-  if (outcome === 'accepted') logger.info({ writes: writes.length }, 'Catch-Up plan held');
+  if (outcome === 'accepted') {
+    // What is written from here on changes the diary that was read: that reading takes no other plan.
+    catchUpReadingServed(userId);
+    // Counts only: no account, no film.
+    logger.info({ writes: writes.length }, 'Catch-Up plan held');
+  }
   return { status: outcome === 'held' ? 'already-held' : 'accepted', run: catchUpRunState(userId) };
 }
 

@@ -116,14 +116,18 @@ export function findCatchUpRun(userId: string): CatchUpRun | null {
 /**
  * Holds an approved plan for a member: the run and every write of it, or nothing. `held`: this
  * very plan is already held, and nothing changes. `another`: a run of theirs is still going, and
- * a member has one at a time. An ended run gives way to the new one.
+ * a member has one at a time. An ended run gives way to the new one. `approvedFor` is asked as
+ * the plan is held, in the same go: the Letterboxd account the plan may be written to, or null
+ * when it may be written to none, and then it is `outdated` and nothing is held.
  */
-export function holdCatchUpPlan(userId: string, letterboxdId: string, runId: string, writes: PlannedWrite[], now: string): 'accepted' | 'held' | 'another' {
+export function holdCatchUpPlan(userId: string, runId: string, writes: PlannedWrite[], now: string, approvedFor: () => string | null): 'accepted' | 'held' | 'another' | 'outdated' {
   const db = getDb();
-  return db.transaction((): 'accepted' | 'held' | 'another' => {
+  return db.transaction((): 'accepted' | 'held' | 'another' | 'outdated' => {
     const held = findCatchUpRun(userId);
     if (held?.runId === runId) return 'held';
     if (held?.status === 'running') return 'another';
+    const letterboxdId = approvedFor();
+    if (letterboxdId === null) return 'outdated';
     db.prepare('DELETE FROM traktboxd_catch_up_runs WHERE user_id = ?').run(userId);
     const diaryEntries = writes.filter((write) => write.kind === 'diary-entry').length;
     db.prepare('INSERT INTO traktboxd_catch_up_runs (user_id, run_id, letterboxd_id, diary_entries, watch_flags, handed_at, next_turn_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(userId, runId, letterboxdId, diaryEntries, writes.length - diaryEntries, now, now);
