@@ -31,7 +31,7 @@ import { resolveFilmForWrite, ResolverUnavailableError } from '../native-sync/fi
 import { SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import { applyWatchFlag } from '../watched-library/watched-library.service.js';
-import { catchUpReadingServed, catchUpReadingServes } from './catch-up-reading.js';
+import { catchUpReadingServed, catchUpReadingServes, forgetCatchUpReadingsOf } from './catch-up-reading.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 
 const logger = createChildLogger('traktboxd-catch-up-run');
@@ -72,13 +72,11 @@ export type CatchUpRunTold =
  * - `peak`: upstream asked to be left alone, or members' requests took every slot;
  * - `letterboxd-unavailable`: upstream failed, or could not be reached;
  * - `letterboxd-session`: the member has to sign in to Letterboxd again;
- * - `supporter-access`: the member is no longer a Supporter;
- * - `supporter-unconfirmed`: billing could not say whether they are;
- * - `trakt-unlinked`: the member no longer holds a Trakt Linked Identity;
+ * - `supporter-unconfirmed`: billing could not say whether they are a Supporter;
  * - `viewing-queued`: Follow or Native Sync has the viewing of its next write queued, and has yet to write it;
  * - `repeated-failures`: its last writes failed one after another, as they do when the trouble is not the films'.
  */
-export type CatchUpWait = 'peak' | 'letterboxd-unavailable' | 'letterboxd-session' | 'supporter-access' | 'supporter-unconfirmed' | 'trakt-unlinked' | 'viewing-queued' | 'repeated-failures';
+export type CatchUpWait = 'peak' | 'letterboxd-unavailable' | 'letterboxd-session' | 'supporter-unconfirmed' | 'viewing-queued' | 'repeated-failures';
 
 function told(run: CatchUpRun): CatchUpRunTold {
   return {
@@ -103,6 +101,12 @@ export function catchUpRunState(userId: string): CatchUpRunTold {
   return run ? told(run) : { status: 'none' };
 }
 
+/** The id of the member's run when one is still going, and null otherwise: what they may stop. */
+export function catchUpRunGoing(userId: string): string | null {
+  const run = findCatchUpRun(userId);
+  return run?.status === 'running' ? run.runId : null;
+}
+
 /** Where the run of this very plan stands, when the member's last run is that one; null otherwise. */
 export function heldCatchUpPlan(userId: string, runId: string): CatchUpRunTold | null {
   const run = findCatchUpRun(userId);
@@ -123,15 +127,18 @@ export function takeCatchUpPlan(
   runId: string,
   writes: PlannedWrite[],
   readingToken: string,
-): { status: 'accepted' | 'already-held'; run: CatchUpRunTold } | { status: 'refused'; reason: 'run-held' | 'reading-outdated' } {
-  // Who the member is now, asked as the plan is held and not before: their Letterboxd account
-  // may have changed while billing was being asked.
+): { status: 'accepted' | 'already-held'; run: CatchUpRunTold } | { status: 'refused'; reason: 'run-held' | 'reading-outdated' | 'no-trakt-identity' } {
+  // Who the member is now, asked as the plan is held and not before: they may have unlinked Trakt,
+  // or their Letterboxd account may have changed, while billing was being asked. A plan that
+  // arrives as its member unlinks Trakt is never held: no run is left here that nobody knows of.
   const outcome = holdCatchUpPlan(userId, runId, writes, new Date().toISOString(), () => {
+    if (findTraktIdentityOfUser(userId) === null) return { refused: 'unlinked' };
     const member = findMemberById(userId);
-    return member && catchUpReadingServes(userId, member.letterboxd_id, readingToken) ? member.letterboxd_id : null;
+    return member && catchUpReadingServes(userId, member.letterboxd_id, readingToken) ? { letterboxdId: member.letterboxd_id } : { refused: 'outdated' };
   });
   if (outcome === 'another') return { status: 'refused', reason: 'run-held' };
   if (outcome === 'outdated') return { status: 'refused', reason: 'reading-outdated' };
+  if (outcome === 'unlinked') return { status: 'refused', reason: 'no-trakt-identity' };
   runsMayBeGoing = true;
   if (outcome === 'accepted') {
     // What is written from here on changes the diary that was read: that reading takes no other plan.
@@ -153,7 +160,7 @@ export const catchUpRunPace = {
   turnMs: 4_000,
   /** How long a run is left alone after upstream failed, asked to be left alone, or had no slot for it. */
   pauseMs: 60_000,
-  /** How often a run that waits for the member (their Letterboxd session, their Supporter access, their Trakt link) is tried again. */
+  /** How often a run that waits for the member to sign in to Letterboxd again is tried again. */
   memberRetryMs: 60 * 60_000,
   /** How often billing is asked again when it could not say whether the member is a Supporter. */
   billingRetryMs: 5 * 60_000,
@@ -162,6 +169,8 @@ export const catchUpRunPace = {
   failuresPauseMs: 60 * 60_000,
   /** How long a run may go without writing anything, whatever it waits for, before it is stopped. */
   giveUpMs: 30 * 24 * 60 * 60_000,
+  /** How long a stop the member asks for waits for a write of theirs that is on its way, so that the tally counts it. */
+  stopWaitMs: 10_000,
   /** How old what was read of the member's diary may be when a Diary Entry is checked against it, counted from the moment it was whole; and how long a reading under way may go without a page before it is started over. */
   diaryMaxAgeMs: 60 * 60_000,
 };
@@ -221,7 +230,22 @@ function diaryFor(userId: string, queued: QueuedWrite): DiaryRead | null {
   return diary;
 }
 
-/** Reads one page of the member's diary, starting over when what was read cannot serve this write. */
+/**
+ * Whether this very run is still going. Asked again after every wait: it may be stopped at any
+ * moment, by its member, or as they unlink Trakt or Letterboxd, and nothing of the member is read
+ * or kept for a run that has ended.
+ */
+function stillGoing(run: CatchUpRun): boolean {
+  const now = findCatchUpRun(run.userId);
+  return now?.runId === run.runId && now.status === 'running';
+}
+
+/**
+ * Reads one page of the member's diary, starting over when what was read cannot serve this write.
+ * Called for a run seen to be still going, with no wait in between: a reading begun for a run
+ * that has ended would stay in memory with nothing to drop it. A page that comes back once the
+ * run has ended fills a reading its end already dropped, and is kept nowhere.
+ */
 async function readDiaryPage(userId: string, queued: QueuedWrite, client: MemberClient): Promise<void> {
   let diary = diaries.get(userId);
   // A reading under way goes on from where it is, however long it has taken as a whole: started
@@ -240,7 +264,7 @@ async function readDiaryPage(userId: string, queued: QueuedWrite, client: Member
 
 // ── One write ───────────────────────────────────────────────────────
 
-/** The run was stopped while one of its writes was being prepared: that write is not sent, and nothing is held against anything. */
+/** The run was stopped while one of its writes was being prepared: nothing more is read for it, that write is not sent, and nothing is held against anything. */
 class RunNoLongerGoing extends Error {}
 /** A failure that is the film's own: this write is counted as failed and the rest goes on. */
 class FilmFailure extends Error {}
@@ -345,6 +369,8 @@ async function writeDiaryEntry(client: MemberClient, user: Member, run: CatchUpR
 /** Sets one Watch Flag of the plan, unless the film already carries it. */
 async function writeWatchFlag(client: MemberClient, user: Member, run: CatchUpRun, queued: QueuedWrite): Promise<WriteOutcome> {
   const filmId = await filmOf(client, queued);
+  // The film was looked up: the run may have been stopped meanwhile.
+  if (!stillGoing(run)) throw new RunNoLongerGoing();
   const relationship = await client.getFilmRelationship(filmId);
   // Already there. When an earlier try of this very write got no answer, it is that try's: written.
   if (relationship.watched) return queued.writingSince !== null ? 'written' : 'skipped';
@@ -367,8 +393,15 @@ function mirrorWatched(userId: string, filmId: string): void {
 
 // ── May this run go on ──────────────────────────────────────────────
 
-/** Why a run is stopped for good by the worker, whatever is left of it. */
-type CatchUpStop = 'letterboxd-changed';
+/**
+ * Why a run is stopped for good before its end, whatever is left of it. None of these words is
+ * one a run waits for: its end then says what happened, not what it was waiting for.
+ * - `letterboxd-changed`: the Letterboxd account it was approved for is no longer the member's;
+ * - `supporter-access-ended`: billing confirmed that the member is no longer a Supporter;
+ * - `trakt-link-removed`: the member no longer holds a Trakt Linked Identity;
+ * - `member-stopped`: the member stopped it themselves.
+ */
+export type CatchUpStop = 'letterboxd-changed' | 'supporter-access-ended' | 'trakt-link-removed' | 'member-stopped';
 
 /**
  * The member, as long as the Letterboxd account they hold is the one the run was approved for;
@@ -385,28 +418,70 @@ class LetterboxdChanged extends Error {}
 
 /**
  * Whether a member's run may go on, asked before each write. A run belongs to the Letterboxd
- * account it was approved for: once that is no longer the member's, it is stopped. And nothing is
- * written for a member who is no longer a Supporter, who no longer holds a Trakt Linked Identity,
- * or whose Letterboxd session is known to be expired: such a "no" makes the run wait, and drops
+ * account it was approved for: once that is no longer the member's, it is stopped. So is the run
+ * of a member who no longer holds a Trakt Linked Identity, and that of one billing confirms is no
+ * longer a Supporter: nothing of it waits for them to come back. A Supporter access billing
+ * cannot confirm, or a Letterboxd session known to be expired, makes the run wait, and drops
  * nothing.
  */
 async function mayRunGoOn(run: CatchUpRun): Promise<{ user: Member } | { wait: CatchUpWait; retryMs: number } | { stop: CatchUpStop }> {
   const user = memberApprovedFor(run);
   if (!user) return { stop: 'letterboxd-changed' };
-  if (findTraktIdentityOfUser(user.id) === null) return { wait: 'trakt-unlinked', retryMs: catchUpRunPace.memberRetryMs };
+  if (findTraktIdentityOfUser(user.id) === null) return { stop: 'trakt-link-removed' };
   if (letterboxdSessionExpired(user)) return { wait: 'letterboxd-session', retryMs: catchUpRunPace.memberRetryMs };
-  const { entitled, trustworthy } = await getEntitlementStatus(user.id);
+  let access = await getEntitlementStatus(user.id);
+  // A "no" may be one billing remembers from a while back, and the end of a run cannot be taken
+  // back: billing is asked afresh before a run is ended on it.
+  if (access.trustworthy && !access.entitled) access = await getEntitlementStatus(user.id, { fresh: true });
   // Neither a "no" billing could not check, nor a "yes" it only remembers.
-  if (!trustworthy) return { wait: 'supporter-unconfirmed', retryMs: catchUpRunPace.billingRetryMs };
-  if (!entitled) return { wait: 'supporter-access', retryMs: catchUpRunPace.memberRetryMs };
-  // Billing was waited for: the Letterboxd account is looked at again.
+  if (!access.trustworthy) return { wait: 'supporter-unconfirmed', retryMs: catchUpRunPace.billingRetryMs };
+  if (!access.entitled) return { stop: 'supporter-access-ended' };
+  // Billing was waited for: who the member is, is looked at again.
   const still = memberApprovedFor(run);
-  return still ? { user: still } : { stop: 'letterboxd-changed' };
+  if (!still) return { stop: 'letterboxd-changed' };
+  return findTraktIdentityOfUser(still.id) === null ? { stop: 'trakt-link-removed' } : { user: still };
 }
 
-/** The run is stopped for good: what is left of its queue is dropped and counted. Nothing happens to a run that already ended. */
-function stop(run: CatchUpRun, endedFor: string): void {
-  if (stopCatchUpRun(run, endedFor, new Date().toISOString())) ended(run.userId, 'Catch-Up run stopped');
+/**
+ * The run is stopped for good: what is left of its queue is dropped and counted. `endedFor`: why,
+ * or what it was waiting for when it had written nothing for too long. False, and nothing
+ * happens, when that run already ended.
+ */
+function stop(run: CatchUpRun, endedFor: CatchUpStop | CatchUpWait): boolean {
+  if (!stopCatchUpRun(run, endedFor, new Date().toISOString())) return false;
+  ended(run.userId, 'Catch-Up run stopped', endedFor);
+  return true;
+}
+
+/** The work under way for a member's run, a write or a page of their diary: a stop they ask for waits for it. */
+const working = new Map<string, Promise<unknown>>();
+/** The members whose stop is waiting for that work: nothing else of their run is started meanwhile. */
+const stopping = new Set<string>();
+
+/**
+ * The member stops their run, named by the id of the preview they approved: what is left of its
+ * queue is dropped and counted, and what it wrote stays, on Letterboxd and in its tally. A write
+ * that is on its way is waited for first, for a while, so that the tally says what was written;
+ * one upstream does not answer in that time is counted with what was left, and keeps its place
+ * as any write that was sent. False, and nothing changes, when that run is not going: it has
+ * ended, or it is another one.
+ */
+export async function stopCatchUpRunForMember(userId: string, runId: string): Promise<boolean> {
+  if (catchUpRunGoing(userId) !== runId) return false;
+  stopping.add(userId);
+  let giveUp: NodeJS.Timeout | undefined;
+  try {
+    const waited = new Promise<void>((resolve) => {
+      giveUp = setTimeout(resolve, catchUpRunPace.stopWaitMs);
+    });
+    await Promise.race([working.get(userId)?.catch(() => undefined), waited]);
+    // Looked at again: the write that was waited for may have been its last.
+    const run = findCatchUpRun(userId);
+    return run?.runId === runId && run.status === 'running' && stop(run, 'member-stopped');
+  } finally {
+    clearTimeout(giveUp);
+    stopping.delete(userId);
+  }
 }
 
 /**
@@ -423,12 +498,20 @@ function hold(run: CatchUpRun, wait: CatchUpWait, retryMs: number): void {
   holdCatchUpRun(run, wait, new Date(now + retryMs).toISOString(), new Date(now).toISOString());
 }
 
-/** A run has ended: nothing of the member is read for it any more, and its tally is logged, as counts only. */
-function ended(userId: string, line: string): void {
+/**
+ * A run has ended: nothing of the member is read for it any more, and its tally is logged, as
+ * counts only, with why it was stopped when it was. What was read of their Letterboxd for a
+ * preview is no longer what it holds, whatever the run wrote: the reading under way is dropped,
+ * and the token of their last one takes no plan. No plan is taken while a run is going, so its end
+ * is the one moment that matters: a preview is never approved from a diary their own Catch-Up has
+ * written to since, and the next one is read once the run is over.
+ */
+function ended(userId: string, line: string, reason?: string): void {
   diaries.delete(userId);
+  forgetCatchUpReadingsOf(userId);
   invalidateUserCatalogs(userId);
   const run = findCatchUpRun(userId);
-  if (run) logger.info({ diaryEntries: run.writtenDiaryEntries, watchFlags: run.writtenWatchFlags, skipped: run.skipped, failed: run.failed, dropped: run.dropped }, line);
+  if (run) logger.info({ diaryEntries: run.writtenDiaryEntries, watchFlags: run.writtenWatchFlags, skipped: run.skipped, failed: run.failed, dropped: run.dropped, ...(reason !== undefined && { reason }) }, line);
 }
 
 /**
@@ -442,12 +525,36 @@ export function stopCatchUpRunOfLetterboxd(userId: string): void {
   diaries.delete(userId);
 }
 
+/**
+ * The member no longer holds a Trakt Linked Identity: their run, if one is going, is abandoned
+ * there and then, and nothing more of it is written, also once Trakt is linked again.
+ */
+export function abandonCatchUpRunWithoutTrakt(userId: string): void {
+  const run = findCatchUpRun(userId);
+  if (run?.status === 'running') stop(run, 'trakt-link-removed');
+}
+
 /** Has a run that waits for the member's Letterboxd session be tried now: they just signed in again. */
 export function wakeCatchUpRunWaitingForSession(userId: string): void {
   if (wakeCatchUpRun(userId, 'letterboxd-session', new Date().toISOString())) runsMayBeGoing = true;
 }
 
 // ── The worker's turn ───────────────────────────────────────────────
+
+/**
+ * Works on a run, unless its member is stopping it: what is under way for them is kept, so that
+ * their stop can wait for it. False when nothing was started.
+ */
+async function turnOf(run: CatchUpRun): Promise<boolean> {
+  if (stopping.has(run.userId)) return false;
+  const work = workOn(run);
+  working.set(run.userId, work);
+  try {
+    return await work;
+  } finally {
+    if (working.get(run.userId) === work) working.delete(run.userId);
+  }
+}
 
 /**
  * Deals with the next write of a run, or reads a page of the member's diary for it. True when
@@ -483,6 +590,9 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
         const approvedFor = memberApprovedFor(run);
         if (!approvedFor) throw new LetterboxdChanged();
         const client = await createClientForUser(approvedFor);
+        // Their session may have been renewed: the run may have been stopped meanwhile. From here
+        // to the first read of this write nothing waits.
+        if (!stillGoing(run)) throw new RunNoLongerGoing();
         return queued.kind === 'diary' ? writeDiaryEntry(client, approvedFor, run, queued) : writeWatchFlag(client, approvedFor, run, queued);
       }),
     );
@@ -553,6 +663,8 @@ function classify(err: unknown): 'film' | CatchUpWait {
 /** What a restart leaves in memory of the runs: nothing. Their queues, counters and marks are in the database. */
 export function forgetCatchUpRunsInMemory(): void {
   diaries.clear();
+  working.clear();
+  stopping.clear();
   runsMayBeGoing = true;
 }
 
@@ -575,14 +687,14 @@ export async function runCatchUpWriteStep(): Promise<boolean> {
   // To the back of the line: the next turn goes to another member's run, if there is one.
   markCatchUpTurn(run.userId, new Date().toISOString());
   const until = performance.now() + catchUpRunPace.turnMs;
-  let goOn = await workOn(run);
+  let goOn = await turnOf(run);
   // Fast while the budget is free: the turn goes on writing for as long as nobody else calls
   // upstream. A member's request being served, a refusal or a failure ends it at once, and at the
   // peak a turn is one write, or none.
   while (goOn && performance.now() < until && upstreamIsFree()) {
     const going = findCatchUpRun(run.userId);
     if (going?.status !== 'running') break;
-    goOn = await workOn(going);
+    goOn = await turnOf(going);
   }
   return true;
 }

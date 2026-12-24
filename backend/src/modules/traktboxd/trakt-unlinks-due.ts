@@ -1,5 +1,5 @@
 import { listAbsorbedIds } from '../../db/repositories/account-merge.repository.js';
-import { forgetTraktUnlink, listTraktUnlinksDue } from '../../db/repositories/trakt-unlink.repository.js';
+import { forgetTraktUnlink, isTraktUnlinkDue, listTraktUnlinksDue } from '../../db/repositories/trakt-unlink.repository.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { TraktboxdUnavailableError, unlinkTrakt } from './traktboxd-client.js';
 
@@ -14,30 +14,50 @@ export function traktKeyIdsOf(accountId: string): string[] {
   return [accountId, ...listAbsorbedIds(accountId)];
 }
 
-/** How often the service is asked again to unlink the deleted accounts it could not be reached for. */
+/** How often the service is asked again to unlink the accounts it could not be reached for. */
 const RETRY_EVERY_MS = 15 * 60_000;
 
+/** The unlinkings the service is being asked for at this moment, on the clock, by account. */
+const onTheirWay = new Map<string, Promise<void>>();
+
 /**
- * Asks the Traktboxd service again to unlink each deleted account it could not be reached for, and
- * forgets an account once the service unlinked it. With none waiting, nobody is called.
+ * Resolves once the service has answered the unlinking it is being asked for this account on the
+ * clock, if there is one. A link the service makes anew for an account is recorded only then: an
+ * unlinking that reached the service after that link was made would undo it there.
+ */
+export async function traktUnlinkOnItsWay(accountId: string): Promise<void> {
+  await onTheirWay.get(accountId)?.catch(() => undefined);
+}
+
+/**
+ * Asks the Traktboxd service again to unlink each account it could not be reached for, as the
+ * account was deleted or as its Letterboxd was unlinked, and forgets an account once the service
+ * unlinked it. With none waiting, nobody is called. An account is asked for only if it still
+ * waits when its turn comes: one that linked Trakt anew while the service was asked for another
+ * no longer does, and an unlinking still due never undoes the link an account made since.
  */
 export async function finishTraktUnlinks(): Promise<void> {
   const due = listTraktUnlinksDue();
   if (due.length === 0) return;
   let unlinked = 0;
   for (const accountId of due) {
+    if (!isTraktUnlinkDue(accountId)) continue;
+    const asked = unlinkTrakt(accountId);
+    onTheirWay.set(accountId, asked);
     try {
-      await unlinkTrakt(accountId);
+      await asked;
     } catch (error) {
       if (!(error instanceof TraktboxdUnavailableError)) throw error;
       // The service is still out of reach: the others would fail the same way, and all wait for the next try.
       break;
+    } finally {
+      onTheirWay.delete(accountId);
     }
     forgetTraktUnlink(accountId);
     unlinked++;
   }
-  // Counts only: a log line holds no account id.
-  logger.info({ unlinked, waiting: due.length - unlinked }, 'Deleted accounts unlinked from Trakt');
+  // Counts only: a log line holds no account id. Those that wait are counted as the try ends.
+  logger.info({ unlinked, waiting: listTraktUnlinksDue().length }, 'Accounts still to unlink from Trakt asked for again');
 }
 
 /** How long after the backend starts the first try is made: a backend restarted often still gets through what waits. */
