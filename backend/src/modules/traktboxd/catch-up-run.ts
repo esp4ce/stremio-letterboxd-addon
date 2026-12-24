@@ -322,8 +322,6 @@ async function writeDiaryEntry(client: MemberClient, user: Member, run: CatchUpR
     throw err;
   }
   dayOf(diary, filmId).add(localDate);
-  // Written: its place is held, even if its run was stopped while it was on its way and gave it up.
-  if (followStillReaches(localDate)) holdViewingForCatchUp(place);
   mirrorWatched(user.id, filmId);
   return 'written';
 }

@@ -1,5 +1,4 @@
 import { getDb } from '../index.js';
-import { releaseViewingHeldForCatchUp } from './native-sync-job.repository.js';
 
 /** One write of an approved Catch-Up plan, as the Traktboxd service hands it over. */
 export type PlannedWrite =
@@ -178,8 +177,8 @@ export type WriteOutcome = 'written' | 'skipped' | 'failed';
 /**
  * A write is dealt with: it leaves the queue and is counted, in one go. The run is finished with
  * the last one. Says whether this was the last, and how many writes have failed in a row since
- * one last landed. One given up as failed was not written and will not be: the place it held in
- * the Native Sync queue, if any, is released with it.
+ * one last landed. No place held in the Native Sync queue is given up here: one given up as
+ * failed that held a place had been sent and never answered, and such a write may have been made.
  */
 export function settleCatchUpWrite(run: RunKey, write: QueuedWrite, outcome: WriteOutcome, now: string): { finished: boolean; failuresInARow: number } {
   const db = getDb();
@@ -189,7 +188,6 @@ export function settleCatchUpWrite(run: RunKey, write: QueuedWrite, outcome: Wri
     // Of this very run: a write that was on its way as its run was stopped settles nothing.
     const removed = db.prepare(`DELETE FROM traktboxd_catch_up_writes WHERE user_id = ? AND position = ? AND ${RUN_GOING}`).run(userId, write.position, userId, run.runId).changes;
     if (removed === 0) return { finished: false, failuresInARow: 0 };
-    if (outcome === 'failed' && write.kind === 'diary' && write.localDate !== null) releaseViewingHeldForCatchUp(userId, write.imdbId, write.localDate);
     db.prepare(`UPDATE traktboxd_catch_up_runs SET ${counter} = ${counter} + 1 WHERE user_id = ?`).run(userId);
     if (outcome === 'written') db.prepare('UPDATE traktboxd_catch_up_runs SET last_written_at = ?, failures_in_a_row = 0 WHERE user_id = ?').run(now, userId);
     if (outcome === 'failed') db.prepare('UPDATE traktboxd_catch_up_runs SET failures_in_a_row = failures_in_a_row + 1 WHERE user_id = ?').run(userId);
@@ -235,9 +233,10 @@ export function wakeCatchUpRun(userId: string, waitingFor: string, now: string):
 
 /**
  * Stops a run for good: what is left of its queue is dropped and counted, and its tally stays.
- * Nothing written is taken back. A write that was sent and never answered is given up with the
- * rest: the place it held in the Native Sync queue is released, and those of what was written stay.
- * False, and nothing changes, when that run is no longer going.
+ * Nothing written is taken back, and no place held in the Native Sync queue is given up: a write
+ * that was sent and never answered may have been made, and nobody will look for it any more, so
+ * its place stays for as long as Follow reaches its day, as that of a write that landed. A write
+ * never sent holds none. False, and nothing changes, when that run is no longer going.
  */
 export function stopCatchUpRun(run: RunKey, endedFor: string, now: string): boolean {
   const db = getDb();
@@ -245,15 +244,6 @@ export function stopCatchUpRun(run: RunKey, endedFor: string, now: string): bool
   return db.transaction(() => {
     const going = findCatchUpRun(userId);
     if (going?.runId !== run.runId || going.status !== 'running') return false;
-    db.prepare(
-      `DELETE FROM native_sync_jobs
-       WHERE user_id = ? AND kind = 'diary' AND held_for IS NOT NULL
-         AND EXISTS (
-           SELECT 1 FROM traktboxd_catch_up_writes w
-           WHERE w.user_id = native_sync_jobs.user_id AND w.imdb_id = native_sync_jobs.imdb_id AND w.local_date = native_sync_jobs.local_date
-             AND w.kind = 'diary' AND w.writing_since IS NOT NULL
-         )`,
-    ).run(userId);
     const dropped = db.prepare('DELETE FROM traktboxd_catch_up_writes WHERE user_id = ?').run(userId).changes;
     db.prepare(`UPDATE traktboxd_catch_up_runs SET status = 'stopped', dropped = dropped + ?, ended_at = ?, ended_for = ?, waiting_for = NULL, waiting_since = NULL WHERE user_id = ? AND status = 'running'`).run(dropped, now, endedFor, userId);
     return true;
