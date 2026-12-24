@@ -33,6 +33,8 @@ export interface CatchUpRun {
   failed: number;
   dropped: number;
   handedAt: string;
+  /** When a write of it last landed; null while none has. */
+  lastWrittenAt: string | null;
   endedAt: string | null;
   endedFor: string | null;
   waitingFor: string | null;
@@ -53,6 +55,7 @@ interface RunRow {
   failed: number;
   dropped: number;
   handed_at: string;
+  last_written_at: string | null;
   ended_at: string | null;
   ended_for: string | null;
   waiting_for: string | null;
@@ -74,6 +77,7 @@ function toRun(row: RunRow): CatchUpRun {
     failed: row.failed,
     dropped: row.dropped,
     handedAt: row.handed_at,
+    lastWrittenAt: row.last_written_at,
     endedAt: row.ended_at,
     endedFor: row.ended_for,
     waitingFor: row.waiting_for,
@@ -174,6 +178,7 @@ export function settleCatchUpWrite(userId: string, write: QueuedWrite, outcome: 
     if (removed === 0) return false;
     if (outcome === 'failed' && write.kind === 'diary' && write.localDate !== null) releaseViewingHeldForCatchUp(userId, write.imdbId, write.localDate);
     db.prepare(`UPDATE traktboxd_catch_up_runs SET ${counter} = ${counter} + 1 WHERE user_id = ?`).run(userId);
+    if (outcome === 'written') db.prepare('UPDATE traktboxd_catch_up_runs SET last_written_at = ? WHERE user_id = ?').run(now, userId);
     const left = db.prepare('SELECT 1 FROM traktboxd_catch_up_writes WHERE user_id = ? LIMIT 1').get(userId) !== undefined;
     if (!left) db.prepare(`UPDATE traktboxd_catch_up_runs SET status = 'finished', ended_at = ?, waiting_for = NULL, waiting_since = NULL WHERE user_id = ?`).run(now, userId);
     return !left;

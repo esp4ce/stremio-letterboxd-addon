@@ -140,8 +140,8 @@ export const catchUpRunPace = {
   memberRetryMs: 60 * 60_000,
   /** How often billing is asked again when it could not say whether the member is a Supporter. */
   billingRetryMs: 5 * 60_000,
-  /** How long a run waits for the member to sign in to Letterboxd again before it is stopped. */
-  sessionGiveUpMs: 30 * 24 * 60 * 60_000,
+  /** How long a run may go without writing anything, whatever it waits for, before it is stopped. */
+  giveUpMs: 30 * 24 * 60 * 60_000,
   /** How old what was read of the member's diary may be when a Diary Entry is checked against it, counted from the moment it was whole. */
   diaryMaxAgeMs: 60 * 60_000,
 };
@@ -375,10 +375,14 @@ function stop(run: CatchUpRun, endedFor: string): void {
   ended(run.userId, 'Catch-Up run stopped');
 }
 
-/** The run waits: its queue stays as it is. One that waited 30 days for the member to sign in to Letterboxd again is stopped. */
+/**
+ * The run waits: its queue stays as it is. One that has written nothing for 30 days is stopped,
+ * whatever it waited for and however often that changed: its end says what it last waited for.
+ * Counted from its last write that landed, or from the moment it was handed over while none has.
+ */
 function hold(run: CatchUpRun, wait: CatchUpWait, retryMs: number): void {
   const now = Date.now();
-  if (wait === 'letterboxd-session' && run.waitingFor === wait && run.waitingSince !== null && now - Date.parse(run.waitingSince) >= catchUpRunPace.sessionGiveUpMs) {
+  if (now - Date.parse(run.lastWrittenAt ?? run.handedAt) >= catchUpRunPace.giveUpMs) {
     stop(run, wait);
     return;
   }
