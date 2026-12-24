@@ -19,7 +19,7 @@ import {
 } from '../../db/repositories/traktboxd-catch-up.repository.js';
 import { getDb } from '../../db/index.js';
 import { findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
-import { followStillReaches, hasDiaryJob, hasNativeDiaryJobBetween, holdViewingForCatchUp, releaseViewingHeldForCatchUp } from '../../db/repositories/native-sync-job.repository.js';
+import { followStillReaches, holdViewingForCatchUp, releaseViewingHeldForCatchUp, viewingInQueue } from '../../db/repositories/native-sync-job.repository.js';
 import { findMemberById, type Member } from '../../db/repositories/user.repository.js';
 import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
@@ -73,9 +73,10 @@ export type CatchUpRunTold =
  * - `letterboxd-session`: the member has to sign in to Letterboxd again;
  * - `supporter-access`: the member is no longer a Supporter;
  * - `supporter-unconfirmed`: billing could not say whether they are;
- * - `trakt-unlinked`: the member no longer holds a Trakt Linked Identity.
+ * - `trakt-unlinked`: the member no longer holds a Trakt Linked Identity;
+ * - `viewing-queued`: Follow or Native Sync has the viewing of its next write queued, and has yet to write it.
  */
-export type CatchUpWait = 'peak' | 'letterboxd-unavailable' | 'letterboxd-session' | 'supporter-access' | 'supporter-unconfirmed' | 'trakt-unlinked';
+export type CatchUpWait = 'peak' | 'letterboxd-unavailable' | 'letterboxd-session' | 'supporter-access' | 'supporter-unconfirmed' | 'trakt-unlinked' | 'viewing-queued';
 
 function told(run: CatchUpRun): CatchUpRunTold {
   return {
@@ -226,24 +227,31 @@ async function filmOf(client: MemberClient, queued: QueuedWrite): Promise<string
   return film.letterboxdFilmId;
 }
 
-/** Whether the same viewing is queued, being written or written by Follow or Native Sync: a viewing is written once. */
-function sameViewingQueued(userId: string, queued: QueuedWrite): boolean {
-  if (queued.localDate === null || queued.watchedAt === null) return false;
+/**
+ * What Follow or Native Sync made of the same viewing: a viewing is written once. `written`: one
+ * of them wrote it. `queued`: one of them has yet to, and nobody knows whether it will: the
+ * Catch-Up waits for that job to settle, and writes the viewing itself if it is dropped or fails.
+ */
+function sameViewing(userId: string, queued: QueuedWrite): 'none' | 'queued' | 'written' {
+  if (queued.localDate === null || queued.watchedAt === null) return 'none';
   // The same film on the same local day; or, from Stremio, within the hours that make it one
   // viewing even when it passed midnight.
-  if (hasDiaryJob(userId, queued.imdbId, queued.localDate)) return true;
   const watched = Date.parse(queued.watchedAt);
-  return hasNativeDiaryJobBetween(userId, queued.imdbId, new Date(watched - SAME_VIEWING_MS).toISOString(), new Date(watched + SAME_VIEWING_MS).toISOString());
+  return viewingInQueue(userId, queued.imdbId, queued.localDate, new Date(watched - SAME_VIEWING_MS).toISOString(), new Date(watched + SAME_VIEWING_MS).toISOString());
 }
 
 /**
  * Writes one Diary Entry of the plan, unless it is already there. 'read' when the turn went to
  * reading a page of the member's diary instead: the write waits for that read to be whole.
+ * 'queued' when Follow or Native Sync has yet to write the same viewing: the write waits for that.
  */
-async function writeDiaryEntry(client: MemberClient, user: Member, queued: QueuedWrite): Promise<WriteOutcome | 'read'> {
+async function writeDiaryEntry(client: MemberClient, user: Member, queued: QueuedWrite): Promise<WriteOutcome | 'read' | 'queued'> {
   const localDate = queued.localDate ?? '';
   const sentBefore = queued.writingSince !== null;
-  if (!sentBefore && sameViewingQueued(user.id, queued)) return 'skipped';
+  // A write sent before holds the viewing's place: no job can have been queued for it since.
+  const elsewhere = sentBefore ? 'none' : sameViewing(user.id, queued);
+  if (elsewhere === 'written') return 'skipped';
+  if (elsewhere === 'queued') return 'queued';
   if (!diaryFor(user.id, queued)) {
     try {
       await readDiaryPage(user.id, queued, client);
@@ -261,7 +269,9 @@ async function writeDiaryEntry(client: MemberClient, user: Member, queued: Queue
   if (!diary) return 'read';
   // Already there. When an earlier try of this very write got no answer, it is that try's: written.
   if (diary.days.get(filmId)?.has(localDate)) return sentBefore ? 'written' : 'skipped';
-  if (!sentBefore && sameViewingQueued(user.id, queued)) return 'skipped';
+  const meanwhile = sentBefore ? 'none' : sameViewing(user.id, queued);
+  if (meanwhile === 'written') return 'skipped';
+  if (meanwhile === 'queued') return 'queued';
   // A viewing Follow can still hand over holds its place in the Native Sync queue from the moment
   // it is sent, so that the same viewing cannot be queued there, and for as long as Follow can
   // hand that day over: whether it is being written, was sent and got no answer, or is written. A
@@ -418,7 +428,7 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
     ended(user.id, 'Catch-Up run finished');
     return false;
   }
-  let outcome: WriteOutcome | 'read';
+  let outcome: WriteOutcome | 'read' | 'queued';
   try {
     // Optional, like every background call: it gives up on a rate limit at once and waits behind
     // the calls a member's request needs. And the client library logs nothing of it: its lines
@@ -447,6 +457,11 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
       return false;
     }
     outcome = 'failed';
+  }
+  if (outcome === 'queued') {
+    // The plan keeps its order: nothing after this write is made before it.
+    hold(run, 'viewing-queued', catchUpRunPace.pauseMs);
+    return false;
   }
   releaseCatchUpRun(user.id);
   if (outcome === 'read') return true;

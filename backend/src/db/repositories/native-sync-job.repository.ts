@@ -185,6 +185,24 @@ export function hasNativeDiaryJobBetween(userId: string, imdbId: string, from: s
   return row !== undefined;
 }
 
+/**
+ * What this queue holds of a viewing, for a writer outside it: `queued` while a job has yet to
+ * write it, `written` once one did, `none` otherwise. The same viewing is a diary job of that
+ * film on that local day, or one Native Sync queued that occurred between `from` and `to`,
+ * whatever its local day. A job that failed wrote nothing, and a place held is no job.
+ */
+export function viewingInQueue(userId: string, imdbId: string, localDate: string, from: string, to: string): 'none' | 'queued' | 'written' {
+  const rows = getDb()
+    .prepare(
+      `SELECT DISTINCT status FROM native_sync_jobs
+       WHERE user_id = ? AND imdb_id = ? AND kind = 'diary' AND held_for IS NULL AND status IN ('pending', 'processing', 'done')
+         AND (local_date = ? OR (source = 'native' AND occurred_at BETWEEN ? AND ?))`,
+    )
+    .all(userId, imdbId, localDate, from, to) as Array<{ status: NativeSyncJobStatus }>;
+  if (rows.some((row) => row.status !== 'done')) return 'queued';
+  return rows.length > 0 ? 'written' : 'none';
+}
+
 /** The diary jobs Native Sync queued for this member on this local day. Follow viewings are not counted: no event forges them. */
 export function countDiaryJobsForDay(userId: string, localDate: string): number {
   const row = getDb()
