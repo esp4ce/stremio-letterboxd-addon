@@ -14,12 +14,13 @@ export function traktKeyIdsOf(accountId: string): string[] {
   return [accountId, ...listAbsorbedIds(accountId)];
 }
 
-/** How often the service is asked again to unlink the deleted accounts it could not be reached for. */
+/** How often the service is asked again to unlink the accounts it could not be reached for. */
 const RETRY_EVERY_MS = 15 * 60_000;
 
 /**
- * Asks the Traktboxd service again to unlink each deleted account it could not be reached for, and
- * forgets an account once the service unlinked it. With none waiting, nobody is called.
+ * Asks the Traktboxd service again to unlink each account it could not be reached for, as the
+ * account was deleted or as its Letterboxd was unlinked, and forgets an account once the service
+ * unlinked it. With none waiting, nobody is called.
  */
 export async function finishTraktUnlinks(): Promise<void> {
   const due = listTraktUnlinksDue();
