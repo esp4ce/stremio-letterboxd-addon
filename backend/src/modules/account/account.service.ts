@@ -1,5 +1,6 @@
 import {
   findIdentityOfUser,
+  findTraktIdentityOfUser,
   listIdentitiesOfUser,
   unlinkIdentityUnlessLast,
   type IdentityProvider,
@@ -10,6 +11,12 @@ import { invalidateUserCatalogs, userClientCache, watchedImdbCache } from '../..
 import { createChildLogger } from '../../lib/logger.js';
 import { forgetEntitlement } from '../billing/billing.service.js';
 import { forgetNuvioAccount, forgetStremioMember } from '../unseen/relay-client.js';
+import { TraktboxdUnavailableError, unlinkTrakt } from '../traktboxd/traktboxd-client.js';
+import { forgetCatchUpReadingsOf } from '../traktboxd/catch-up-reading.js';
+import { stopCatchUpRunOfLetterboxd } from '../traktboxd/catch-up-run.js';
+import { traktKeyIdsOf } from '../traktboxd/trakt-unlinks-due.js';
+import { queueTraktUnlink } from '../../db/repositories/trakt-unlink.repository.js';
+import { getDb } from '../../db/index.js';
 
 const logger = createChildLogger('account');
 
@@ -46,11 +53,34 @@ async function leaveUnseenOnNuvio(nuvioUserId: string): Promise<void> {
   }
 }
 
-/** What is kept in memory of the account's Letterboxd data: its client and its catalogs. */
+/**
+ * Trakt leaves with the account: under each of these ids, the Traktboxd service revokes the Trakt
+ * key it holds and deletes all it keeps. Returns the ids still due: from the first the service
+ * could not be reached for, the rest are not waited for in turn. That never stops a deletion.
+ */
+async function unlinkTraktWhereReached(ids: string[]): Promise<string[]> {
+  for (const [index, id] of ids.entries()) {
+    try {
+      await unlinkTrakt(id);
+    } catch (error) {
+      if (!(error instanceof TraktboxdUnavailableError)) throw error;
+      return ids.slice(index);
+    }
+  }
+  return [];
+}
+
+/**
+ * What is kept in memory of the account's Letterboxd data: its client, its catalogs, and what was
+ * being read of it for a Catch-Up preview. And a Catch-Up run approved for that Letterboxd account
+ * is stopped: it is never written to another one.
+ */
 function forgetLetterboxdData(userId: string): void {
   userClientCache.delete(userId);
   watchedImdbCache.delete(userId);
   invalidateUserCatalogs(userId);
+  forgetCatchUpReadingsOf(userId);
+  stopCatchUpRunOfLetterboxd(userId);
 }
 
 /**
@@ -77,19 +107,27 @@ export async function unlinkIdentity(user: User, provider: IdentityProvider): Pr
 
 /**
  * Deletes the member's Stremboxd Account: Stremio leaves Unseen first (Restore, then the relay
- * forgets it), the relay forgets the Nuvio session, then the account goes with everything kept
- * for it. When the Restore fails nothing is deleted, unless Stremio no longer takes the key (see
- * leaveUnseenOnStremio). A subscription is not cancelled: the member
- * cancels it themselves.
+ * forgets it), the relay forgets the Nuvio session, Trakt is unlinked by the Traktboxd service,
+ * then the account goes with everything kept for it. When the Restore fails nothing is deleted,
+ * unless Stremio no longer takes the key (see leaveUnseenOnStremio). A Traktboxd service that
+ * cannot be reached stops nothing: it is asked again afterwards (see finishTraktUnlinks). A
+ * subscription is not cancelled: the member cancels it themselves.
  */
 export async function deleteAccount(user: User): Promise<void> {
   const stremio = findIdentityOfUser(user.id, 'stremio');
   const nuvio = findIdentityOfUser(user.id, 'nuvio');
   if (stremio) await leaveUnseenOnStremio(stremio.providerUserId);
   if (nuvio) await leaveUnseenOnNuvio(nuvio.providerUserId);
+  // Trakt is unlinked once nothing can stop the deletion any more, and before the account goes.
+  const unlinksDue = findTraktIdentityOfUser(user.id) !== null ? await unlinkTraktWhereReached(traktKeyIdsOf(user.id)) : [];
 
   const absorbed = listAbsorbedIds(user.id);
-  deleteUser(user.id);
+  // In one write: an account the service did not unlink is never deleted without its id being
+  // kept for the service to be asked again.
+  getDb().transaction(() => {
+    for (const id of unlinksDue) queueTraktUnlink(id);
+    deleteUser(user.id);
+  })();
   forgetLetterboxdData(user.id);
   for (const id of [user.id, ...absorbed]) forgetEntitlement(id);
   logger.info({ stremio: Boolean(stremio), nuvio: Boolean(nuvio) }, 'Account deleted');

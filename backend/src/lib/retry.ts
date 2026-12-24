@@ -60,6 +60,14 @@ const isOptional = () => optionalContext.getStore() === true;
 
 // ── Semaphore ────────────────────────────────────────────────────────
 
+/** An optional call found every slot taken by calls a member waits for: it was not made, and nothing failed. */
+export class NoFreeSlotError extends Error {
+  constructor() {
+    super('Optional upstream call dropped: no free slot');
+    this.name = 'NoFreeSlotError';
+  }
+}
+
 /** A free slot goes to a waiting needed call first, then to an optional one. */
 class Semaphore {
   private active = 0;
@@ -92,7 +100,7 @@ class Semaphore {
       const timer = setTimeout(() => {
         const index = this.optionalQueue.indexOf(grant);
         if (index !== -1) this.optionalQueue.splice(index, 1);
-        reject(new Error('Optional upstream call dropped: no free slot'));
+        reject(new NoFreeSlotError());
       }, OPTIONAL_SLOT_WAIT_MS);
       this.optionalQueue.push(grant);
     });
@@ -102,6 +110,11 @@ class Semaphore {
     this.active--;
     const next = this.queue.shift() ?? this.optionalQueue.shift();
     if (next) next();
+  }
+
+  /** No call holds a slot, and none waits for one. */
+  get idle(): boolean {
+    return this.active === 0 && this.queue.length === 0 && this.optionalQueue.length === 0;
   }
 }
 
@@ -141,4 +154,12 @@ export async function throttled<T>(fn: () => Promise<T>): Promise<T> {
   } finally {
     semaphore.release();
   }
+}
+
+/**
+ * Whether nobody is calling upstream at this moment: no call in flight, none waiting. Background
+ * work that could do more in its turn asks this first, and does more only then.
+ */
+export function upstreamIsFree(): boolean {
+  return semaphore.idle;
 }

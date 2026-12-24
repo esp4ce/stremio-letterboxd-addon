@@ -5,7 +5,22 @@ import { siteOnly } from '../../middleware/site-only.middleware.js';
 import { errorHandler } from '../../middleware/error-handler.js';
 import { isMember, recordTimeZoneIfNone, type User } from '../../db/repositories/user.repository.js';
 import { isValidTimeZone } from '../native-sync/job-rules.js';
-import { completeTraktLink, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, type TraktLinkRefusal } from './traktboxd-client.js';
+import { getEntitlementStatus } from '../billing/billing.service.js';
+import { approveCatchUp, askCatchUpPreview, CATCH_UP_CHOICES, changeFollow, completeTraktLink, readCatchUp, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, turnCatchUpDay, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
+import { dropCatchUpReading } from './catch-up-reading.js';
+import { wakeCatchUpRunWaitingForSession } from './catch-up-run.js';
+import { findTraktIdentityOfUser, unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
+import { letterboxdSessionExpired } from './letterboxd-session.js';
+import { traktKeyIdsOf } from './trakt-unlinks-due.js';
+import { dropUnwrittenFollowJobs, findFollowJobsWaiting, wakeFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
+import { WAITING_FOR_SESSION } from '../native-sync/native-sync.worker.js';
+
+/** What is known here of the member, said to the service with each question about their Follow. */
+async function knownOf(user: User): Promise<KnownOfMember> {
+  const { entitled, trustworthy } = await getEntitlementStatus(user.id);
+  // A "no" billing could not confirm is not one: their access is unknown.
+  return { supporter: entitled || trustworthy ? entitled : null, letterboxdSessionExpired: isMember(user) && letterboxdSessionExpired(user) };
+}
 
 /**
  * The member a request of the Traktboxd site is for: the Stremboxd Account signed in on the
@@ -29,6 +44,17 @@ const completionBodySchema = z.object({
   state: z.string().min(1).max(256),
   timezone: z.string().max(64).optional(),
 });
+
+/** The choice a member made for a Catch-Up. */
+const previewBodySchema = z.object({ choice: z.enum(CATCH_UP_CHOICES) });
+
+/** A busy day of the preview the member is shown, by the preview's id, and what they want of it. */
+const dayBodySchema = z.object({ previewId: z.string().min(1).max(64), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), watchFlagsOnly: z.boolean() });
+
+/** The preview the member approves, by its id, and the choice it was for when their page knows it. */
+const approvalBodySchema = z.object({ previewId: z.string().min(1).max(64), choice: z.enum(['watch-flags', 'diary-entries']).optional() });
+
+const NOT_LINKED = { code: 'NOT_LINKED', error: 'Trakt is not linked to your Stremboxd Account' };
 
 /** What the member reads when a link is not made; nothing was kept. */
 const REFUSALS: Record<TraktLinkRefusal, { code: string; error: string }> = {
@@ -67,11 +93,27 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     const user = await memberOf(request, reply);
     if (!user) return reply;
     // Null while the service cannot say: never taken for a member who did not link.
-    const trakt = await readTraktboxdMemberState(user.id).catch((error: unknown) => {
+    const trakt = await readTraktboxdMemberState(user.id, await knownOf(user)).catch((error: unknown) => {
       if (error instanceof TraktboxdUnavailableError) return null;
       throw error;
     });
-    return { letterboxd: isMember(user) ? { username: user.letterboxd_username } : null, trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }) } };
+    // Viewings Follow handed over that wait for the member to sign in to Letterboxd again: only the queue here knows of them.
+    // Once the session is no longer known to be expired they are not told of: they are tried now
+    // instead, and wait again if the session turns out to be expired still.
+    const sessionExpired = isMember(user) && letterboxdSessionExpired(user);
+    if (!sessionExpired) wakeFollowJobsWaiting(user.id, WAITING_FOR_SESSION, new Date());
+    // So is a Catch-Up of theirs that waits for the same: it does not wait for its hourly look.
+    if (!sessionExpired) wakeCatchUpRunWaitingForSession(user.id);
+    const waiting = sessionExpired ? findFollowJobsWaiting(user.id, WAITING_FOR_SESSION) : null;
+    // Unlinking can be done here for whoever has something to unlink: a member the service says is
+    // linked, or one whose Trakt Linked Identity is still held here after the service unlinked and
+    // its answer was lost. Asking again then finishes it.
+    const canUnlink = trakt !== null && (trakt.linked || findTraktIdentityOfUser(user.id) !== null);
+    return {
+      letterboxd: isMember(user) ? { username: user.letterboxd_username } : null,
+      trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }), ...(trakt.follow && { follow: trakt.follow }), ...(canUnlink && { canUnlink: true }), ...(trakt.catchUp && { catchUp: trakt.catchUp }) },
+      ...(waiting && { waiting: { viewings: waiting.count, since: waiting.since } }),
+    };
   });
 
   /** Starts a link: the service prepares it, the member is sent to Trakt's own screen. */
@@ -98,5 +140,87 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     const { timezone } = body.data;
     if (timezone && isValidTimeZone(timezone)) recordTimeZoneIfNone(user.id, timezone);
     return { linked: true };
+  });
+
+  /**
+   * Unlinks Trakt: the service revokes the member's Trakt key and deletes it with all it keeps for
+   * them, then the Trakt Linked Identity leaves their Stremboxd Account. Nothing on Letterboxd is
+   * removed or changed. A service that cannot be reached changes nothing here: the member tries again.
+   */
+  app.post('/traktboxd/unlink', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    // Every id must be unlinked before anything changes here: short of that, the member asks again.
+    for (const id of traktKeyIdsOf(user.id)) await unlinkTrakt(id);
+    unlinkTraktIdentity(user.id);
+    // Unlinking stops Follow: what it handed over and is not written yet is not written afterwards.
+    dropUnwrittenFollowJobs(user.id);
+    // And what was being read of their Letterboxd for a Catch-Up preview is kept for nobody.
+    dropCatchUpReading(user.id);
+    return { unlinked: true };
+  });
+
+  // The member pauses Follow, or takes it up again: the service does it, and says where Follow then stands.
+  for (const action of ['pause', 'resume'] as const) {
+    app.post(`/traktboxd/follow/${action}`, { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+      const user = await memberOf(request, reply);
+      if (!user) return reply;
+      const answer = await changeFollow(action, user.id, await knownOf(user));
+      if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
+      return { follow: answer.follow };
+    });
+  }
+
+  /**
+   * The member made their choice for a Catch-Up and asks for a preview: the service prepares it,
+   * and says at once where it stands. A free member's as much as a Supporter's. Nothing is written.
+   */
+  app.post('/traktboxd/catch-up/preview', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    const body = previewBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+    const answer = await askCatchUpPreview(user.id, body.data.choice);
+    if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
+    return { catchUp: answer.catchUp };
+  });
+
+  /** Where the member's preview stands: their page asks every few seconds while one is being prepared. */
+  app.get('/traktboxd/catch-up', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    const answer = await readCatchUp(user.id);
+    if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
+    return { catchUp: answer.catchUp };
+  });
+
+  /**
+   * The member turns a busy day of the preview they are shown into Watch Flags only, or back: the
+   * service does it, and says where their Catch-Up then stands. Nothing is written, and nothing of
+   * the day is kept or logged here.
+   */
+  app.post('/traktboxd/catch-up/day', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    const body = dayBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+    const answer = await turnCatchUpDay(user.id, body.data.previewId, body.data.date, body.data.watchFlagsOnly);
+    if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
+    return { catchUp: answer.catchUp };
+  });
+
+  /**
+   * The member approves the preview they are shown, named by its id: the service hands its plan
+   * over to be written, or says why not, and where their Catch-Up then stands. No rule of it lives
+   * here, and nothing of the approval is kept or logged here.
+   */
+  app.post('/traktboxd/catch-up/approve', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    const body = approvalBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+    const answer = await approveCatchUp(user.id, body.data.previewId, body.data.choice);
+    if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
+    return { approved: answer.approved, ...(answer.reason !== undefined && { reason: answer.reason }), catchUp: answer.catchUp };
   });
 }

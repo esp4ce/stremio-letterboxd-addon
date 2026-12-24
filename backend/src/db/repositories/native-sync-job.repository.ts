@@ -73,6 +73,39 @@ export function enqueueJob(input: {
   return result.changes === 1;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How many days back Follow may still hand a viewing over, counted in local days: it follows the
+ * Trakt Plays of the last 7 days, and a local day may be one behind the day in UTC.
+ */
+const FOLLOW_REACH_DAYS = 8;
+
+/** Whether Follow can still hand over a viewing of that local day. */
+export function followStillReaches(localDate: string, now: Date = new Date()): boolean {
+  return localDate >= new Date(now.getTime() - FOLLOW_REACH_DAYS * DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * Holds the place of a viewing a Catch-Up writes, or wrote: while it is held, the same viewing
+ * cannot be queued here, whoever hands it over. It is no job: nothing claims it, counts it or
+ * writes it, and it is marked as held so that it is told from one. Holding one already held
+ * changes nothing, and neither does holding one a job has the place of.
+ */
+export function holdViewingForCatchUp(input: { userId: string; imdbId: string; localDate: string; occurredAt: string; queuedAt: string }): void {
+  getDb()
+    .prepare(
+      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at, source, queued_at, status, held_for)
+       VALUES (?, ?, 'diary', ?, ?, ?, 'follow', ?, 'done', 'catch-up')`,
+    )
+    .run(input.userId, input.imdbId, input.localDate, input.occurredAt, input.queuedAt, input.queuedAt);
+}
+
+/** Releases the place a Catch-Up held for a viewing: it was not written, and will not be. A job is never touched. */
+export function releaseViewingHeldForCatchUp(userId: string, imdbId: string, localDate: string): void {
+  getDb().prepare(`DELETE FROM native_sync_jobs WHERE user_id = ? AND imdb_id = ? AND kind = 'diary' AND local_date = ? AND held_for IS NOT NULL`).run(userId, imdbId, localDate);
+}
+
 export function claimNextJob(now: Date): NativeSyncJob | null {
   const row = getDb()
     .prepare(
@@ -152,6 +185,24 @@ export function hasNativeDiaryJobBetween(userId: string, imdbId: string, from: s
   return row !== undefined;
 }
 
+/**
+ * What this queue holds of a viewing, for a writer outside it: `queued` while a job has yet to
+ * write it, `written` once one did, `none` otherwise. The same viewing is a diary job of that
+ * film on that local day, or one Native Sync queued that occurred between `from` and `to`,
+ * whatever its local day. A job that failed wrote nothing, and a place held is no job.
+ */
+export function viewingInQueue(userId: string, imdbId: string, localDate: string, from: string, to: string): 'none' | 'queued' | 'written' {
+  const rows = getDb()
+    .prepare(
+      `SELECT DISTINCT status FROM native_sync_jobs
+       WHERE user_id = ? AND imdb_id = ? AND kind = 'diary' AND held_for IS NULL AND status IN ('pending', 'processing', 'done')
+         AND (local_date = ? OR (source = 'native' AND occurred_at BETWEEN ? AND ?))`,
+    )
+    .all(userId, imdbId, localDate, from, to) as Array<{ status: NativeSyncJobStatus }>;
+  if (rows.some((row) => row.status !== 'done')) return 'queued';
+  return rows.length > 0 ? 'written' : 'none';
+}
+
 /** The diary jobs Native Sync queued for this member on this local day. Follow viewings are not counted: no event forges them. */
 export function countDiaryJobsForDay(userId: string, localDate: string): number {
   const row = getDb()
@@ -160,22 +211,54 @@ export function countDiaryJobsForDay(userId: string, localDate: string): number 
   return row.n;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Done rows: local_date at least 2 days before today (UTC) — past every timezone's day end. Failed rows: 7 days. */
+/**
+ * Done rows: local_date at least 2 days before today (UTC) — past every timezone's day end. Failed rows: 7 days.
+ * A place held for a Catch-Up is no job and follows neither: it goes once Follow can no longer hand that day over.
+ */
 export function purgeJobs(now: Date): number {
   const doneCutoff = new Date(now.getTime() - 2 * DAY_MS).toISOString().slice(0, 10);
   const failedCutoff = new Date(now.getTime() - 7 * DAY_MS).toISOString();
+  const heldCutoff = new Date(now.getTime() - FOLLOW_REACH_DAYS * DAY_MS).toISOString().slice(0, 10);
   const result = getDb()
     .prepare(
       `DELETE FROM native_sync_jobs
-       WHERE (status = 'done' AND local_date <= ?)
-          OR (status = 'failed' AND occurred_at < ?)`,
+       WHERE (status = 'done' AND held_for IS NULL AND local_date <= ?)
+          OR (status = 'failed' AND occurred_at < ?)
+          OR (held_for IS NOT NULL AND local_date < ?)`,
     )
-    .run(doneCutoff, failedCutoff);
+    .run(doneCutoff, failedCutoff, heldCutoff);
   return result.changes;
+}
+
+/**
+ * Drops the Follow viewings of a member that are not written: those still queued, and those given
+ * up. One being written is left to end, and those written stay until their day is purged.
+ */
+export function dropUnwrittenFollowJobs(userId: string): number {
+  return getDb().prepare(`DELETE FROM native_sync_jobs WHERE user_id = ? AND source = 'follow' AND status IN ('pending', 'failed')`).run(userId).changes;
 }
 
 export function resetStaleProcessing(): number {
   return getDb().prepare(`UPDATE native_sync_jobs SET status = 'pending' WHERE status = 'processing'`).run().changes;
+}
+
+/**
+ * The Follow viewings of a member that wait for them to sign in to Letterboxd again: how many, and
+ * since when the oldest was queued. Null when none waits. `waitingWith` is what such a job waits with.
+ */
+export function findFollowJobsWaiting(userId: string, waitingWith: string): { count: number; since: string } | null {
+  const row = getDb()
+    .prepare(
+      `SELECT COUNT(*) AS n, MIN(COALESCE(queued_at, occurred_at)) AS since FROM native_sync_jobs
+       WHERE user_id = ? AND source = 'follow' AND status IN ('pending', 'processing') AND last_error = ?`,
+    )
+    .get(userId, waitingWith) as { n: number; since: string | null };
+  return row.n > 0 && row.since !== null ? { count: row.n, since: row.since } : null;
+}
+
+/** Has the Follow viewings of a member that wait for their Letterboxd session be tried now, not at their next hourly try. */
+export function wakeFollowJobsWaiting(userId: string, waitingWith: string, now: Date): void {
+  getDb()
+    .prepare(`UPDATE native_sync_jobs SET next_attempt_at = ? WHERE user_id = ? AND source = 'follow' AND status = 'pending' AND last_error = ? AND next_attempt_at > ?`)
+    .run(now.toISOString(), userId, waitingWith, now.toISOString());
 }

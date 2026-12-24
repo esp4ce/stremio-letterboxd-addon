@@ -16,3 +16,9 @@ export function saveFilmMapping(imdbId: string, letterboxdId: string): void {
     )
     .run(imdbId, letterboxdId);
 }
+
+/** The IMDb id of one film known here, any of them and not the same each time; null while none is known. */
+export function findAnyMappedImdbId(): string | null {
+  const row = getDb().prepare('SELECT imdb_id FROM film_mappings ORDER BY RANDOM() LIMIT 1').get() as { imdb_id: string } | undefined;
+  return row?.imdb_id ?? null;
+}

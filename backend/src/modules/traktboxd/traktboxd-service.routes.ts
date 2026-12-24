@@ -2,14 +2,15 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { traktboxdConfig } from '../../config/index.js';
 import { requirePrivateNetwork, requireServiceSecret } from '../../middleware/service-auth.middleware.js';
-import { findTimeZone, findUserById, isMember, type Member } from '../../db/repositories/user.repository.js';
+import { findTimeZone, findUserById, isMember } from '../../db/repositories/user.repository.js';
 import { claimTraktIdentity, findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
 import { enqueueJob, hasNativeDiaryJobBetween } from '../../db/repositories/native-sync-job.repository.js';
 import { getDb } from '../../db/index.js';
-import { findLibraryState } from '../../db/repositories/watched-library.repository.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { isValidTimeZone, SAME_VIEWING_MS } from '../native-sync/job-rules.js';
-import { isSessionKnownRejected } from '../stremio/user-client.service.js';
+import { letterboxdSessionExpired } from './letterboxd-session.js';
+import { catchUpReadingResult, dropCatchUpReading, startCatchUpReading } from './catch-up-reading.js';
+import { catchUpRunState, heldCatchUpPlan, takeCatchUpPlan } from './catch-up-run.js';
 
 /** The Stremboxd Account in the body, not the URL: request URLs are logged, account ids never are. */
 const bodySchema = z.object({ accountId: z.string().min(1).max(64) });
@@ -27,15 +28,26 @@ const viewingSchema = z
   .strict();
 const viewingsBodySchema = bodySchema.extend({ viewings: z.array(viewingSchema).min(1).max(500) }).strict();
 
+/** The films a Catch-Up preview asks about: those of the member's Trakt history, each once. */
+const readingBodySchema = bodySchema.extend({ imdbIds: z.array(z.string().regex(/^tt\d{1,10}$/)).max(50_000) }).strict();
+const readingResultBodySchema = bodySchema.extend({ readingId: z.string().min(1).max(64) }).strict();
+const readingDropBodySchema = bodySchema.strict();
+
+/** One write of an approved Catch-Up plan: a Diary Entry on its day with its Rewatch mark, or a film's Watch Flag. */
+const plannedWriteSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('diary-entry'), imdbId: z.string().regex(/^tt\d{1,10}$/), watchedAt: z.iso.datetime(), localDate: z.iso.date(), rewatch: z.boolean() }).strict(),
+  z.object({ kind: z.literal('watch-flag'), imdbId: z.string().regex(/^tt\d{1,10}$/) }).strict(),
+]);
+/** The plan a member approved, in the order it is to be written, named by the id of the preview they were shown. */
 /**
- * Whether the member's Letterboxd session is known to be expired, from what is already known here:
- * asking never renews a session, the service asks about every member again and again. True when no
- * session is stored, when upstream rejected the stored one, or while their Watched Library is
- * paused for it. A session that expired unnoticed is still reported as live: only a write finds out.
+ * The most writes a plan holds: the 2,000 Diary Entries a Catch-Up writes at most, and a Watch Flag
+ * for each film a preview can ask about, with room to spare. Such a plan is a few megabytes of
+ * JSON, more than a body is allowed by default.
  */
-function letterboxdSessionExpired(member: Member): boolean {
-  return member.encrypted_refresh_token === null || isSessionKnownRejected(member) || findLibraryState(member.id)?.sessionExpired === true;
-}
+const MOST_PLANNED_WRITES = 60_000;
+const PLAN_BODY_LIMIT = 8 * 1024 * 1024;
+const planBodySchema = bodySchema.extend({ runId: z.string().min(1).max(64), readingToken: z.string().min(1).max(64), writes: z.array(plannedWriteSchema).min(1).max(MOST_PLANNED_WRITES) }).strict();
+const runBodySchema = bodySchema.strict();
 
 /**
  * Service routes for the Traktboxd service only: over the private network, with the service secret
@@ -109,5 +121,64 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
       }
     })();
     return { status: 'accepted' };
+  });
+
+  /**
+   * Starts a reading of what Letterboxd holds for a member about these films, for a Catch-Up
+   * preview: their Diary Entries and Watch Flags, and the films Letterboxd does not have. Answered
+   * at once: the background worker reads it, and nothing of it is stored.
+   */
+  app.post('/internal/traktboxd/catch-up/reading', { config: { rateLimit: false } }, async (request, reply) => {
+    const body = readingBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    const user = findUserById(body.data.accountId);
+    if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return { status: 'refused', reason: 'no-trakt-identity' };
+    if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
+    return { status: 'started', readingId: startCatchUpReading(user, body.data.imdbIds) };
+  });
+
+  /** Where a reading stands, and what it read once it is done. */
+  app.post('/internal/traktboxd/catch-up/reading/result', { config: { rateLimit: false } }, async (request, reply) => {
+    const body = readingResultBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    return catchUpReadingResult(body.data.accountId, body.data.readingId);
+  });
+
+  /** Nobody waits for the member's reading any more: it is dropped, and the worker reads no more of it. Asking again is harmless. */
+  app.post('/internal/traktboxd/catch-up/reading/drop', { config: { rateLimit: false } }, async (request, reply) => {
+    const body = readingDropBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    dropCatchUpReading(body.data.accountId);
+    return { status: 'dropped' };
+  });
+
+  /**
+   * Takes the Catch-Up plan a member approved, to be written by the background worker: the whole
+   * plan is held, or nothing of it. Handing the same plan again changes nothing. A refusal is an
+   * answer, with its reason, and holds nothing.
+   */
+  app.post('/internal/traktboxd/catch-up/plan', { config: { rateLimit: false }, bodyLimit: PLAN_BODY_LIMIT }, async (request, reply) => {
+    const body = planBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    // Handing over a plan already held is asking where it stands: that is answered whatever
+    // became of the member's access since, and before anything is checked or changed.
+    const held = heldCatchUpPlan(body.data.accountId, body.data.runId);
+    if (held) return { status: 'already-held', run: held };
+    const user = findUserById(body.data.accountId);
+    if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return { status: 'refused', reason: 'no-trakt-identity' };
+    const { entitled, trustworthy } = await getEntitlementStatus(user.id);
+    // A Catch-Up is written for a Supporter only, and an access billing could not confirm just
+    // now is no access to write on: neither a "no" it could not check, nor a "yes" it only remembers.
+    if (!trustworthy) return { status: 'refused', reason: 'supporter-unconfirmed' };
+    if (!entitled) return { status: 'refused', reason: 'not-supporter' };
+    if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
+    return takeCatchUpPlan(user.id, body.data.runId, body.data.writes, body.data.readingToken);
+  });
+
+  /** Where a member's Catch-Up run stands: counts and dates, never a film. */
+  app.post('/internal/traktboxd/catch-up/run', { config: { rateLimit: false } }, async (request, reply) => {
+    const body = runBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    return catchUpRunState(body.data.accountId);
   });
 }
