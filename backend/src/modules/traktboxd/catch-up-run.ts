@@ -17,8 +17,9 @@ import {
   type QueuedWrite,
   type WriteOutcome,
 } from '../../db/repositories/traktboxd-catch-up.repository.js';
+import { getDb } from '../../db/index.js';
 import { findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
-import { deleteJob, hasDiaryJob, hasNativeDiaryJobBetween, holdWrittenViewing } from '../../db/repositories/native-sync-job.repository.js';
+import { followStillReaches, hasDiaryJob, hasNativeDiaryJobBetween, holdViewingForCatchUp, releaseViewingHeldForCatchUp } from '../../db/repositories/native-sync-job.repository.js';
 import { findMemberById, type Member } from '../../db/repositories/user.repository.js';
 import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
@@ -235,10 +236,6 @@ function sameViewingQueued(userId: string, queued: QueuedWrite): boolean {
   return hasNativeDiaryJobBetween(userId, queued.imdbId, new Date(watched - SAME_VIEWING_MS).toISOString(), new Date(watched + SAME_VIEWING_MS).toISOString());
 }
 
-const DAY_MS = 24 * 60 * 60_000;
-/** Whether the Native Sync queue still keeps the jobs written for this day: it drops them two days on. */
-const keptByNativeSyncQueue = (localDate: string) => localDate > new Date(Date.now() - 2 * DAY_MS).toISOString().slice(0, 10);
-
 /**
  * Writes one Diary Entry of the plan, unless it is already there. 'read' when the turn went to
  * reading a page of the member's diary instead: the write waits for that read to be whole.
@@ -264,21 +261,27 @@ async function writeDiaryEntry(client: MemberClient, user: Member, queued: Queue
   if (!diary) return 'read';
   // Already there. When an earlier try of this very write got no answer, it is that try's: written.
   if (diary.days.get(filmId)?.has(localDate)) return sentBefore ? 'written' : 'skipped';
-  let held: number | null = null;
-  if (!sentBefore) {
-    if (sameViewingQueued(user.id, queued)) return 'skipped';
-    // The viewing's place in the Native Sync queue is held while it is written here, so that
-    // Follow cannot queue it meanwhile.
-    held = holdWrittenViewing({ userId: user.id, imdbId: queued.imdbId, localDate, occurredAt: queued.watchedAt ?? new Date().toISOString(), queuedAt: new Date().toISOString() });
-  }
-  markCatchUpWriteSent(user.id, queued.position, new Date().toISOString());
+  if (!sentBefore && sameViewingQueued(user.id, queued)) return 'skipped';
+  // A viewing Follow can still hand over holds its place in the Native Sync queue from the moment
+  // it is sent, so that the same viewing cannot be queued there, and for as long as Follow can
+  // hand that day over: whether it is being written, was sent and got no answer, or is written. A
+  // day Follow no longer reaches holds nothing, and nothing of it is kept anywhere.
+  const now = new Date().toISOString();
+  getDb().transaction(() => {
+    if (followStillReaches(localDate)) holdViewingForCatchUp({ userId: user.id, imdbId: queued.imdbId, localDate, occurredAt: queued.watchedAt ?? now, queuedAt: now });
+    markCatchUpWriteSent(user.id, queued.position, now);
+  })();
   try {
     // The Rewatch mark is the plan's: what the member approved, never worked out again here.
     await client.createDiaryEntry({ filmId, diaryDate: localDate, rewatch: queued.rewatch });
   } catch (err) {
     if (certainlyNotMade(err)) {
-      markCatchUpWriteSent(user.id, queued.position, queued.writingSince);
-      if (held !== null) deleteJob(held);
+      // Back to what it was before this try. A write never sent before holds no place any more:
+      // whoever hands the viewing over meanwhile has it queued, and this one then waits for that.
+      getDb().transaction(() => {
+        markCatchUpWriteSent(user.id, queued.position, queued.writingSince);
+        if (!sentBefore) releaseViewingHeldForCatchUp(user.id, queued.imdbId, localDate);
+      })();
     } else {
       // It may have been made: the member's diary is read again before it is sent again.
       diaries.delete(user.id);
@@ -286,10 +289,6 @@ async function writeDiaryEntry(client: MemberClient, user: Member, queued: Queue
     throw err;
   }
   dayOf(diary, filmId).add(localDate);
-  // A viewing of the last days stays in the Native Sync queue as one written, as Follow's do, until
-  // that queue drops it: the same viewing reaching it later is then known. An older one is of no
-  // use there, and nothing of it is kept.
-  if (held !== null && !keptByNativeSyncQueue(localDate)) deleteJob(held);
   mirrorWatched(user.id, filmId);
   return 'written';
 }

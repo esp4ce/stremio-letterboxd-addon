@@ -40,3 +40,9 @@ CREATE TABLE IF NOT EXISTS traktboxd_catch_up_writes (
   writing_since TEXT,                    -- set before it is sent upstream: a write that got no answer is looked for before it is sent again
   PRIMARY KEY (user_id, position)
 ) WITHOUT ROWID;
+
+-- A viewing a Catch-Up writes holds its place in the Native Sync queue, so that Follow handing the
+-- same viewing over queues nothing: such a row is no job, and this says what holds it. NULL for a
+-- job. It follows its own rule: kept for as long as Follow can still hand that day over, whatever
+-- the purge of written jobs does, and never counted as a job.
+ALTER TABLE native_sync_jobs ADD COLUMN held_for TEXT;

@@ -73,19 +73,37 @@ export function enqueueJob(input: {
   return result.changes === 1;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Holds the place of a viewing that is written outside this queue, as a job already written: while
- * it is held, the same viewing cannot be queued here. Returns what to release it with, or null
- * when a job already has that place.
+ * How many days back Follow may still hand a viewing over, counted in local days: it follows the
+ * Trakt Plays of the last 7 days, and a local day may be one behind the day in UTC.
  */
-export function holdWrittenViewing(input: { userId: string; imdbId: string; localDate: string; occurredAt: string; queuedAt: string }): number | null {
-  const result = getDb()
+const FOLLOW_REACH_DAYS = 8;
+
+/** Whether Follow can still hand over a viewing of that local day. */
+export function followStillReaches(localDate: string, now: Date = new Date()): boolean {
+  return localDate >= new Date(now.getTime() - FOLLOW_REACH_DAYS * DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * Holds the place of a viewing a Catch-Up writes, or wrote: while it is held, the same viewing
+ * cannot be queued here, whoever hands it over. It is no job: nothing claims it, counts it or
+ * writes it, and it is marked as held so that it is told from one. Holding one already held
+ * changes nothing, and neither does holding one a job has the place of.
+ */
+export function holdViewingForCatchUp(input: { userId: string; imdbId: string; localDate: string; occurredAt: string; queuedAt: string }): void {
+  getDb()
     .prepare(
-      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at, source, queued_at, status)
-       VALUES (?, ?, 'diary', ?, ?, ?, 'follow', ?, 'done')`,
+      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at, source, queued_at, status, held_for)
+       VALUES (?, ?, 'diary', ?, ?, ?, 'follow', ?, 'done', 'catch-up')`,
     )
     .run(input.userId, input.imdbId, input.localDate, input.occurredAt, input.queuedAt, input.queuedAt);
-  return result.changes === 1 ? Number(result.lastInsertRowid) : null;
+}
+
+/** Releases the place a Catch-Up held for a viewing: it was not written, and will not be. A job is never touched. */
+export function releaseViewingHeldForCatchUp(userId: string, imdbId: string, localDate: string): void {
+  getDb().prepare(`DELETE FROM native_sync_jobs WHERE user_id = ? AND imdb_id = ? AND kind = 'diary' AND local_date = ? AND held_for IS NOT NULL`).run(userId, imdbId, localDate);
 }
 
 export function claimNextJob(now: Date): NativeSyncJob | null {
@@ -175,19 +193,22 @@ export function countDiaryJobsForDay(userId: string, localDate: string): number 
   return row.n;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Done rows: local_date at least 2 days before today (UTC) — past every timezone's day end. Failed rows: 7 days. */
+/**
+ * Done rows: local_date at least 2 days before today (UTC) — past every timezone's day end. Failed rows: 7 days.
+ * A place held for a Catch-Up is no job and follows neither: it goes once Follow can no longer hand that day over.
+ */
 export function purgeJobs(now: Date): number {
   const doneCutoff = new Date(now.getTime() - 2 * DAY_MS).toISOString().slice(0, 10);
   const failedCutoff = new Date(now.getTime() - 7 * DAY_MS).toISOString();
+  const heldCutoff = new Date(now.getTime() - FOLLOW_REACH_DAYS * DAY_MS).toISOString().slice(0, 10);
   const result = getDb()
     .prepare(
       `DELETE FROM native_sync_jobs
-       WHERE (status = 'done' AND local_date <= ?)
-          OR (status = 'failed' AND occurred_at < ?)`,
+       WHERE (status = 'done' AND held_for IS NULL AND local_date <= ?)
+          OR (status = 'failed' AND occurred_at < ?)
+          OR (held_for IS NOT NULL AND local_date < ?)`,
     )
-    .run(doneCutoff, failedCutoff);
+    .run(doneCutoff, failedCutoff, heldCutoff);
   return result.changes;
 }
 

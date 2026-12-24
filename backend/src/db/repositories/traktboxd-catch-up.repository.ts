@@ -1,4 +1,5 @@
 import { getDb } from '../index.js';
+import { releaseViewingHeldForCatchUp } from './native-sync-job.repository.js';
 
 /** One write of an approved Catch-Up plan, as the Traktboxd service hands it over. */
 export type PlannedWrite =
@@ -162,14 +163,16 @@ export type WriteOutcome = 'written' | 'skipped' | 'failed';
 
 /**
  * A write is dealt with: it leaves the queue and is counted, in one go. The run is finished with
- * the last one. True when this was the last.
+ * the last one. True when this was the last. One given up as failed was not written and will not
+ * be: the place it held in the Native Sync queue, if any, is released with it.
  */
-export function settleCatchUpWrite(userId: string, write: Pick<QueuedWrite, 'position' | 'kind'>, outcome: WriteOutcome, now: string): boolean {
+export function settleCatchUpWrite(userId: string, write: QueuedWrite, outcome: WriteOutcome, now: string): boolean {
   const db = getDb();
   const counter = outcome === 'written' ? (write.kind === 'diary' ? 'written_diary_entries' : 'written_watch_flags') : outcome;
   return db.transaction(() => {
     const removed = db.prepare('DELETE FROM traktboxd_catch_up_writes WHERE user_id = ? AND position = ?').run(userId, write.position).changes;
     if (removed === 0) return false;
+    if (outcome === 'failed' && write.kind === 'diary' && write.localDate !== null) releaseViewingHeldForCatchUp(userId, write.imdbId, write.localDate);
     db.prepare(`UPDATE traktboxd_catch_up_runs SET ${counter} = ${counter} + 1 WHERE user_id = ?`).run(userId);
     const left = db.prepare('SELECT 1 FROM traktboxd_catch_up_writes WHERE user_id = ? LIMIT 1').get(userId) !== undefined;
     if (!left) db.prepare(`UPDATE traktboxd_catch_up_runs SET status = 'finished', ended_at = ?, waiting_for = NULL, waiting_since = NULL WHERE user_id = ?`).run(now, userId);
@@ -211,11 +214,21 @@ export function wakeCatchUpRun(userId: string, waitingFor: string, now: string):
 
 /**
  * Stops a run for good: what is left of its queue is dropped and counted, and its tally stays.
- * Nothing written is taken back.
+ * Nothing written is taken back. A write that was sent and never answered is given up with the
+ * rest: the place it held in the Native Sync queue is released, and those of what was written stay.
  */
 export function stopCatchUpRun(userId: string, endedFor: string, now: string): void {
   const db = getDb();
   db.transaction(() => {
+    db.prepare(
+      `DELETE FROM native_sync_jobs
+       WHERE user_id = ? AND kind = 'diary' AND held_for IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM traktboxd_catch_up_writes w
+           WHERE w.user_id = native_sync_jobs.user_id AND w.imdb_id = native_sync_jobs.imdb_id AND w.local_date = native_sync_jobs.local_date
+             AND w.kind = 'diary' AND w.writing_since IS NOT NULL
+         )`,
+    ).run(userId);
     const dropped = db.prepare('DELETE FROM traktboxd_catch_up_writes WHERE user_id = ?').run(userId).changes;
     db.prepare(`UPDATE traktboxd_catch_up_runs SET status = 'stopped', dropped = dropped + ?, ended_at = ?, ended_for = ?, waiting_for = NULL, waiting_since = NULL WHERE user_id = ? AND status = 'running'`).run(dropped, now, endedFor, userId);
   })();
