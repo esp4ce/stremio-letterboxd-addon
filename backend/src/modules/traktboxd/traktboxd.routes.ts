@@ -8,7 +8,7 @@ import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { approveCatchUp, askCatchUpPreview, CATCH_UP_CHOICES, changeFollow, completeTraktLink, readCatchUp, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, turnCatchUpDay, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
 import { dropCatchUpReading } from './catch-up-reading.js';
-import { wakeCatchUpRunWaitingForSession } from './catch-up-run.js';
+import { abandonCatchUpRunWithoutTrakt, wakeCatchUpRunWaitingForSession } from './catch-up-run.js';
 import { findTraktIdentityOfUser, unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 import { traktKeyIdsOf } from './trakt-unlinks-due.js';
@@ -144,15 +144,20 @@ export async function traktboxdRoutes(app: FastifyInstance) {
 
   /**
    * Unlinks Trakt: the service revokes the member's Trakt key and deletes it with all it keeps for
-   * them, then the Trakt Linked Identity leaves their Stremboxd Account. Nothing on Letterboxd is
-   * removed or changed. A service that cannot be reached changes nothing here: the member tries again.
+   * them, then the Trakt Linked Identity leaves their Stremboxd Account, and a Catch-Up of theirs
+   * that is being written is abandoned. Nothing on Letterboxd is removed or changed. A service that cannot be reached changes nothing here: the member tries again.
    */
   app.post('/traktboxd/unlink', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     const user = await memberOf(request, reply);
     if (!user) return reply;
     // Every id must be unlinked before anything changes here: short of that, the member asks again.
     for (const id of traktKeyIdsOf(user.id)) await unlinkTrakt(id);
+    // From here on nothing is waited for: no plan can be taken between the Trakt Linked Identity
+    // leaving and their Catch-Up being abandoned.
     unlinkTraktIdentity(user.id);
+    // Unlinking abandons a Catch-Up that is being written: what is left of it is dropped and
+    // counted, what it wrote stays on Letterboxd.
+    abandonCatchUpRunWithoutTrakt(user.id);
     // Unlinking stops Follow: what it handed over and is not written yet is not written afterwards.
     dropUnwrittenFollowJobs(user.id);
     // And what was being read of their Letterboxd for a Catch-Up preview is kept for nobody.

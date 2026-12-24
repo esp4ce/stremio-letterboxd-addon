@@ -72,13 +72,11 @@ export type CatchUpRunTold =
  * - `peak`: upstream asked to be left alone, or members' requests took every slot;
  * - `letterboxd-unavailable`: upstream failed, or could not be reached;
  * - `letterboxd-session`: the member has to sign in to Letterboxd again;
- * - `supporter-access`: the member is no longer a Supporter;
- * - `supporter-unconfirmed`: billing could not say whether they are;
- * - `trakt-unlinked`: the member no longer holds a Trakt Linked Identity;
+ * - `supporter-unconfirmed`: billing could not say whether they are a Supporter;
  * - `viewing-queued`: Follow or Native Sync has the viewing of its next write queued, and has yet to write it;
  * - `repeated-failures`: its last writes failed one after another, as they do when the trouble is not the films'.
  */
-export type CatchUpWait = 'peak' | 'letterboxd-unavailable' | 'letterboxd-session' | 'supporter-access' | 'supporter-unconfirmed' | 'trakt-unlinked' | 'viewing-queued' | 'repeated-failures';
+export type CatchUpWait = 'peak' | 'letterboxd-unavailable' | 'letterboxd-session' | 'supporter-unconfirmed' | 'viewing-queued' | 'repeated-failures';
 
 function told(run: CatchUpRun): CatchUpRunTold {
   return {
@@ -123,15 +121,18 @@ export function takeCatchUpPlan(
   runId: string,
   writes: PlannedWrite[],
   readingToken: string,
-): { status: 'accepted' | 'already-held'; run: CatchUpRunTold } | { status: 'refused'; reason: 'run-held' | 'reading-outdated' } {
-  // Who the member is now, asked as the plan is held and not before: their Letterboxd account
-  // may have changed while billing was being asked.
+): { status: 'accepted' | 'already-held'; run: CatchUpRunTold } | { status: 'refused'; reason: 'run-held' | 'reading-outdated' | 'no-trakt-identity' } {
+  // Who the member is now, asked as the plan is held and not before: they may have unlinked Trakt,
+  // or their Letterboxd account may have changed, while billing was being asked. A plan that
+  // arrives as its member unlinks Trakt is never held: no run is left here that nobody knows of.
   const outcome = holdCatchUpPlan(userId, runId, writes, new Date().toISOString(), () => {
+    if (findTraktIdentityOfUser(userId) === null) return { refused: 'unlinked' };
     const member = findMemberById(userId);
-    return member && catchUpReadingServes(userId, member.letterboxd_id, readingToken) ? member.letterboxd_id : null;
+    return member && catchUpReadingServes(userId, member.letterboxd_id, readingToken) ? { letterboxdId: member.letterboxd_id } : { refused: 'outdated' };
   });
   if (outcome === 'another') return { status: 'refused', reason: 'run-held' };
   if (outcome === 'outdated') return { status: 'refused', reason: 'reading-outdated' };
+  if (outcome === 'unlinked') return { status: 'refused', reason: 'no-trakt-identity' };
   runsMayBeGoing = true;
   if (outcome === 'accepted') {
     // What is written from here on changes the diary that was read: that reading takes no other plan.
@@ -153,7 +154,7 @@ export const catchUpRunPace = {
   turnMs: 4_000,
   /** How long a run is left alone after upstream failed, asked to be left alone, or had no slot for it. */
   pauseMs: 60_000,
-  /** How often a run that waits for the member (their Letterboxd session, their Supporter access, their Trakt link) is tried again. */
+  /** How often a run that waits for the member to sign in to Letterboxd again is tried again. */
   memberRetryMs: 60 * 60_000,
   /** How often billing is asked again when it could not say whether the member is a Supporter. */
   billingRetryMs: 5 * 60_000,
@@ -367,8 +368,14 @@ function mirrorWatched(userId: string, filmId: string): void {
 
 // ── May this run go on ──────────────────────────────────────────────
 
-/** Why a run is stopped for good by the worker, whatever is left of it. */
-type CatchUpStop = 'letterboxd-changed';
+/**
+ * Why a run is stopped for good before its end, whatever is left of it. None of these words is
+ * one a run waits for: its end then says what happened, not what it was waiting for.
+ * - `letterboxd-changed`: the Letterboxd account it was approved for is no longer the member's;
+ * - `supporter-access-ended`: billing confirmed that the member is no longer a Supporter;
+ * - `trakt-link-removed`: the member no longer holds a Trakt Linked Identity.
+ */
+export type CatchUpStop = 'letterboxd-changed' | 'supporter-access-ended' | 'trakt-link-removed';
 
 /**
  * The member, as long as the Letterboxd account they hold is the one the run was approved for;
@@ -385,28 +392,39 @@ class LetterboxdChanged extends Error {}
 
 /**
  * Whether a member's run may go on, asked before each write. A run belongs to the Letterboxd
- * account it was approved for: once that is no longer the member's, it is stopped. And nothing is
- * written for a member who is no longer a Supporter, who no longer holds a Trakt Linked Identity,
- * or whose Letterboxd session is known to be expired: such a "no" makes the run wait, and drops
+ * account it was approved for: once that is no longer the member's, it is stopped. So is the run
+ * of a member who no longer holds a Trakt Linked Identity, and that of one billing confirms is no
+ * longer a Supporter: nothing of it waits for them to come back. A Supporter access billing
+ * cannot confirm, or a Letterboxd session known to be expired, makes the run wait, and drops
  * nothing.
  */
 async function mayRunGoOn(run: CatchUpRun): Promise<{ user: Member } | { wait: CatchUpWait; retryMs: number } | { stop: CatchUpStop }> {
   const user = memberApprovedFor(run);
   if (!user) return { stop: 'letterboxd-changed' };
-  if (findTraktIdentityOfUser(user.id) === null) return { wait: 'trakt-unlinked', retryMs: catchUpRunPace.memberRetryMs };
+  if (findTraktIdentityOfUser(user.id) === null) return { stop: 'trakt-link-removed' };
   if (letterboxdSessionExpired(user)) return { wait: 'letterboxd-session', retryMs: catchUpRunPace.memberRetryMs };
-  const { entitled, trustworthy } = await getEntitlementStatus(user.id);
+  let access = await getEntitlementStatus(user.id);
+  // A "no" may be one billing remembers from a while back, and the end of a run cannot be taken
+  // back: billing is asked afresh before a run is ended on it.
+  if (access.trustworthy && !access.entitled) access = await getEntitlementStatus(user.id, { fresh: true });
   // Neither a "no" billing could not check, nor a "yes" it only remembers.
-  if (!trustworthy) return { wait: 'supporter-unconfirmed', retryMs: catchUpRunPace.billingRetryMs };
-  if (!entitled) return { wait: 'supporter-access', retryMs: catchUpRunPace.memberRetryMs };
-  // Billing was waited for: the Letterboxd account is looked at again.
+  if (!access.trustworthy) return { wait: 'supporter-unconfirmed', retryMs: catchUpRunPace.billingRetryMs };
+  if (!access.entitled) return { stop: 'supporter-access-ended' };
+  // Billing was waited for: who the member is, is looked at again.
   const still = memberApprovedFor(run);
-  return still ? { user: still } : { stop: 'letterboxd-changed' };
+  if (!still) return { stop: 'letterboxd-changed' };
+  return findTraktIdentityOfUser(still.id) === null ? { stop: 'trakt-link-removed' } : { user: still };
 }
 
-/** The run is stopped for good: what is left of its queue is dropped and counted. Nothing happens to a run that already ended. */
-function stop(run: CatchUpRun, endedFor: string): void {
-  if (stopCatchUpRun(run, endedFor, new Date().toISOString())) ended(run.userId, 'Catch-Up run stopped');
+/**
+ * The run is stopped for good: what is left of its queue is dropped and counted. `endedFor`: why,
+ * or what it was waiting for when it had written nothing for too long. False, and nothing
+ * happens, when that run already ended.
+ */
+function stop(run: CatchUpRun, endedFor: CatchUpStop | CatchUpWait): boolean {
+  if (!stopCatchUpRun(run, endedFor, new Date().toISOString())) return false;
+  ended(run.userId, 'Catch-Up run stopped');
+  return true;
 }
 
 /**
@@ -440,6 +458,15 @@ export function stopCatchUpRunOfLetterboxd(userId: string): void {
   const run = findCatchUpRun(userId);
   if (run?.status === 'running') stop(run, 'letterboxd-changed');
   diaries.delete(userId);
+}
+
+/**
+ * The member no longer holds a Trakt Linked Identity: their run, if one is going, is abandoned
+ * there and then, and nothing more of it is written, also once Trakt is linked again.
+ */
+export function abandonCatchUpRunWithoutTrakt(userId: string): void {
+  const run = findCatchUpRun(userId);
+  if (run?.status === 'running') stop(run, 'trakt-link-removed');
 }
 
 /** Has a run that waits for the member's Letterboxd session be tried now: they just signed in again. */
