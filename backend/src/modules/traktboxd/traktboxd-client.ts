@@ -183,3 +183,12 @@ export function askCatchUpPreview(accountId: string, choice: (typeof CATCH_UP_CH
 export function readCatchUp(accountId: string): Promise<z.infer<typeof catchUpAnswerSchema>> {
   return callTraktboxd('/catch-up/state', { accountId }, catchUpAnswerSchema);
 }
+
+/**
+ * Has the service turn a busy day of the preview a member is shown into Watch Flags only, or back,
+ * and returns where their Catch-Up then stands. The preview is named by its id: one the service no
+ * longer holds is not changed. Nothing is written.
+ */
+export function turnCatchUpDay(accountId: string, previewId: string, date: string, watchFlagsOnly: boolean): Promise<z.infer<typeof catchUpAnswerSchema>> {
+  return callTraktboxd('/catch-up/day', { accountId, previewId, date, watchFlagsOnly }, catchUpAnswerSchema);
+}
