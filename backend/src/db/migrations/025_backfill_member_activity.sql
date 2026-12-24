@@ -25,13 +25,12 @@ SET last_seen_on = (SELECT substr(MAX(b.last_at), 1, 10) FROM temp.addon_use_bac
 WHERE id IN (SELECT user_id FROM temp.addon_use_backfill)
   AND last_seen_on IS NULL;
 
--- An account that only gave a username and used the addon had installed it. When is not known,
--- the events being purged: it is given the day the account was created, as 007 did, so that none
--- of them counts as installed on the day of this migration.
+-- An account that used the addon had installed it, be it through a link made from its username.
+-- When is not known, the events being purged: it is given the day the account was created, as 007
+-- did, so that none of them counts as installed on the day of this migration.
 UPDATE users
 SET installed_at = created_at
-WHERE tier = 1
-  AND installed_at IS NULL
+WHERE installed_at IS NULL
   AND id IN (SELECT user_id FROM temp.addon_use_backfill);
 
 DROP TABLE temp.addon_use_backfill;

@@ -17,8 +17,9 @@ export function clearAddonUseMemo(): void {
 
 /**
  * Keeps the last day an account used the addon, and the months it did, both for good: the events
- * themselves are purged after a few days. An account that only gave a username is installed from
- * its first use, since nothing else tells it apart from a username that was only typed.
+ * themselves are purged after a few days. An account not installed yet is installed from its first
+ * use: nothing else tells a username that was only typed from one whose link runs in Stremio, and
+ * a signed-in member may still be using such a link rather than their own address.
  */
 export function recordAddonUse(userId: string, now: Date = new Date()): void {
   const day = activityDayOf(now);
@@ -31,7 +32,7 @@ export function recordAddonUse(userId: string, now: Date = new Date()): void {
   const db = getDb();
   db.transaction(() => {
     db.prepare('UPDATE users SET last_seen_on = ? WHERE id = ? AND (last_seen_on IS NULL OR last_seen_on < ?)').run(day, userId, day);
-    db.prepare('UPDATE users SET installed_at = ? WHERE id = ? AND tier = 1 AND installed_at IS NULL').run(
+    db.prepare('UPDATE users SET installed_at = ? WHERE id = ? AND installed_at IS NULL').run(
       now.toISOString().slice(0, 19).replace('T', ' '),
       userId,
     );

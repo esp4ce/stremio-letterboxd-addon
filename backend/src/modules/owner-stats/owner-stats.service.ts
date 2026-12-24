@@ -87,8 +87,8 @@ export interface OwnerUserStats {
     new_month: TierCount;
     total: TierCount;
     /**
-     * Accounts that installed the addon: a t2 loaded their own address in Stremio, a t1 asked for
-     * a first catalog. Counted on the day of that install, whenever the account was created.
+     * Accounts that installed the addon: their own address was loaded in Stremio, or they used
+     * the addon a first time. Counted on the day of that install, whenever the account was created.
      */
     installed_today: TierCount;
     installed_7d: Array<{ day: string } & TierCount>;

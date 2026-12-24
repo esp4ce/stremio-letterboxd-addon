@@ -259,8 +259,8 @@ export function upsertUser(input: CreateUserInput): Member {
   if (existing) {
     updateLastLogin(existing.id);
     // Upgrade Tier 1 → Tier 2 when user authenticates with password
-    // The install of a signed-in member is the first load of their own address: one recorded while
-    // the account only gave a username is dropped, so that load is still seen and counted.
+    // An install recorded while the account only gave a username is dropped: the member installs
+    // again, from their own address, and that install is seen and counted as any other.
     if (existing.tier === 1) {
       db.prepare('UPDATE users SET tier = 2, installed_at = NULL WHERE id = ?').run(existing.id);
     }
