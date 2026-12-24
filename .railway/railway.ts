@@ -8,12 +8,14 @@ export default defineRailway(() => {
   const database = volume("stremio-letterboxd-addons-volume", { region: "us-west2", sizeMB: 20000 });
 
   const stremioLetterboxdAddons = service("stremio-letterboxd-addons", {
-    source: github("esp4ce/stremio-letterboxd-addon", { branch: "main", checkSuites: false, rootDirectory: "/backend" }),
+    source: github("esp4ce/stremio-letterboxd-addon", { branch: "main", checkSuites: true, rootDirectory: "/backend" }),
     build: { buildCommand: "npm install && npm run build", buildEnvironment: "V3", builder: "RAILPACK", watchPatterns: ["/backend/**"] },
     // Run node directly so SIGTERM reaches the app; through npm it ends as a non-zero exit.
     start: "node dist/index.js",
     healthcheck: "/health",
-    healthcheckTimeout: 60,
+    // Seconds a new deployment has to answer: the previous one is already stopped (one volume, one
+    // instance), so a start-up that runs a long migration needs the room.
+    healthcheckTimeout: 300,
     replicas: { "us-west2": 1 },
     deploy: {
       // Time between SIGTERM and SIGKILL, so in-flight requests and the native sync job can finish.
