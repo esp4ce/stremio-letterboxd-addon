@@ -5,6 +5,7 @@ import {
   UpstreamError,
 } from '../letterboxd/letterboxd.client.js';
 import { getDecryptedRefreshToken, updateUser, type Member } from '../../db/repositories/user.repository.js';
+import { forgetSessionRejection, isSessionRejectionKept, keepSessionRejection } from '../../db/repositories/rejected-session.repository.js';
 import { createCache, userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
 import { throttled } from '../../lib/retry.js';
 import { callTokenEndpoint } from '../../lib/token-endpoint.js';
@@ -64,11 +65,22 @@ function isKnownRejected(user: Member): boolean {
 }
 
 /**
+ * Whether using the member's session now would ask upstream nothing: it rejected that session
+ * within the hour, and a renewal is held back until the hour is over. For whoever decides whether
+ * a write is worth trying; what is told of the session is isSessionKnownRejected, below.
+ */
+export function isRenewalHeldBack(user: Member): boolean {
+  return isKnownRejected(user);
+}
+
+/**
  * Whether upstream is known to have rejected the member's stored session, without asking it: true
- * from the rejection until they sign in again, for as long as this process remembers it.
+ * from the rejection until they sign in again. The rejection is kept in the database, so neither a
+ * restart nor the hour above forgets it. It is not what holds a renewal back: that stays the hour
+ * above, in memory, and a renewal is asked of upstream again once it has passed.
  */
 export function isSessionKnownRejected(user: Member): boolean {
-  return isKnownRejected(user);
+  return isKnownRejected(user) || isSessionRejectionKept(user);
 }
 
 /** Trades the member's refresh token for a new client and caches it. */
@@ -91,10 +103,15 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
         token: user.encrypted_refresh_token,
         until: Date.now() + REJECTED_REFRESH_TTL_MS,
       });
+      // The only place a rejection is kept: of the token that was sent, not of one stored since.
+      if (user.encrypted_refresh_token !== null) keepSessionRejection(user.id, user.encrypted_refresh_token);
       throw new SessionExpiredError(user.id);
     }
     throw err;
   }
+
+  // Upstream took the session: whatever was kept against it is over, also when the token stays the same.
+  forgetSessionRejection(user.id);
 
   // Update stored refresh token if it changed
   if (tokens.refresh_token !== refreshToken) {

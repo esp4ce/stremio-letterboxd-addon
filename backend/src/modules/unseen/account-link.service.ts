@@ -11,6 +11,7 @@ import {
   type Member,
   type User,
 } from '../../db/repositories/user.repository.js';
+import { resumeWatchedLibrary } from '../../db/repositories/watched-library.repository.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { letterboxdInputOf, recordLetterboxdSignIn, type LetterboxdSignIn } from '../auth/auth.service.js';
 import { forgetEntitlement, getEntitlementStatus } from '../billing/billing.service.js';
@@ -75,7 +76,10 @@ export async function linkLetterboxdSignIn(sessionUser: User, signIn: Letterboxd
   const holder = findUserByLetterboxdId(signIn.member.id);
   if (!holder) {
     if (isMember(sessionUser)) throw new AccountLinkError('LETTERBOXD_ALREADY_LINKED');
-    return attachLetterboxd(sessionUser.id, letterboxdInputOf(signIn));
+    const attached = attachLetterboxd(sessionUser.id, letterboxdInputOf(signIn));
+    // A session is stored anew, as by any sign-in: a Watched Library an earlier one's rejection paused is read again.
+    resumeWatchedLibrary(sessionUser.id);
+    return attached;
   }
   return linkLetterboxdAccount(sessionUser, recordLetterboxdSignIn(signIn));
 }
