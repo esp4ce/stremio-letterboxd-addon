@@ -9,6 +9,7 @@ import { getDb } from '../../db/index.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { isValidTimeZone, SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
+import { catchUpReadingResult, startCatchUpReading } from './catch-up-reading.js';
 
 /** The Stremboxd Account in the body, not the URL: request URLs are logged, account ids never are. */
 const bodySchema = z.object({ accountId: z.string().min(1).max(64) });
@@ -25,6 +26,10 @@ const viewingSchema = z
   })
   .strict();
 const viewingsBodySchema = bodySchema.extend({ viewings: z.array(viewingSchema).min(1).max(500) }).strict();
+
+/** The films a Catch-Up preview asks about: those of the member's Trakt history, each once. */
+const readingBodySchema = bodySchema.extend({ imdbIds: z.array(z.string().regex(/^tt\d{1,10}$/)).max(50_000) }).strict();
+const readingResultBodySchema = bodySchema.extend({ readingId: z.string().min(1).max(64) }).strict();
 
 /**
  * Service routes for the Traktboxd service only: over the private network, with the service secret
@@ -98,5 +103,26 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
       }
     })();
     return { status: 'accepted' };
+  });
+
+  /**
+   * Starts a reading of what Letterboxd holds for a member about these films, for a Catch-Up
+   * preview: their Diary Entries and Watch Flags, and the films Letterboxd does not have. Answered
+   * at once: the background worker reads it, and nothing of it is stored.
+   */
+  app.post('/internal/traktboxd/catch-up/reading', { config: { rateLimit: false } }, async (request, reply) => {
+    const body = readingBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    const user = findUserById(body.data.accountId);
+    if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return { status: 'refused', reason: 'no-trakt-identity' };
+    if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
+    return { status: 'started', readingId: startCatchUpReading(user.id, body.data.imdbIds) };
+  });
+
+  /** Where a reading stands, and what it read once it is done. */
+  app.post('/internal/traktboxd/catch-up/reading/result', { config: { rateLimit: false } }, async (request, reply) => {
+    const body = readingResultBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    return catchUpReadingResult(body.data.accountId, body.data.readingId);
   });
 }

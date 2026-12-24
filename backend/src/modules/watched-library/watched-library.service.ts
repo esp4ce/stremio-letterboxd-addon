@@ -17,6 +17,7 @@ import {
   type LibraryState,
 } from '../../db/repositories/watched-library.repository.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
+import { runCatchUpReadingStep } from '../traktboxd/catch-up-reading.js';
 import {
   buildPosterUrl,
   cacheFilmMapping,
@@ -325,10 +326,16 @@ const FULL_LOAD_TICK_MS = 5_000;
 
 export function startWatchedLibraryWorker(): () => void {
   let inflight: Promise<unknown> | null = null;
+  // A Catch-Up preview's reading takes its pages out of the same turns, one turn in two while
+  // both have work, so neither is kept waiting by the other and upstream sees no more of them.
+  let readingFirst = false;
   const tick = setInterval(() => {
     if (inflight) return;
-    inflight = runFullLoadStep()
-      .then((loaded) => loaded || runReconciliationStep())
+    const [first, second] = readingFirst ? [runCatchUpReadingStep, runFullLoadStep] : [runFullLoadStep, runCatchUpReadingStep];
+    readingFirst = !readingFirst;
+    inflight = first()
+      .then((done) => done || second())
+      .then((done) => done || runReconciliationStep())
       .catch((err: unknown) => logger.error({ err }, 'Watched Library worker tick crashed'))
       .finally(() => {
         inflight = null;
