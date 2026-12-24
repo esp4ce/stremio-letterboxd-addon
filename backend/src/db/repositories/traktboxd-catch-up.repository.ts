@@ -1,0 +1,174 @@
+import { getDb } from '../index.js';
+
+/** One write of an approved Catch-Up plan, as the Traktboxd service hands it over. */
+export type PlannedWrite =
+  | {
+      kind: 'diary-entry';
+      imdbId: string;
+      /** The moment Trakt gives for the viewing. */
+      watchedAt: string;
+      /** That day in the member's own timezone: YYYY-MM-DD. */
+      localDate: string;
+      /** The Rewatch mark, as the plan gives it: written as it is. */
+      rewatch: boolean;
+    }
+  | { kind: 'watch-flag'; imdbId: string };
+
+export type CatchUpRunStatus = 'running' | 'finished' | 'stopped';
+
+/** A member's run: its state, its counters and its dates. Nothing about films. */
+export interface CatchUpRun {
+  userId: string;
+  /** The id of the preview the member approved. */
+  runId: string;
+  status: CatchUpRunStatus;
+  diaryEntries: number;
+  watchFlags: number;
+  writtenDiaryEntries: number;
+  writtenWatchFlags: number;
+  skipped: number;
+  failed: number;
+  dropped: number;
+  handedAt: string;
+  endedAt: string | null;
+  endedFor: string | null;
+  waitingFor: string | null;
+  waitingSince: string | null;
+  nextTurnAt: string;
+}
+
+interface RunRow {
+  user_id: string;
+  run_id: string;
+  status: CatchUpRunStatus;
+  diary_entries: number;
+  watch_flags: number;
+  written_diary_entries: number;
+  written_watch_flags: number;
+  skipped: number;
+  failed: number;
+  dropped: number;
+  handed_at: string;
+  ended_at: string | null;
+  ended_for: string | null;
+  waiting_for: string | null;
+  waiting_since: string | null;
+  next_turn_at: string;
+}
+
+function toRun(row: RunRow): CatchUpRun {
+  return {
+    userId: row.user_id,
+    runId: row.run_id,
+    status: row.status,
+    diaryEntries: row.diary_entries,
+    watchFlags: row.watch_flags,
+    writtenDiaryEntries: row.written_diary_entries,
+    writtenWatchFlags: row.written_watch_flags,
+    skipped: row.skipped,
+    failed: row.failed,
+    dropped: row.dropped,
+    handedAt: row.handed_at,
+    endedAt: row.ended_at,
+    endedFor: row.ended_for,
+    waitingFor: row.waiting_for,
+    waitingSince: row.waiting_since,
+    nextTurnAt: row.next_turn_at,
+  };
+}
+
+/** A write still in the queue. */
+export interface QueuedWrite {
+  position: number;
+  kind: 'diary' | 'watch_flag';
+  imdbId: string;
+  localDate: string | null;
+  watchedAt: string | null;
+  rewatch: boolean;
+  /** Since when it is being sent upstream, when an earlier try got no answer. */
+  writingSince: string | null;
+}
+
+interface WriteRow {
+  position: number;
+  kind: 'diary' | 'watch_flag';
+  imdb_id: string;
+  local_date: string | null;
+  watched_at: string | null;
+  rewatch: number | null;
+  writing_since: string | null;
+}
+
+/** The member's last run, running or ended; null when they never had one. */
+export function findCatchUpRun(userId: string): CatchUpRun | null {
+  const row = getDb().prepare('SELECT * FROM traktboxd_catch_up_runs WHERE user_id = ?').get(userId) as RunRow | undefined;
+  return row ? toRun(row) : null;
+}
+
+/**
+ * Holds an approved plan for a member: the run and every write of it, or nothing. `held`: this
+ * very plan is already held, and nothing changes. `another`: a run of theirs is still going, and
+ * a member has one at a time. An ended run gives way to the new one.
+ */
+export function holdCatchUpPlan(userId: string, runId: string, writes: PlannedWrite[], now: string): 'accepted' | 'held' | 'another' {
+  const db = getDb();
+  return db.transaction((): 'accepted' | 'held' | 'another' => {
+    const held = findCatchUpRun(userId);
+    if (held?.runId === runId) return 'held';
+    if (held?.status === 'running') return 'another';
+    db.prepare('DELETE FROM traktboxd_catch_up_runs WHERE user_id = ?').run(userId);
+    const diaryEntries = writes.filter((write) => write.kind === 'diary-entry').length;
+    db.prepare('INSERT INTO traktboxd_catch_up_runs (user_id, run_id, diary_entries, watch_flags, handed_at, next_turn_at) VALUES (?, ?, ?, ?, ?, ?)').run(userId, runId, diaryEntries, writes.length - diaryEntries, now, now);
+    const insert = db.prepare('INSERT INTO traktboxd_catch_up_writes (user_id, position, kind, imdb_id, local_date, watched_at, rewatch) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    writes.forEach((write, position) => {
+      if (write.kind === 'diary-entry') insert.run(userId, position, 'diary', write.imdbId, write.localDate, write.watchedAt, write.rewatch ? 1 : 0);
+      else insert.run(userId, position, 'watch_flag', write.imdbId, null, null, null);
+    });
+    return 'accepted';
+  })();
+}
+
+/** The run whose turn it is: one still going that may be written now, the one that waited longest first. */
+export function findNextCatchUpRunDue(now: string): CatchUpRun | null {
+  const row = getDb()
+    .prepare(`SELECT * FROM traktboxd_catch_up_runs WHERE status = 'running' AND next_turn_at <= ? ORDER BY last_turn_at IS NOT NULL, last_turn_at, handed_at LIMIT 1`)
+    .get(now) as RunRow | undefined;
+  return row ? toRun(row) : null;
+}
+
+/** Whether any run is still going, due or not. */
+export function hasCatchUpRunGoing(): boolean {
+  return getDb().prepare(`SELECT 1 FROM traktboxd_catch_up_runs WHERE status = 'running' LIMIT 1`).get() !== undefined;
+}
+
+/** The run takes its turn now: the next one goes to another member's. */
+export function markCatchUpTurn(userId: string, now: string): void {
+  getDb().prepare('UPDATE traktboxd_catch_up_runs SET last_turn_at = ? WHERE user_id = ?').run(now, userId);
+}
+
+/** The next write of a member's queue, in the order of the plan. */
+export function nextCatchUpWrite(userId: string): QueuedWrite | null {
+  const row = getDb().prepare('SELECT * FROM traktboxd_catch_up_writes WHERE user_id = ? ORDER BY position LIMIT 1').get(userId) as WriteRow | undefined;
+  if (!row) return null;
+  return { position: row.position, kind: row.kind, imdbId: row.imdb_id, localDate: row.local_date, watchedAt: row.watched_at, rewatch: row.rewatch === 1, writingSince: row.writing_since };
+}
+
+/** What became of a write: written, skipped because it was already there, or failed for a reason of the film's own. */
+export type WriteOutcome = 'written' | 'skipped' | 'failed';
+
+/**
+ * A write is dealt with: it leaves the queue and is counted, in one go. The run is finished with
+ * the last one. True when this was the last.
+ */
+export function settleCatchUpWrite(userId: string, write: Pick<QueuedWrite, 'position' | 'kind'>, outcome: WriteOutcome, now: string): boolean {
+  const db = getDb();
+  const counter = outcome === 'written' ? (write.kind === 'diary' ? 'written_diary_entries' : 'written_watch_flags') : outcome;
+  return db.transaction(() => {
+    const removed = db.prepare('DELETE FROM traktboxd_catch_up_writes WHERE user_id = ? AND position = ?').run(userId, write.position).changes;
+    if (removed === 0) return false;
+    db.prepare(`UPDATE traktboxd_catch_up_runs SET ${counter} = ${counter} + 1, waiting_for = NULL, waiting_since = NULL WHERE user_id = ?`).run(userId);
+    const left = db.prepare('SELECT 1 FROM traktboxd_catch_up_writes WHERE user_id = ? LIMIT 1').get(userId) !== undefined;
+    if (!left) db.prepare(`UPDATE traktboxd_catch_up_runs SET status = 'finished', ended_at = ? WHERE user_id = ?`).run(now, userId);
+    return !left;
+  })();
+}
