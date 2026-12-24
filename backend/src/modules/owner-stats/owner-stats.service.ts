@@ -1,6 +1,7 @@
 import { config } from '../../config/index.js';
 import { getDb } from '../../db/index.js';
 import { createChildLogger } from '../../lib/logger.js';
+import { activityDayOf } from '../../lib/member-activity.js';
 import { getTotalUniqueUsers } from '../../lib/metrics.js';
 import { getNetRevenueByMonth, PolarApiError } from '../../lib/polar.js';
 
@@ -12,6 +13,7 @@ export const OWNER_TIME_ZONE = 'Europe/Paris';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SERIES_DAYS = 7;
 const ACTIVE_DAYS = 7;
+const USE_DAYS = 30;
 /**
  * Polar answers monthly figures over 1460 days at most. The cumulative figure is not bound by the
  * range; the Supporter and Founder shares are, and count the sales of this many days.
@@ -84,6 +86,17 @@ export interface OwnerUserStats {
     new_7d_total: TierCount;
     new_month: TierCount;
     total: TierCount;
+    /**
+     * Accounts that installed the addon: their own address was loaded in Stremio, or they used
+     * the addon a first time. Counted on the day of that install, whenever the account was created.
+     */
+    installed_today: TierCount;
+    installed_7d: Array<{ day: string } & TierCount>;
+    installed_7d_total: TierCount;
+    installed_month: TierCount;
+    installed: TierCount;
+    /** Accounts that used the addon (a catalog, a stream or an action) in the last 30 days. */
+    used_30d: TierCount;
   };
 }
 
@@ -95,22 +108,29 @@ export interface TierCount {
 const noOne = (): TierCount => ({ t1: 0, t2: 0 });
 const sumOf = ({ t1, t2 }: TierCount): number => t1 + t2;
 
-export function getOwnerUserStats(now: Date): OwnerUserStats {
-  const db = getDb();
+interface DayCounts {
+  today: TierCount;
+  series: Array<{ day: string } & TierCount>;
+  week: TierCount;
+  month: TierCount;
+}
+
+/** Counts accounts by the owner's day an instant of theirs falls on: today, seven days, this month. */
+function countByOwnerDay(column: 'created_at' | 'installed_at', now: Date): DayCounts {
   const today = ownerDayOf(now);
   const firstSeriesDay = shiftDay(today, -(SERIES_DAYS - 1));
   const firstMonthDay = `${today.slice(0, 7)}-01`;
   const earliest = firstSeriesDay < firstMonthDay ? firstSeriesDay : firstMonthDay;
 
   // datetime() reads both spellings the column holds (SQLite's own and ISO 8601).
-  const joined = db
-    .prepare('SELECT created_at, tier FROM users WHERE datetime(created_at) >= datetime(?)')
-    .all(startOfOwnerDay(earliest).toISOString()) as Array<{ created_at: string; tier: number }>;
+  const rows = getDb()
+    .prepare(`SELECT ${column} AS at, tier FROM users WHERE datetime(${column}) >= datetime(?)`)
+    .all(startOfOwnerDay(earliest).toISOString()) as Array<{ at: string; tier: number }>;
 
   const perDay = new Map<string, TierCount>();
-  for (const { created_at, tier } of joined) {
+  for (const { at, tier } of rows) {
     // SQLite's own spelling carries no zone: it is UTC.
-    const instant = new Date(/[zZ]|[+-]\d\d:\d\d$/.test(created_at) ? created_at : `${created_at.replace(' ', 'T')}Z`);
+    const instant = new Date(/[zZ]|[+-]\d\d:\d\d$/.test(at) ? at : `${at.replace(' ', 'T')}Z`);
     const day = ownerDayOf(instant);
     const count = perDay.get(day) ?? noOne();
     count[tier === 1 ? 't1' : 't2'] += 1;
@@ -133,7 +153,24 @@ export function getOwnerUserStats(now: Date): OwnerUserStats {
       month.t2 += count.t2;
     }
   }
-  const newToday = perDay.get(today) ?? noOne();
+  return { today: perDay.get(today) ?? noOne(), series, week, month };
+}
+
+/** Counts accounts by the tier they have now. */
+function countByTier(where: string, ...params: unknown[]): TierCount {
+  const rows = getDb().prepare(`SELECT tier, COUNT(*) AS count FROM users WHERE ${where} GROUP BY tier`).all(...params) as Array<{
+    tier: number;
+    count: number;
+  }>;
+  const counts = noOne();
+  for (const { tier, count } of rows) counts[tier === 1 ? 't1' : 't2'] += count;
+  return counts;
+}
+
+export function getOwnerUserStats(now: Date): OwnerUserStats {
+  const db = getDb();
+  const joined = countByOwnerDay('created_at', now);
+  const installed = countByOwnerDay('installed_at', now);
 
   // The dashboard's own definition of an active member: one with an event in the window.
   const { count: active } = db
@@ -143,19 +180,25 @@ export function getOwnerUserStats(now: Date): OwnerUserStats {
   const totals = getTotalUniqueUsers();
   return {
     status: 'ok',
-    new_today: sumOf(newToday),
-    new_7d: series.map((entry) => ({ day: entry.day, count: sumOf(entry) })),
-    new_7d_total: sumOf(week),
-    new_month: sumOf(month),
+    new_today: sumOf(joined.today),
+    new_7d: joined.series.map((entry) => ({ day: entry.day, count: sumOf(entry) })),
+    new_7d_total: sumOf(joined.week),
+    new_month: sumOf(joined.month),
     active_7d: active,
     total: totals.total,
     total_by_tier: { public: totals.tier1, linked: totals.tier2 },
     by_tier: {
-      new_today: newToday,
-      new_7d: series,
-      new_7d_total: week,
-      new_month: month,
+      new_today: joined.today,
+      new_7d: joined.series,
+      new_7d_total: joined.week,
+      new_month: joined.month,
       total: { t1: totals.tier1, t2: totals.tier2 },
+      installed_today: installed.today,
+      installed_7d: installed.series,
+      installed_7d_total: installed.week,
+      installed_month: installed.month,
+      installed: countByTier('installed_at IS NOT NULL'),
+      used_30d: countByTier('last_seen_on > ?', activityDayOf(new Date(now.getTime() - USE_DAYS * DAY_MS))),
     },
   };
 }
