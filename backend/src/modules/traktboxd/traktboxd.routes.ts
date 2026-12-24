@@ -6,8 +6,9 @@ import { errorHandler } from '../../middleware/error-handler.js';
 import { isMember, recordTimeZoneIfNone, type User } from '../../db/repositories/user.repository.js';
 import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
-import { askCatchUpPreview, CATCH_UP_CHOICES, changeFollow, completeTraktLink, readCatchUp, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, turnCatchUpDay, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
+import { approveCatchUp, askCatchUpPreview, CATCH_UP_CHOICES, changeFollow, completeTraktLink, readCatchUp, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, turnCatchUpDay, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
 import { dropCatchUpReading } from './catch-up-reading.js';
+import { wakeCatchUpRunWaitingForSession } from './catch-up-run.js';
 import { findTraktIdentityOfUser, unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 import { traktKeyIdsOf } from './trakt-unlinks-due.js';
@@ -49,6 +50,9 @@ const previewBodySchema = z.object({ choice: z.enum(CATCH_UP_CHOICES) });
 
 /** A busy day of the preview the member is shown, by the preview's id, and what they want of it. */
 const dayBodySchema = z.object({ previewId: z.string().min(1).max(64), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), watchFlagsOnly: z.boolean() });
+
+/** The preview the member approves, by its id, and the choice it was for when their page knows it. */
+const approvalBodySchema = z.object({ previewId: z.string().min(1).max(64), choice: z.enum(['watch-flags', 'diary-entries']).optional() });
 
 const NOT_LINKED = { code: 'NOT_LINKED', error: 'Trakt is not linked to your Stremboxd Account' };
 
@@ -98,6 +102,8 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     // instead, and wait again if the session turns out to be expired still.
     const sessionExpired = isMember(user) && letterboxdSessionExpired(user);
     if (!sessionExpired) wakeFollowJobsWaiting(user.id, WAITING_FOR_SESSION, new Date());
+    // So is a Catch-Up of theirs that waits for the same: it does not wait for its hourly look.
+    if (!sessionExpired) wakeCatchUpRunWaitingForSession(user.id);
     const waiting = sessionExpired ? findFollowJobsWaiting(user.id, WAITING_FOR_SESSION) : null;
     // Unlinking can be done here for whoever has something to unlink: a member the service says is
     // linked, or one whose Trakt Linked Identity is still held here after the service unlinked and
@@ -201,5 +207,20 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     const answer = await turnCatchUpDay(user.id, body.data.previewId, body.data.date, body.data.watchFlagsOnly);
     if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
     return { catchUp: answer.catchUp };
+  });
+
+  /**
+   * The member approves the preview they are shown, named by its id: the service hands its plan
+   * over to be written, or says why not, and where their Catch-Up then stands. No rule of it lives
+   * here, and nothing of the approval is kept or logged here.
+   */
+  app.post('/traktboxd/catch-up/approve', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    const body = approvalBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+    const answer = await approveCatchUp(user.id, body.data.previewId, body.data.choice);
+    if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
+    return { approved: answer.approved, ...(answer.reason !== undefined && { reason: answer.reason }), catchUp: answer.catchUp };
   });
 }
