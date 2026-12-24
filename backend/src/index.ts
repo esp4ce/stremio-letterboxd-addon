@@ -1,6 +1,5 @@
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
-import { configure } from '@esp4ce/letterboxd-client';
 import { buildApp } from './app.js';
 import { initDb, closeDb, getDb } from './db/index.js';
 import { backupOptionsFromEnv, startBackupScheduler } from './lib/backup.js';
@@ -9,8 +8,9 @@ import { startWatchedLibraryWorker } from './modules/watched-library/watched-lib
 import { startTraktUnlinkRetries } from './modules/traktboxd/trakt-unlinks-due.js';
 import { startCinemetaCallLog } from './modules/stremio/cinemeta-calls.js';
 import { startAccessLog } from './lib/access-counts.js';
-import { config, catalogConfig } from './config/index.js';
-import { logger, createChildLogger } from './lib/logger.js';
+import { config } from './config/index.js';
+import { logger } from './lib/logger.js';
+import { configureCatalogClient } from './lib/catalog-client-setup.js';
 import { purgeOldEventsInBatches } from './lib/metrics.js';
 import { shutdownPosthog } from './lib/posthog.js';
 
@@ -29,12 +29,7 @@ async function main() {
     process.exit(1);
   }
 
-  configure({
-    clientId: catalogConfig.clientId,
-    clientSecret: catalogConfig.clientSecret,
-    userAgent: catalogConfig.userAgent,
-    logger: createChildLogger('catalog-client'),
-  });
+  configureCatalogClient();
 
   let app;
 

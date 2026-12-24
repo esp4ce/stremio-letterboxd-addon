@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { findMemberById, type Member } from '../../db/repositories/user.repository.js';
 import { knownLetterboxdId } from '../../lib/film-id-map.js';
+import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
 import { optionalUpstream } from '../../lib/retry.js';
 import { getImdbId } from '../stremio/catalog.service.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
@@ -187,12 +188,16 @@ export async function runCatchUpReadingStep(): Promise<boolean> {
   try {
     // Optional, like every background read: it gives up on a rate limit at once and waits behind
     // the calls a member's request needs.
-    await optionalUpstream(async () => {
-      const client = await createClientForUser(user);
-      if (reading.phase === 'diary') await readDiaryPage(reading, client);
-      else if (reading.phase === 'watched') await readWatchedPage(reading, client, user);
-      else await lookUpFilm(reading, client);
-    });
+    // And the client library logs nothing of it: its lines name each film looked up, which here
+    // would spell out what one member watched.
+    await optionalUpstream(() =>
+      withoutClientLogs(async () => {
+        const client = await createClientForUser(user);
+        if (reading.phase === 'diary') await readDiaryPage(reading, client);
+        else if (reading.phase === 'watched') await readWatchedPage(reading, client, user);
+        else await lookUpFilm(reading, client);
+      }),
+    );
     reading.failedReads = 0;
     return true;
   } catch (err) {
