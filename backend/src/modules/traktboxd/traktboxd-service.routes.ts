@@ -10,6 +10,7 @@ import { getEntitlementStatus } from '../billing/billing.service.js';
 import { isValidTimeZone, SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 import { catchUpReadingResult, dropCatchUpReading, startCatchUpReading } from './catch-up-reading.js';
+import { catchUpRunState, heldCatchUpPlan, takeCatchUpPlan } from './catch-up-run.js';
 
 /** The Stremboxd Account in the body, not the URL: request URLs are logged, account ids never are. */
 const bodySchema = z.object({ accountId: z.string().min(1).max(64) });
@@ -31,6 +32,22 @@ const viewingsBodySchema = bodySchema.extend({ viewings: z.array(viewingSchema).
 const readingBodySchema = bodySchema.extend({ imdbIds: z.array(z.string().regex(/^tt\d{1,10}$/)).max(50_000) }).strict();
 const readingResultBodySchema = bodySchema.extend({ readingId: z.string().min(1).max(64) }).strict();
 const readingDropBodySchema = bodySchema.strict();
+
+/** One write of an approved Catch-Up plan: a Diary Entry on its day with its Rewatch mark, or a film's Watch Flag. */
+const plannedWriteSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('diary-entry'), imdbId: z.string().regex(/^tt\d{1,10}$/), watchedAt: z.iso.datetime(), localDate: z.iso.date(), rewatch: z.boolean() }).strict(),
+  z.object({ kind: z.literal('watch-flag'), imdbId: z.string().regex(/^tt\d{1,10}$/) }).strict(),
+]);
+/** The plan a member approved, in the order it is to be written, named by the id of the preview they were shown. */
+/**
+ * The most writes a plan holds: the 2,000 Diary Entries a Catch-Up writes at most, and a Watch Flag
+ * for each film a preview can ask about, with room to spare. Such a plan is a few megabytes of
+ * JSON, more than a body is allowed by default.
+ */
+const MOST_PLANNED_WRITES = 60_000;
+const PLAN_BODY_LIMIT = 8 * 1024 * 1024;
+const planBodySchema = bodySchema.extend({ runId: z.string().min(1).max(64), readingToken: z.string().min(1).max(64), writes: z.array(plannedWriteSchema).min(1).max(MOST_PLANNED_WRITES) }).strict();
+const runBodySchema = bodySchema.strict();
 
 /**
  * Service routes for the Traktboxd service only: over the private network, with the service secret
@@ -117,7 +134,7 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
     const user = findUserById(body.data.accountId);
     if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return { status: 'refused', reason: 'no-trakt-identity' };
     if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
-    return { status: 'started', readingId: startCatchUpReading(user.id, body.data.imdbIds) };
+    return { status: 'started', readingId: startCatchUpReading(user, body.data.imdbIds) };
   });
 
   /** Where a reading stands, and what it read once it is done. */
@@ -133,5 +150,35 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
     if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
     dropCatchUpReading(body.data.accountId);
     return { status: 'dropped' };
+  });
+
+  /**
+   * Takes the Catch-Up plan a member approved, to be written by the background worker: the whole
+   * plan is held, or nothing of it. Handing the same plan again changes nothing. A refusal is an
+   * answer, with its reason, and holds nothing.
+   */
+  app.post('/internal/traktboxd/catch-up/plan', { config: { rateLimit: false }, bodyLimit: PLAN_BODY_LIMIT }, async (request, reply) => {
+    const body = planBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    // Handing over a plan already held is asking where it stands: that is answered whatever
+    // became of the member's access since, and before anything is checked or changed.
+    const held = heldCatchUpPlan(body.data.accountId, body.data.runId);
+    if (held) return { status: 'already-held', run: held };
+    const user = findUserById(body.data.accountId);
+    if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return { status: 'refused', reason: 'no-trakt-identity' };
+    const { entitled, trustworthy } = await getEntitlementStatus(user.id);
+    // A Catch-Up is written for a Supporter only, and an access billing could not confirm just
+    // now is no access to write on: neither a "no" it could not check, nor a "yes" it only remembers.
+    if (!trustworthy) return { status: 'refused', reason: 'supporter-unconfirmed' };
+    if (!entitled) return { status: 'refused', reason: 'not-supporter' };
+    if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
+    return takeCatchUpPlan(user.id, body.data.runId, body.data.writes, body.data.readingToken);
+  });
+
+  /** Where a member's Catch-Up run stands: counts and dates, never a film. */
+  app.post('/internal/traktboxd/catch-up/run', { config: { rateLimit: false } }, async (request, reply) => {
+    const body = runBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    return catchUpRunState(body.data.accountId);
   });
 }

@@ -15,6 +15,9 @@ export function withoutClientLogs<T>(fn: () => Promise<T>): Promise<T> {
   return unlogged.run(true, fn);
 }
 
+/** Whether what is running now was asked to log no film: a lookup made for it names none either. */
+export const filmLogsDropped = (): boolean => unlogged.getStore() === true;
+
 /** Sets the client library up for the process: its credentials, and the backend's logger for what it logs. */
 export function configureCatalogClient(): void {
   const log = createChildLogger('catalog-client');

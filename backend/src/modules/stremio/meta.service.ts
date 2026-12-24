@@ -1,6 +1,7 @@
 import { AuthenticatedClient, LetterboxdFilm } from '../letterboxd/letterboxd.client.js';
 import type { PublicFilmClient } from '../../lib/app-client.js';
 import { createChildLogger } from '../../lib/logger.js';
+import { filmLogsDropped } from '../../lib/catalog-client-setup.js';
 import { Coalescer, communityRatingCache, cinemetaCache, cinemetaRawCache, cinemetaMissCache, filmReviewsCache, filmLookupCache, userRatingCache } from '../../lib/cache.js';
 import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
 import type { CachedRating, CinemetaFilmData, CommunityRating } from '../../lib/cache.js';
@@ -84,8 +85,8 @@ async function fetchCinemetaRaw(imdbId: string): Promise<Record<string, unknown>
       const response = await fetch(cinemetaUrl, { signal: AbortSignal.timeout(CINEMETA_TIMEOUT_MS) });
       if (!response.ok) {
         ended(response.status === 404 ? 'not_found' : 'http_error');
-        logger.debug({ imdbId, status: response.status }, 'Cinemeta lookup failed');
-        cinemetaMissCache.set(imdbId, true, {
+        if (!filmLogsDropped()) logger.debug({ imdbId, status: response.status }, 'Cinemeta lookup failed');
+        cinemetaMissCache.set(imdbId, response.status === 404 ? 'not-found' : 'failed', {
           ttl: response.status === 404 ? CINEMETA_NOT_FOUND_TTL_MS : CINEMETA_FAILURE_TTL_MS,
         });
         return null;
@@ -94,7 +95,7 @@ async function fetchCinemetaRaw(imdbId: string): Promise<Record<string, unknown>
       const data = await response.json() as { meta?: Record<string, unknown> };
       if (!data.meta?.['name']) {
         ended('not_found');
-        cinemetaMissCache.set(imdbId, true, { ttl: CINEMETA_NOT_FOUND_TTL_MS });
+        cinemetaMissCache.set(imdbId, 'not-found', { ttl: CINEMETA_NOT_FOUND_TTL_MS });
         return null;
       }
 
@@ -103,11 +104,20 @@ async function fetchCinemetaRaw(imdbId: string): Promise<Record<string, unknown>
       return data.meta;
     } catch (error) {
       ended(cinemetaOutcomeOfError(error));
-      logger.error({ err: error, imdbId }, 'Error fetching from Cinemeta');
-      cinemetaMissCache.set(imdbId, true, { ttl: CINEMETA_FAILURE_TTL_MS });
+      if (filmLogsDropped()) logger.error({ err: error instanceof Error ? error.name : 'unknown' }, 'Error fetching from Cinemeta');
+      else logger.error({ err: error, imdbId }, 'Error fetching from Cinemeta');
+      cinemetaMissCache.set(imdbId, 'failed', { ttl: CINEMETA_FAILURE_TTL_MS });
       return null;
     }
   });
+}
+
+/**
+ * Whether Cinemeta, when last asked, answered that it has no such film: its own answer, as
+ * opposed to a failure to reach it or to read what it said.
+ */
+export function cinemetaHasNoSuchFilm(imdbId: string): boolean {
+  return cinemetaMissCache.get(imdbId) === 'not-found';
 }
 
 /**
@@ -118,7 +128,7 @@ export async function getFullFilmInfoFromCinemeta(imdbId: string): Promise<Cinem
   // Check transformed cache first
   const cached = cinemetaCache.get(imdbId);
   if (cached) {
-    logger.debug({ imdbId }, 'Cinemeta cache hit');
+    if (!filmLogsDropped()) logger.debug({ imdbId }, 'Cinemeta cache hit');
     return cached;
   }
 
@@ -162,7 +172,7 @@ export async function getFullFilmInfoFromCinemeta(imdbId: string): Promise<Cinem
     imdbRating: meta.imdbRating,
   };
 
-  logger.debug({ imdbId, name: meta.name, year }, 'Got film info from Cinemeta');
+  if (!filmLogsDropped()) logger.debug({ imdbId, name: meta.name, year }, 'Got film info from Cinemeta');
   cinemetaCache.set(imdbId, cinemetaData);
 
   return cinemetaData;

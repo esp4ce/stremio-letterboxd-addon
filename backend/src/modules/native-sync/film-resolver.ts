@@ -3,16 +3,20 @@ import { UpstreamError } from '../letterboxd/letterboxd.client.js';
 import { filmLookupCache } from '../../lib/cache.js';
 import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
 import { createChildLogger } from '../../lib/logger.js';
-import { externalIdLookupBreaker, getFullFilmInfoFromCinemeta } from '../stremio/meta.service.js';
+import { cinemetaHasNoSuchFilm, externalIdLookupBreaker, getFullFilmInfoFromCinemeta } from '../stremio/meta.service.js';
 import { getImdbId } from '../stremio/catalog.service.js';
 
 const logger = createChildLogger('native-sync-resolver');
 
 const MAX_LINKLESS_LOOKUPS = 3;
 
-/** Cinemeta could not describe the film; worth retrying later, not a verdict on the film. */
+/**
+ * Cinemeta could not describe the film; worth retrying later, not a verdict on the film.
+ * `filmUnknown` tells the one case apart where nothing is left to wait for: upstream answered
+ * that it has no film under this id, and Cinemeta that it has none either.
+ */
 export class ResolverUnavailableError extends Error {
-  constructor() {
+  constructor(readonly filmUnknown = false) {
     super('resolver_unavailable');
     this.name = 'ResolverUnavailableError';
   }
@@ -65,7 +69,10 @@ export async function resolveFilmForWrite(
     return { letterboxdFilmId: film.id };
   };
 
+  // Whether upstream was asked for the film by this id, and answered: not while its lookup is left alone.
+  let askedById = false;
   if (!externalIdLookupBreaker.isOpen()) {
+    askedById = true;
     let external: LetterboxdFilm | null = null;
     try {
       external = await client.getFilmByExternalId(imdbId, 'imdb');
@@ -82,7 +89,7 @@ export async function resolveFilmForWrite(
   }
 
   const cinemeta = await getFullFilmInfoFromCinemeta(imdbId);
-  if (!cinemeta) throw new ResolverUnavailableError();
+  if (!cinemeta) throw new ResolverUnavailableError(askedById && cinemetaHasNoSuchFilm(imdbId));
 
   const results = await client.searchFilms(cinemeta.name, { year: cinemeta.year, perPage: 10 });
 

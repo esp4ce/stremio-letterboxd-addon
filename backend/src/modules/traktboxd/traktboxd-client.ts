@@ -16,10 +16,12 @@ export class TraktboxdUnavailableError extends Error {
 /**
  * How long the service is waited for, in ms, before it counts as unavailable. Unlinking is waited
  * for longer than any other call: the service may itself wait on Trakt twice before it answers,
- * for a key renewal under way and then for the revocation, up to 10 s each. Kept together so a
+ * for a key renewal under way and then for the revocation, up to 10 s each. So is the approval of
+ * a Catch-Up: the service asks this backend who the member is, hands it the whole plan, and asks
+ * where the run stands when that answer was lost, up to 10 s, 30 s and 10 s. Kept together so a
  * test can shorten them rather than wait for real.
  */
-export const traktboxdWaits = { call: 15_000, unlink: 30_000 };
+export const traktboxdWaits = { call: 15_000, unlink: 30_000, approve: 60_000 };
 
 /** Posts to the service and returns its answer, checked against `schema`. Throws TraktboxdUnavailableError, and nothing else. */
 async function callTraktboxd<T>(path: string, body: unknown, schema: z.ZodType<T>, waitMs: number = traktboxdWaits.call): Promise<T> {
@@ -79,6 +81,24 @@ const catchUpStateSchema = z.object({
   step: z.string().min(1).max(40).optional(),
   filmsLeft: countSchema.optional(),
   reason: z.string().min(1).max(40).optional(),
+  // Said of a preview the member may approve; absent from a service that takes no approval.
+  approvable: z.boolean().optional(),
+  // The Catch-Up the member approved: how much of it is written, what it waits for, how it ended. Counts and moments.
+  run: z
+    .object({
+      id: z.string().min(1).max(64),
+      approvedAt: z.string().max(40),
+      endedAt: z.string().max(40).optional(),
+      diaryEntries: countSchema,
+      watchFlags: countSchema,
+      written: z.object({ diaryEntries: countSchema, watchFlags: countSchema }),
+      skipped: countSchema,
+      failed: countSchema,
+      dropped: countSchema,
+      waiting: z.object({ for: z.string().min(1).max(40), since: z.string().max(40) }).optional(),
+      endedFor: z.string().min(1).max(40).optional(),
+    })
+    .optional(),
   preview: z
     .object({
       id: z.string().min(1).max(64),
@@ -191,4 +211,19 @@ export function readCatchUp(accountId: string): Promise<z.infer<typeof catchUpAn
  */
 export function turnCatchUpDay(accountId: string, previewId: string, date: string, watchFlagsOnly: boolean): Promise<z.infer<typeof catchUpAnswerSchema>> {
   return callTraktboxd('/catch-up/day', { accountId, previewId, date, watchFlagsOnly }, catchUpAnswerSchema);
+}
+
+const approvalSchema = z.union([
+  // `reason`: why nothing was handed over, in the service's own words: the site reads them.
+  z.object({ status: z.literal('done'), approved: z.boolean(), reason: z.string().min(1).max(40).optional(), catchUp: catchUpStateSchema }),
+  z.object({ status: z.literal('refused'), reason: z.enum(['not-linked']) }),
+]);
+
+/**
+ * Has the service take a member's approval of the preview they are shown, named by its id, and
+ * returns whether its plan was handed over to be written, why not otherwise, and where their
+ * Catch-Up then stands. `choice`: what that preview was for, when their page knows it.
+ */
+export function approveCatchUp(accountId: string, previewId: string, choice?: (typeof CATCH_UP_CHOICES)[number]): Promise<z.infer<typeof approvalSchema>> {
+  return callTraktboxd('/catch-up/approve', { accountId, previewId, ...(choice !== undefined && { choice }) }, approvalSchema, traktboxdWaits.approve);
 }

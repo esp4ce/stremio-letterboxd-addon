@@ -20,6 +20,8 @@ const logger = createChildLogger('traktboxd-catch-up-reading');
 interface Reading {
   id: string;
   userId: string;
+  /** The Letterboxd account being read: the member's when the reading was asked for. */
+  letterboxdId: string;
   /** The films asked about, in the order asked. */
   asked: Set<string>;
   /** What is known so far of each film asked about; a film not met yet has no entry. */
@@ -72,10 +74,11 @@ function dropOldReadings(): void {
   for (const [userId, reading] of readings) if (now - reading.startedAt >= HELD_FOR_MS) readings.delete(userId);
 }
 
-/** Starts a reading for a member, in place of the one they had; the worker reads it. */
-export function startCatchUpReading(userId: string, imdbIds: string[]): string {
+/** Starts a reading of a member's Letterboxd account, in place of the one they had; the worker reads it. */
+export function startCatchUpReading(member: Member, imdbIds: string[]): string {
   dropOldReadings();
-  const reading: Reading = { id: randomUUID(), userId, asked: new Set(imdbIds), films: new Map(), phase: 'diary', cursor: undefined, toLookUp: [], absent: [], retryAt: 0, startedAt: Date.now(), failedReads: 0 };
+  const userId = member.id;
+  const reading: Reading = { id: randomUUID(), userId, letterboxdId: member.letterboxd_id, asked: new Set(imdbIds), films: new Map(), phase: 'diary', cursor: undefined, toLookUp: [], absent: [], retryAt: 0, startedAt: Date.now(), failedReads: 0 };
   readings.set(userId, reading);
   return reading.id;
 }
@@ -88,13 +91,53 @@ export function dropCatchUpReading(userId: string): void {
   readings.delete(userId);
 }
 
+/**
+ * Nothing read of the member's Letterboxd serves any more: that account was unlinked. The reading
+ * under way is dropped, and the token of the last one no longer takes a plan, whatever account
+ * they link afterwards, the same one included: what happened in between is not known.
+ */
+export function forgetCatchUpReadingsOf(userId: string): void {
+  readings.delete(userId);
+  tokens.delete(userId);
+}
+
 export type CatchUpReadingResult =
   // Not held: replaced by another, dropped, or lost when the process restarted.
   | { status: 'gone' }
   // How far it is: what is being read, and the films left to look up once it is down to those.
   | { status: 'reading'; step: 'diary' | 'watched' | 'films'; filmsLeft?: number }
   | { status: 'failed'; reason: CatchUpReadingFailure }
-  | { status: 'done'; films: Array<{ imdbId: string; diaryDates: string[]; watched: boolean }>; absent: string[] };
+  // With the token of the reading: the plan of a preview computed from it is taken with that token only.
+  | { status: 'done'; films: Array<{ imdbId: string; diaryDates: string[]; watched: boolean }>; absent: string[]; readingToken: string };
+
+/**
+ * The token of a reading that was read whole: given to the service with what was read, and asked
+ * back with the plan of the preview computed from it. A plan is taken only for the Letterboxd
+ * account its preview was read from: its Rewatch marks, and what it leaves aside as already
+ * there, were worked out against that account's diary and no other. The token is random and says
+ * nothing of the member or of their account; which account it stands for is kept here, in memory
+ * only, one a member: the token of their last reading. Gone with the process: a plan handed over
+ * after a restart is refused, and its preview is read again.
+ */
+const tokens = new Map<string, { token: string; letterboxdId: string }>();
+
+/** A reading of that Letterboxd account was read whole for the member: its token, in place of the one they had. */
+export function tokenOfCatchUpReading(userId: string, letterboxdId: string): string {
+  const token = randomUUID();
+  tokens.set(userId, { token, letterboxdId });
+  return token;
+}
+
+/** The plan of a preview computed from the member's last reading is held: that reading takes no other plan. */
+export function catchUpReadingServed(userId: string): void {
+  tokens.delete(userId);
+}
+
+/** Whether this is the token of the member's last reading, and that reading was of this Letterboxd account. */
+export function catchUpReadingServes(userId: string, letterboxdId: string, token: string): boolean {
+  const held = tokens.get(userId);
+  return held !== undefined && held.token === token && held.letterboxdId === letterboxdId;
+}
 
 /** Where a member's reading stands, and what it read once it is done. */
 export function catchUpReadingResult(userId: string, readingId: string): CatchUpReadingResult {
@@ -110,7 +153,7 @@ export function catchUpReadingResult(userId: string, readingId: string): CatchUp
     const held = reading.films.get(imdbId);
     return held ? [{ imdbId, diaryDates: [...held.diaryDates].sort(), watched: held.watched }] : [];
   });
-  return { status: 'done', films, absent: reading.absent };
+  return { status: 'done', films, absent: reading.absent, readingToken: tokenOfCatchUpReading(userId, reading.letterboxdId) };
 }
 
 /** What the reading holds of a film asked about, or null for any other film: nothing is kept of those. */
