@@ -142,7 +142,7 @@ export const catchUpRunPace = {
   billingRetryMs: 5 * 60_000,
   /** How long a run waits for the member to sign in to Letterboxd again before it is stopped. */
   sessionGiveUpMs: 30 * 24 * 60 * 60_000,
-  /** How old what was read of the member's diary may be when a Diary Entry is checked against it. */
+  /** How old what was read of the member's diary may be when a Diary Entry is checked against it, counted from the moment it was whole. */
   diaryMaxAgeMs: 60 * 60_000,
 };
 
@@ -160,10 +160,16 @@ interface DiaryRead {
   days: Map<string, Set<string>>;
   /** The next page to read; undefined at its top. */
   cursor: string | undefined;
-  complete: boolean;
+  /** When it was whole; null while it is still being read. Its age is counted from there. */
+  completedAt: number | null;
   /** When this read began: nothing logged before that moment is missing from it once complete. */
   startedAt: number;
 }
+
+/** A write that got no answer is looked for in a diary read after it was sent: an earlier reading cannot serve it. */
+const beganBeforeSent = (diary: DiaryRead, queued: QueuedWrite) => queued.writingSince !== null && diary.startedAt <= Date.parse(queued.writingSince);
+/** A reading that was whole too long ago to check a write against. One still under way has no age. */
+const tooOld = (diary: DiaryRead) => diary.completedAt !== null && Date.now() - diary.completedAt >= catchUpRunPace.diaryMaxAgeMs;
 
 const diaries = new Map<string, DiaryRead>();
 
@@ -185,25 +191,23 @@ export function noteDiaryEntryWritten(userId: string, filmId: string, diaryDate:
 /** What was read of the member's diary, when it is whole and recent enough to check this write against; null otherwise. */
 function diaryFor(userId: string, queued: QueuedWrite): DiaryRead | null {
   const diary = diaries.get(userId);
-  if (!diary?.complete) return null;
-  if (Date.now() - diary.startedAt >= catchUpRunPace.diaryMaxAgeMs) return null;
-  // A write that got no answer is looked for in a diary read after it was sent.
-  if (queued.writingSince !== null && diary.startedAt <= Date.parse(queued.writingSince)) return null;
+  if (!diary || diary.completedAt === null || tooOld(diary) || beganBeforeSent(diary, queued)) return null;
   return diary;
 }
 
 /** Reads one page of the member's diary, starting over when what was read cannot serve this write. */
 async function readDiaryPage(userId: string, queued: QueuedWrite, client: MemberClient): Promise<void> {
   let diary = diaries.get(userId);
-  const stale = diary !== undefined && (Date.now() - diary.startedAt >= catchUpRunPace.diaryMaxAgeMs || (queued.writingSince !== null && diary.startedAt <= Date.parse(queued.writingSince)));
-  if (!diary || stale) {
-    diary = { days: new Map(), cursor: undefined, complete: false, startedAt: Date.now() };
+  // A reading under way goes on from where it is, however long it has taken: started over for
+  // its age, one that takes more than the hour would never end.
+  if (!diary || tooOld(diary) || beganBeforeSent(diary, queued)) {
+    diary = { days: new Map(), cursor: undefined, completedAt: null, startedAt: Date.now() };
     diaries.set(userId, diary);
   }
   const page = await client.getMemberLogEntries({ perPage: PAGE_SIZE, ...(diary.cursor !== undefined && { cursor: diary.cursor }) });
   for (const entry of page.items) if (entry.diaryDetails?.diaryDate) dayOf(diary, entry.film.id).add(entry.diaryDetails.diaryDate);
   diary.cursor = page.cursor || undefined;
-  if (diary.cursor === undefined) diary.complete = true;
+  if (diary.cursor === undefined) diary.completedAt = Date.now();
 }
 
 // ── One write ───────────────────────────────────────────────────────
