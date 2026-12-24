@@ -73,6 +73,21 @@ export function enqueueJob(input: {
   return result.changes === 1;
 }
 
+/**
+ * Holds the place of a viewing that is written outside this queue, as a job already written: while
+ * it is held, the same viewing cannot be queued here. Returns what to release it with, or null
+ * when a job already has that place.
+ */
+export function holdWrittenViewing(input: { userId: string; imdbId: string; localDate: string; occurredAt: string; queuedAt: string }): number | null {
+  const result = getDb()
+    .prepare(
+      `INSERT OR IGNORE INTO native_sync_jobs (user_id, imdb_id, kind, local_date, occurred_at, next_attempt_at, source, queued_at, status)
+       VALUES (?, ?, 'diary', ?, ?, ?, 'follow', ?, 'done')`,
+    )
+    .run(input.userId, input.imdbId, input.localDate, input.occurredAt, input.queuedAt, input.queuedAt);
+  return result.changes === 1 ? Number(result.lastInsertRowid) : null;
+}
+
 export function claimNextJob(now: Date): NativeSyncJob | null {
   const row = getDb()
     .prepare(

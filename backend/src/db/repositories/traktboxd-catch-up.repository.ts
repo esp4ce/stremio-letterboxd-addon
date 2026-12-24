@@ -166,9 +166,58 @@ export function settleCatchUpWrite(userId: string, write: Pick<QueuedWrite, 'pos
   return db.transaction(() => {
     const removed = db.prepare('DELETE FROM traktboxd_catch_up_writes WHERE user_id = ? AND position = ?').run(userId, write.position).changes;
     if (removed === 0) return false;
-    db.prepare(`UPDATE traktboxd_catch_up_runs SET ${counter} = ${counter} + 1, waiting_for = NULL, waiting_since = NULL WHERE user_id = ?`).run(userId);
+    db.prepare(`UPDATE traktboxd_catch_up_runs SET ${counter} = ${counter} + 1 WHERE user_id = ?`).run(userId);
     const left = db.prepare('SELECT 1 FROM traktboxd_catch_up_writes WHERE user_id = ? LIMIT 1').get(userId) !== undefined;
-    if (!left) db.prepare(`UPDATE traktboxd_catch_up_runs SET status = 'finished', ended_at = ? WHERE user_id = ?`).run(now, userId);
+    if (!left) db.prepare(`UPDATE traktboxd_catch_up_runs SET status = 'finished', ended_at = ?, waiting_for = NULL, waiting_since = NULL WHERE user_id = ?`).run(now, userId);
     return !left;
   })();
+}
+
+/**
+ * Marks a write as being sent upstream, before it is: one that then gets no answer is looked for
+ * before it is sent again. Null takes the mark away: the write was certainly not made.
+ */
+export function markCatchUpWriteSent(userId: string, position: number, since: string | null): void {
+  getDb().prepare('UPDATE traktboxd_catch_up_writes SET writing_since = ? WHERE user_id = ? AND position = ?').run(since, userId, position);
+}
+
+/**
+ * The run waits: nothing of it is written before `nextTurnAt`. `since` stays the moment it began
+ * to wait for that reason, however many times it is told so.
+ */
+export function holdCatchUpRun(userId: string, waitingFor: string, nextTurnAt: string, now: string): void {
+  getDb()
+    .prepare(
+      `UPDATE traktboxd_catch_up_runs
+       SET waiting_since = CASE WHEN waiting_for = ? THEN waiting_since ELSE ? END, waiting_for = ?, next_turn_at = ?
+       WHERE user_id = ? AND status = 'running'`,
+    )
+    .run(waitingFor, now, waitingFor, nextTurnAt, userId);
+}
+
+/** The run waits for nothing any more. */
+export function releaseCatchUpRun(userId: string): void {
+  getDb().prepare('UPDATE traktboxd_catch_up_runs SET waiting_for = NULL, waiting_since = NULL WHERE user_id = ? AND waiting_for IS NOT NULL').run(userId);
+}
+
+/** Has a run that waits for this be tried now, not at its next try. */
+export function wakeCatchUpRun(userId: string, waitingFor: string, now: string): boolean {
+  return getDb().prepare(`UPDATE traktboxd_catch_up_runs SET next_turn_at = ? WHERE user_id = ? AND status = 'running' AND waiting_for = ?`).run(now, userId, waitingFor).changes > 0;
+}
+
+/**
+ * Stops a run for good: what is left of its queue is dropped and counted, and its tally stays.
+ * Nothing written is taken back.
+ */
+export function stopCatchUpRun(userId: string, endedFor: string, now: string): void {
+  const db = getDb();
+  db.transaction(() => {
+    const dropped = db.prepare('DELETE FROM traktboxd_catch_up_writes WHERE user_id = ?').run(userId).changes;
+    db.prepare(`UPDATE traktboxd_catch_up_runs SET status = 'stopped', dropped = dropped + ?, ended_at = ?, ended_for = ?, waiting_for = NULL, waiting_since = NULL WHERE user_id = ? AND status = 'running'`).run(dropped, now, endedFor, userId);
+  })();
+}
+
+/** A run whose queue is empty has nothing left to write: it is finished. */
+export function finishCatchUpRun(userId: string, now: string): void {
+  getDb().prepare(`UPDATE traktboxd_catch_up_runs SET status = 'finished', ended_at = ?, waiting_for = NULL, waiting_since = NULL WHERE user_id = ? AND status = 'running'`).run(now, userId);
 }

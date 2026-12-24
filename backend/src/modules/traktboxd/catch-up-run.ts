@@ -1,21 +1,36 @@
 import {
   findCatchUpRun,
   findNextCatchUpRunDue,
+  finishCatchUpRun,
   hasCatchUpRunGoing,
   holdCatchUpPlan,
+  holdCatchUpRun,
   markCatchUpTurn,
+  markCatchUpWriteSent,
   nextCatchUpWrite,
+  releaseCatchUpRun,
   settleCatchUpWrite,
+  stopCatchUpRun,
+  wakeCatchUpRun,
   type CatchUpRun,
   type PlannedWrite,
   type QueuedWrite,
+  type WriteOutcome,
 } from '../../db/repositories/traktboxd-catch-up.repository.js';
+import { findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
+import { deleteJob, hasDiaryJob, hasNativeDiaryJobBetween, holdWrittenViewing } from '../../db/repositories/native-sync-job.repository.js';
 import { findMemberById, type Member } from '../../db/repositories/user.repository.js';
+import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
-import { optionalUpstream } from '../../lib/retry.js';
+import { NoFreeSlotError, optionalUpstream } from '../../lib/retry.js';
 import { createChildLogger } from '../../lib/logger.js';
-import { resolveFilmForWrite } from '../native-sync/film-resolver.js';
-import { createClientForUser } from '../stremio/user-client.service.js';
+import { getEntitlementStatus } from '../billing/billing.service.js';
+import { UpstreamError } from '../letterboxd/letterboxd.client.js';
+import { resolveFilmForWrite, ResolverUnavailableError } from '../native-sync/film-resolver.js';
+import { SAME_VIEWING_MS } from '../native-sync/job-rules.js';
+import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
+import { applyWatchFlag } from '../watched-library/watched-library.service.js';
+import { letterboxdSessionExpired } from './letterboxd-session.js';
 
 const logger = createChildLogger('traktboxd-catch-up-run');
 
@@ -44,7 +59,22 @@ export type CatchUpRunTold =
       failed: number;
       /** Left unwritten when the run was stopped. */
       dropped: number;
+      /** What a run still going waits for, and since when; absent while it is being written. */
+      waiting?: { for: CatchUpWait; since: string };
+      /** Why it was stopped, when it was. */
+      endedFor?: string;
     };
+
+/**
+ * What a run waits for. None of them costs it a write: its queue stays as it is.
+ * - `peak`: upstream asked to be left alone, or members' requests took every slot;
+ * - `letterboxd-unavailable`: upstream failed, or could not be reached;
+ * - `letterboxd-session`: the member has to sign in to Letterboxd again;
+ * - `supporter-access`: the member is no longer a Supporter;
+ * - `supporter-unconfirmed`: billing could not say whether they are;
+ * - `trakt-unlinked`: the member no longer holds a Trakt Linked Identity.
+ */
+export type CatchUpWait = 'peak' | 'letterboxd-unavailable' | 'letterboxd-session' | 'supporter-access' | 'supporter-unconfirmed' | 'trakt-unlinked';
 
 function told(run: CatchUpRun): CatchUpRunTold {
   return {
@@ -58,6 +88,8 @@ function told(run: CatchUpRun): CatchUpRunTold {
     skipped: run.skipped,
     failed: run.failed,
     dropped: run.dropped,
+    ...(run.status === 'running' && run.waitingFor !== null && run.waitingSince !== null && { waiting: { for: run.waitingFor as CatchUpWait, since: run.waitingSince } }),
+    ...(run.endedFor !== null && { endedFor: run.endedFor }),
   };
 }
 
@@ -91,29 +123,320 @@ export function takeCatchUpPlan(userId: string, runId: string, writes: PlannedWr
 
 type MemberClient = Awaited<ReturnType<typeof createClientForUser>>;
 
-/** Writes one write of the queue, and says what became of it. */
-async function write(client: MemberClient, queued: QueuedWrite): Promise<'written'> {
+/** How a run is paced. Held in one place so that a test can shorten a wait. */
+export const catchUpRunPace = {
+  /** How long a run is left alone after upstream failed, asked to be left alone, or had no slot for it. */
+  pauseMs: 60_000,
+  /** How often a run that waits for the member (their Letterboxd session, their Supporter access, their Trakt link) is tried again. */
+  memberRetryMs: 60 * 60_000,
+  /** How often billing is asked again when it could not say whether the member is a Supporter. */
+  billingRetryMs: 5 * 60_000,
+  /** How long a run waits for the member to sign in to Letterboxd again before it is stopped. */
+  sessionGiveUpMs: 30 * 24 * 60 * 60_000,
+  /** How old what was read of the member's diary may be when a Diary Entry is checked against it. */
+  diaryMaxAgeMs: 60 * 60_000,
+};
+
+// ── The member's diary, as read for a run ───────────────────────────
+
+const PAGE_SIZE = 100;
+
+/**
+ * What a member's diary holds, read afresh for their run: a Diary Entry already there is never
+ * written again, whether the member logged it since the preview, Follow or Native Sync wrote it,
+ * or an earlier try of this run did and lost the answer. In memory only, and dropped with the run.
+ */
+interface DiaryRead {
+  /** The days of the member's Diary Entries, by film as Letterboxd names it. */
+  days: Map<string, Set<string>>;
+  /** The next page to read; undefined at its top. */
+  cursor: string | undefined;
+  complete: boolean;
+  /** When this read began: nothing logged before that moment is missing from it once complete. */
+  startedAt: number;
+}
+
+const diaries = new Map<string, DiaryRead>();
+
+const dayOf = (diary: DiaryRead, filmId: string) => {
+  const days = diary.days.get(filmId) ?? new Set<string>();
+  diary.days.set(filmId, days);
+  return days;
+};
+
+/**
+ * Tells the run of a member, if one is being written, of a Diary Entry written to their diary by
+ * another writer of this backend: the run then knows of it without reading their diary again.
+ */
+export function noteDiaryEntryWritten(userId: string, filmId: string, diaryDate: string): void {
+  const diary = diaries.get(userId);
+  if (diary) dayOf(diary, filmId).add(diaryDate);
+}
+
+/** What was read of the member's diary, when it is whole and recent enough to check this write against; null otherwise. */
+function diaryFor(userId: string, queued: QueuedWrite): DiaryRead | null {
+  const diary = diaries.get(userId);
+  if (!diary?.complete) return null;
+  if (Date.now() - diary.startedAt >= catchUpRunPace.diaryMaxAgeMs) return null;
+  // A write that got no answer is looked for in a diary read after it was sent.
+  if (queued.writingSince !== null && diary.startedAt <= Date.parse(queued.writingSince)) return null;
+  return diary;
+}
+
+/** Reads one page of the member's diary, starting over when what was read cannot serve this write. */
+async function readDiaryPage(userId: string, queued: QueuedWrite, client: MemberClient): Promise<void> {
+  let diary = diaries.get(userId);
+  const stale = diary !== undefined && (Date.now() - diary.startedAt >= catchUpRunPace.diaryMaxAgeMs || (queued.writingSince !== null && diary.startedAt <= Date.parse(queued.writingSince)));
+  if (!diary || stale) {
+    diary = { days: new Map(), cursor: undefined, complete: false, startedAt: Date.now() };
+    diaries.set(userId, diary);
+  }
+  const page = await client.getMemberLogEntries({ perPage: PAGE_SIZE, ...(diary.cursor !== undefined && { cursor: diary.cursor }) });
+  for (const entry of page.items) if (entry.diaryDetails?.diaryDate) dayOf(diary, entry.film.id).add(entry.diaryDetails.diaryDate);
+  diary.cursor = page.cursor || undefined;
+  if (diary.cursor === undefined) diary.complete = true;
+}
+
+// ── One write ───────────────────────────────────────────────────────
+
+/** A failure that is the film's own: this write is counted as failed and the rest goes on. */
+class FilmFailure extends Error {}
+/** The member's diary could not be read: no write is held against that. */
+class DiaryReadFailure extends Error {}
+
+/**
+ * Whether a write that failed this way was certainly not made: refused before it was sent, or
+ * answered with a refusal. Anything else (no answer, a server error) may have been made.
+ */
+const certainlyNotMade = (err: unknown): boolean =>
+  err instanceof NoFreeSlotError || err instanceof SessionExpiredError || (err instanceof UpstreamError && err.status >= 400 && err.status < 500);
+
+/** The film a write is about, on Letterboxd. A film it does not have fails that write only. */
+async function filmOf(client: MemberClient, queued: QueuedWrite): Promise<string> {
   const film = await resolveFilmForWrite(client, queued.imdbId);
-  if (!film) throw new Error('unresolved');
-  if (queued.kind === 'watch_flag') await client.updateFilmRelationship(film.letterboxdFilmId, { watched: true });
-  // The Rewatch mark is the plan's: what the member approved, never worked out again here.
-  else await client.createDiaryEntry({ filmId: film.letterboxdFilmId, diaryDate: queued.localDate ?? '', rewatch: queued.rewatch });
+  if (!film) throw new FilmFailure();
+  return film.letterboxdFilmId;
+}
+
+/** Whether the same viewing is queued, being written or written by Follow or Native Sync: a viewing is written once. */
+function sameViewingQueued(userId: string, queued: QueuedWrite): boolean {
+  if (queued.localDate === null || queued.watchedAt === null) return false;
+  // The same film on the same local day; or, from Stremio, within the hours that make it one
+  // viewing even when it passed midnight.
+  if (hasDiaryJob(userId, queued.imdbId, queued.localDate)) return true;
+  const watched = Date.parse(queued.watchedAt);
+  return hasNativeDiaryJobBetween(userId, queued.imdbId, new Date(watched - SAME_VIEWING_MS).toISOString(), new Date(watched + SAME_VIEWING_MS).toISOString());
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+/** Whether the Native Sync queue still keeps the jobs written for this day: it drops them two days on. */
+const keptByNativeSyncQueue = (localDate: string) => localDate > new Date(Date.now() - 2 * DAY_MS).toISOString().slice(0, 10);
+
+/**
+ * Writes one Diary Entry of the plan, unless it is already there. 'read' when the turn went to
+ * reading a page of the member's diary instead: the write waits for that read to be whole.
+ */
+async function writeDiaryEntry(client: MemberClient, user: Member, queued: QueuedWrite): Promise<WriteOutcome | 'read'> {
+  const localDate = queued.localDate ?? '';
+  const sentBefore = queued.writingSince !== null;
+  if (!sentBefore && sameViewingQueued(user.id, queued)) return 'skipped';
+  if (!diaryFor(user.id, queued)) {
+    try {
+      await readDiaryPage(user.id, queued, client);
+    } catch (err) {
+      // Whatever a read of the member's diary is answered, it says nothing of the film.
+      throw classify(err) === 'film' ? new DiaryReadFailure() : err;
+    }
+    return 'read';
+  }
+  const filmId = await filmOf(client, queued);
+
+  // From here to the moment it is sent, nothing waits: no other writer of this backend can queue
+  // or write the same viewing in between.
+  const diary = diaryFor(user.id, queued);
+  if (!diary) return 'read';
+  // Already there. When an earlier try of this very write got no answer, it is that try's: written.
+  if (diary.days.get(filmId)?.has(localDate)) return sentBefore ? 'written' : 'skipped';
+  let held: number | null = null;
+  if (!sentBefore) {
+    if (sameViewingQueued(user.id, queued)) return 'skipped';
+    // The viewing's place in the Native Sync queue is held while it is written here, so that
+    // Follow cannot queue it meanwhile.
+    held = holdWrittenViewing({ userId: user.id, imdbId: queued.imdbId, localDate, occurredAt: queued.watchedAt ?? new Date().toISOString(), queuedAt: new Date().toISOString() });
+  }
+  markCatchUpWriteSent(user.id, queued.position, new Date().toISOString());
+  try {
+    // The Rewatch mark is the plan's: what the member approved, never worked out again here.
+    await client.createDiaryEntry({ filmId, diaryDate: localDate, rewatch: queued.rewatch });
+  } catch (err) {
+    if (certainlyNotMade(err)) {
+      markCatchUpWriteSent(user.id, queued.position, queued.writingSince);
+      if (held !== null) deleteJob(held);
+    } else {
+      // It may have been made: the member's diary is read again before it is sent again.
+      diaries.delete(user.id);
+    }
+    throw err;
+  }
+  dayOf(diary, filmId).add(localDate);
+  // A viewing of the last days stays in the Native Sync queue as one written, as Follow's do, until
+  // that queue drops it: the same viewing reaching it later is then known. An older one is of no
+  // use there, and nothing of it is kept.
+  if (held !== null && !keptByNativeSyncQueue(localDate)) deleteJob(held);
+  mirrorWatched(user.id, filmId);
   return 'written';
 }
 
-/** Deals with the next write of a member's queue. */
-async function writeNext(user: Member): Promise<void> {
-  const queued = nextCatchUpWrite(user.id);
-  if (!queued) return;
-  // Optional, like every background call: it gives up on a rate limit at once and waits behind
-  // the calls a member's request needs. And the client library logs nothing of it: its lines name
-  // each film, which here would spell out what one member watched.
-  const outcome = await optionalUpstream(() => withoutClientLogs(async () => write(await createClientForUser(user), queued)));
-  const finished = settleCatchUpWrite(user.id, queued, outcome, new Date().toISOString());
-  if (finished) {
-    const run = findCatchUpRun(user.id);
-    if (run) logger.info({ diaryEntries: run.writtenDiaryEntries, watchFlags: run.writtenWatchFlags, skipped: run.skipped, failed: run.failed }, 'Catch-Up run finished');
+/** Sets one Watch Flag of the plan, unless the film already carries it. */
+async function writeWatchFlag(client: MemberClient, user: Member, queued: QueuedWrite): Promise<WriteOutcome> {
+  const filmId = await filmOf(client, queued);
+  const relationship = await client.getFilmRelationship(filmId);
+  // Already there. When an earlier try of this very write got no answer, it is that try's: written.
+  if (relationship.watched) return queued.writingSince !== null ? 'written' : 'skipped';
+  markCatchUpWriteSent(user.id, queued.position, new Date().toISOString());
+  try {
+    await client.updateFilmRelationship(filmId, { watched: true });
+  } catch (err) {
+    if (certainlyNotMade(err)) markCatchUpWriteSent(user.id, queued.position, queued.writingSince);
+    throw err;
   }
+  mirrorWatched(user.id, filmId);
+  return 'written';
+}
+
+/** What the backend holds of the member follows a write made upstream, as after any other write of theirs. */
+function mirrorWatched(userId: string, filmId: string): void {
+  applyWatchFlag(userId, filmId, { watched: true });
+  userRatingCache.delete(`rating:${userId}:${filmId}`);
+}
+
+// ── May this run go on ──────────────────────────────────────────────
+
+/**
+ * Whether a member's run may go on, asked before each write: nothing is written for a member who
+ * is no longer a Supporter, who no longer holds a Trakt Linked Identity, or whose Letterboxd
+ * session is known to be expired. A "no" makes the run wait; it drops nothing.
+ */
+async function mayRunGoOn(userId: string): Promise<{ user: Member } | { wait: CatchUpWait; retryMs: number }> {
+  const user = findMemberById(userId);
+  if (!user || findTraktIdentityOfUser(userId) === null) return { wait: 'trakt-unlinked', retryMs: catchUpRunPace.memberRetryMs };
+  if (letterboxdSessionExpired(user)) return { wait: 'letterboxd-session', retryMs: catchUpRunPace.memberRetryMs };
+  const { entitled, trustworthy } = await getEntitlementStatus(userId);
+  // Neither a "no" billing could not check, nor a "yes" it only remembers.
+  if (!trustworthy) return { wait: 'supporter-unconfirmed', retryMs: catchUpRunPace.billingRetryMs };
+  if (!entitled) return { wait: 'supporter-access', retryMs: catchUpRunPace.memberRetryMs };
+  return { user };
+}
+
+/** The run waits: its queue stays as it is. One that waited 30 days for the member to sign in to Letterboxd again is stopped. */
+function hold(run: CatchUpRun, wait: CatchUpWait, retryMs: number): void {
+  const now = Date.now();
+  if (wait === 'letterboxd-session' && run.waitingFor === wait && run.waitingSince !== null && now - Date.parse(run.waitingSince) >= catchUpRunPace.sessionGiveUpMs) {
+    stopCatchUpRun(run.userId, wait, new Date(now).toISOString());
+    ended(run.userId, 'Catch-Up run stopped');
+    return;
+  }
+  holdCatchUpRun(run.userId, wait, new Date(now + retryMs).toISOString(), new Date(now).toISOString());
+}
+
+/** A run has ended: nothing of the member is read for it any more, and its tally is logged, as counts only. */
+function ended(userId: string, line: string): void {
+  diaries.delete(userId);
+  invalidateUserCatalogs(userId);
+  const run = findCatchUpRun(userId);
+  if (run) logger.info({ diaryEntries: run.writtenDiaryEntries, watchFlags: run.writtenWatchFlags, skipped: run.skipped, failed: run.failed, dropped: run.dropped }, line);
+}
+
+/** Has a run that waits for the member's Letterboxd session be tried now: they just signed in again. */
+export function wakeCatchUpRunWaitingForSession(userId: string): void {
+  if (wakeCatchUpRun(userId, 'letterboxd-session', new Date().toISOString())) runsMayBeGoing = true;
+}
+
+// ── The worker's turn ───────────────────────────────────────────────
+
+/**
+ * Deals with the next write of a run, or reads a page of the member's diary for it. True when
+ * the run may go on at once; false when it waits, or has ended.
+ */
+async function workOn(run: CatchUpRun): Promise<boolean> {
+  const gate = await mayRunGoOn(run.userId);
+  if ('wait' in gate) {
+    hold(run, gate.wait, gate.retryMs);
+    return false;
+  }
+  const { user } = gate;
+  const queued = nextCatchUpWrite(user.id);
+  if (!queued) {
+    finishCatchUpRun(user.id, new Date().toISOString());
+    ended(user.id, 'Catch-Up run finished');
+    return false;
+  }
+  let outcome: WriteOutcome | 'read';
+  try {
+    // Optional, like every background call: it gives up on a rate limit at once and waits behind
+    // the calls a member's request needs. And the client library logs nothing of it: its lines
+    // name each film, which here would spell out what one member watched.
+    outcome = await optionalUpstream(() =>
+      withoutClientLogs(async () => {
+        const client = await createClientForUser(user);
+        return queued.kind === 'diary' ? writeDiaryEntry(client, user, queued) : writeWatchFlag(client, user, queued);
+      }),
+    );
+  } catch (err) {
+    const failure = classify(err);
+    if (failure !== 'film') {
+      hold(run, failure, failure === 'letterboxd-session' ? catchUpRunPace.memberRetryMs : catchUpRunPace.pauseMs);
+      // Class and status only: an upstream error names the path asked, and a write's path is a film.
+      if (failure === 'letterboxd-unavailable') logger.warn({ err: err instanceof Error ? err.name : 'unknown', ...(err instanceof UpstreamError && { status: err.status }) }, 'Catch-Up write step failed');
+      return false;
+    }
+    outcome = 'failed';
+  }
+  releaseCatchUpRun(user.id);
+  if (outcome === 'read') return true;
+  if (settleCatchUpWrite(user.id, queued, outcome, new Date().toISOString())) {
+    ended(user.id, 'Catch-Up run finished');
+    return false;
+  }
+  return true;
+}
+
+/**
+ * What a failure says. Only a failure of the film's own (Letterboxd does not have it, or refuses
+ * that write) costs the write; every other one makes the run wait with its queue whole, so that
+ * an outage, a busy evening or an expired session never burns a plan as "failed".
+ */
+function classify(err: unknown): 'film' | CatchUpWait {
+  if (err instanceof FilmFailure) return 'film';
+  if (err instanceof DiaryReadFailure) return 'letterboxd-unavailable';
+  // The member's session could not be renewed in the middle of a call: whatever the answer, it
+  // says nothing of the film. A refusal there is their session, expired.
+  if (err instanceof UpstreamError && err.path === '/auth/token' && err.status !== 429 && err.status < 500) return 'letterboxd-session';
+  if (err instanceof SessionExpiredError) return 'letterboxd-session';
+  if (err instanceof NoFreeSlotError) return 'peak';
+  if (err instanceof ResolverUnavailableError) return 'letterboxd-unavailable';
+  if (err instanceof UpstreamError) {
+    if (err.status === 401) return 'letterboxd-session';
+    if (err.status === 429) return 'peak';
+    // Refused for a reason that is not the film's: the member's account, or this application.
+    if (err.status === 403) return 'letterboxd-unavailable';
+    if (err.status >= 400 && err.status < 500) return 'film';
+  }
+  return 'letterboxd-unavailable';
+}
+
+/** What a restart leaves in memory of the runs: nothing. Their queues, counters and marks are in the database. */
+export function forgetCatchUpRunsInMemory(): void {
+  diaries.clear();
+  runsMayBeGoing = true;
+}
+
+/** Whether a run has a write it may make now. Costs nothing while no run is held: no query, no call, no log. */
+export function catchUpWriteDue(): boolean {
+  if (!runsMayBeGoing) return false;
+  if (findNextCatchUpRunDue(new Date().toISOString())) return true;
+  runsMayBeGoing = hasCatchUpRunGoing();
+  return false;
 }
 
 /**
@@ -121,15 +444,11 @@ async function writeNext(user: Member): Promise<void> {
  * goes to other background work.
  */
 export async function runCatchUpWriteStep(): Promise<boolean> {
-  if (!runsMayBeGoing) return false;
+  if (!catchUpWriteDue()) return false;
   const run = findNextCatchUpRunDue(new Date().toISOString());
-  if (!run) {
-    runsMayBeGoing = hasCatchUpRunGoing();
-    return false;
-  }
+  if (!run) return false;
+  // To the back of the line: the next turn goes to another member's run, if there is one.
   markCatchUpTurn(run.userId, new Date().toISOString());
-  const user = findMemberById(run.userId);
-  if (!user) return false;
-  await writeNext(user);
+  await workOn(run);
   return true;
 }
