@@ -340,9 +340,23 @@ export function startWatchedLibraryWorker(): () => void {
   // A Catch-Up run is written on the same turns, one turn in two while it has a write to make.
   // With no run to write, every turn is the readings' and the Full Loads', as it ever was.
   let writeTurn = false;
+  // Whether a run has a write to make now. A failure to tell is the runs' alone: it costs them
+  // this turn, never the readings and the Full Loads theirs, and is said once for as long as it lasts.
+  let runsUnreadable = false;
+  const writeDue = (): boolean => {
+    try {
+      const due = catchUpWriteDue();
+      runsUnreadable = false;
+      return due;
+    } catch (err) {
+      if (!runsUnreadable) logger.error({ err: err instanceof Error ? err.name : 'unknown' }, 'Catch-Up runs could not be looked at');
+      runsUnreadable = true;
+      return false;
+    }
+  };
   const tick = setInterval(() => {
     if (inflight) return;
-    writeTurn = !writeTurn && catchUpWriteDue();
+    writeTurn = !writeTurn && writeDue();
     inflight = (writeTurn ? runCatchUpWriteStep().then((done) => done || readTurn()) : readTurn())
       .catch((err: unknown) => logger.error({ err }, 'Watched Library worker tick crashed'))
       .finally(() => {
