@@ -21,6 +21,7 @@ import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { trackEvent } from '../../lib/metrics.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { hasDiaryEntryOn } from '../stremio/action/diary-entry.js';
+import { noteDiaryEntryWritten } from '../traktboxd/catch-up-run.js';
 
 const logger = createChildLogger('native-sync-worker');
 
@@ -99,6 +100,8 @@ async function runJob(job: NativeSyncJob): Promise<'done' | 'dropped'> {
     if (await hasDiaryEntryOn(client, filmId, job.localDate)) return 'done';
     const relationship = await client.getFilmRelationship(filmId);
     await client.createDiaryEntry({ filmId, diaryDate: job.localDate, rewatch: relationship.watched });
+    // A Catch-Up run of this member, if one is going, must not write the same Diary Entry after this one.
+    noteDiaryEntryWritten(job.userId, filmId, job.localDate);
     trackEvent('native_sync_logged', job.userId);
   }
 
