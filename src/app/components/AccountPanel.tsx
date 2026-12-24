@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import ConfirmDialog from "./ConfirmDialog";
 import { LetterboxdSignIn } from "./LetterboxdSignIn";
-import { accountChangeMessage, deleteAccount, PORTAL_URL, unlinkIdentity } from "../../lib/stremboxd-account";
+import { accountChangeMessage, deleteAccount, PORTAL_URL, unlinkAlsoUnlinksTrakt, unlinkIdentity } from "../../lib/stremboxd-account";
 import { UnseenAccountError, type UnseenIdentity, type UnseenSession } from "../../lib/unseen-session";
 import type { LinkPlatform } from "./usePlatformLink";
 
@@ -49,6 +49,14 @@ const UNLINK_EFFECTS: Record<Provider, ReactNode> = {
     </>
   ),
 };
+
+/** Said with what unlinking Letterboxd does, to a member who linked Trakt: Trakt only joins an account that holds Letterboxd. */
+const TRAKT_UNLINKED_TOO: ReactNode = (
+  <p>
+    Trakt is unlinked too: Traktboxd stops following your Trakt history, and a Catch-Up under way is stopped. What it already wrote to
+    your Letterboxd account stays. You can link Trakt again once a Letterboxd account is linked.
+  </p>
+);
 
 const ROW = "flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-control bg-raised px-4 py-3.5";
 /** The panel's buttons: filled, without an outline, a step lighter than the row they sit on. */
@@ -224,6 +232,7 @@ export function AccountPanel({
         onClose={() => !busy && setConfirming(null)}
       >
         {confirming?.kind === "unlink" && UNLINK_EFFECTS[confirming.provider]}
+        {confirming?.kind === "unlink" && unlinkAlsoUnlinksTrakt(session, confirming.provider) && TRAKT_UNLINKED_TOO}
       </ConfirmDialog>
 
       <ConfirmDialog
