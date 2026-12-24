@@ -3,7 +3,7 @@ import { findMemberById, type Member } from '../../db/repositories/user.reposito
 import { findAnyMappedImdbId } from '../../db/repositories/film-mapping.repository.js';
 import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
 import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
-import { optionalUpstream } from '../../lib/retry.js';
+import { NoFreeSlotError, optionalUpstream } from '../../lib/retry.js';
 import { getImdbId } from '../stremio/catalog.service.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import { UpstreamError } from '../letterboxd/letterboxd.client.js';
@@ -44,7 +44,7 @@ interface Reading {
   /** Not before this moment: upstream is left alone for a while after a read that failed. */
   retryAt: number;
   startedAt: number;
-  /** The reads that failed in a row. */
+  /** The reads that failed since the last one that went through; those told to wait are not among them. */
   failedReads: number;
 }
 
@@ -54,12 +54,16 @@ type MemberClient = Awaited<ReturnType<typeof createClientForUser>>;
 const readings = new Map<string, Reading>();
 
 const PAGE_SIZE = 100;
-/** How long upstream is left alone by a reading after one of its reads failed. */
+/** How long upstream is left alone by a reading after one of its reads failed, or was told to wait. */
 const RETRY_AFTER_FAILURE_MS = 60_000;
-/** The reads that may fail in a row before a reading gives up: half an hour of an upstream that cannot be read. */
+/**
+ * The reads that may fail before a reading gives up: half an hour of an upstream that cannot be
+ * read. A read told to wait (upstream's rate limit, or every slot taken by members' requests) is
+ * no failure and is not counted: a busy evening slows a reading down and does not end it.
+ */
 const MAX_FAILED_READS = 30;
 
-/** How long a reading is held from the moment it was asked for, read to the end or not. */
+/** How long a reading is held at most from the moment it was asked for, when the service does not come for it. */
 const HELD_FOR_MS = 24 * 60 * 60_000;
 
 /** Drops the readings held long enough. No clock of its own: it runs whenever a reading is asked for, asked about, or due a turn. */
@@ -97,9 +101,11 @@ export function catchUpReadingResult(userId: string, readingId: string): CatchUp
   dropOldReadings();
   const reading = readings.get(userId);
   if (!reading || reading.id !== readingId) return { status: 'gone' };
-  if (reading.phase === 'failed') return { status: 'failed', reason: reading.failure ?? 'letterboxd-unavailable' };
   // While the proof is asked for, no film is left: the reading is about to end.
-  if (reading.phase !== 'done') return { status: 'reading', step: reading.phase, ...(reading.phase === 'films' && { filmsLeft: reading.toLookUp.length }) };
+  if (reading.phase !== 'done' && reading.phase !== 'failed') return { status: 'reading', step: reading.phase, ...(reading.phase === 'films' && { filmsLeft: reading.toLookUp.length }) };
+  // Its end is told once: the service keeps what it is given, and nothing of it stays here.
+  readings.delete(userId);
+  if (reading.phase === 'failed') return { status: 'failed', reason: reading.failure ?? 'letterboxd-unavailable' };
   const films = [...reading.asked].flatMap((imdbId) => {
     const held = reading.films.get(imdbId);
     return held ? [{ imdbId, diaryDates: [...held.diaryDates].sort(), watched: held.watched }] : [];
@@ -182,8 +188,8 @@ async function lookUpFilm(reading: Reading, client: MemberClient): Promise<void>
   else reading.phase = 'done';
 }
 
-/** Ends a reading with nothing to give: what it had read is dropped. The turn was not used. */
-function fail(reading: Reading, failure: CatchUpReadingFailure): false {
+/** Ends a reading with nothing to give: what it had read is dropped. */
+function fail(reading: Reading, failure: CatchUpReadingFailure): void {
   reading.phase = 'failed';
   reading.failure = failure;
   reading.films.clear();
@@ -191,10 +197,16 @@ function fail(reading: Reading, failure: CatchUpReadingFailure): false {
   reading.toLookUp = [];
   reading.absent = [];
   logger.info({ userId: reading.userId, failure }, 'Catch-Up reading failed');
-  return false;
 }
 
-/** One turn of the background worker: one upstream call for one reading. False when no reading used the turn. */
+/** Whether a read was told to wait rather than failed: upstream's rate limit, or no slot left by members' requests. */
+const toldToWait = (err: unknown): boolean => err instanceof NoFreeSlotError || (err instanceof UpstreamError && err.status === 429);
+
+/**
+ * One turn of the background worker: one upstream call for one reading. False when no reading
+ * used the turn; true once a read was tried, whether it went through, failed or was told to wait,
+ * so that a turn never makes a second background read after one that did not go through.
+ */
 export async function runCatchUpReadingStep(): Promise<boolean> {
   if (readings.size === 0) return false;
   dropOldReadings();
@@ -205,7 +217,10 @@ export async function runCatchUpReadingStep(): Promise<boolean> {
   readings.delete(reading.userId);
   readings.set(reading.userId, reading);
   const user = findMemberById(reading.userId);
-  if (!user) return fail(reading, 'letterboxd-unavailable');
+  if (!user) {
+    fail(reading, 'letterboxd-unavailable');
+    return false;
+  }
   try {
     // Optional, like every background read: it gives up on a rate limit at once and waits behind
     // the calls a member's request needs.
@@ -220,13 +235,18 @@ export async function runCatchUpReadingStep(): Promise<boolean> {
       }),
     );
     reading.failedReads = 0;
-    return true;
   } catch (err) {
-    if (err instanceof SessionExpiredError) return fail(reading, 'letterboxd-session-expired');
-    // Class and status only: an upstream error names the path asked, and a lookup's path is a film.
-    logger.warn({ userId: reading.userId, err: err instanceof Error ? err.name : 'unknown', ...(err instanceof UpstreamError && { status: err.status }) }, 'Catch-Up reading step failed');
-    if (++reading.failedReads >= MAX_FAILED_READS) return fail(reading, 'letterboxd-unavailable');
-    reading.retryAt = Date.now() + RETRY_AFTER_FAILURE_MS;
-    return false;
+    if (err instanceof SessionExpiredError) fail(reading, 'letterboxd-session-expired');
+    else {
+      reading.retryAt = Date.now() + RETRY_AFTER_FAILURE_MS;
+      // Told to wait: the reading takes the read up again later, and nothing is held against it.
+      if (toldToWait(err)) logger.debug({ userId: reading.userId }, 'Catch-Up reading step told to wait');
+      else {
+        // Class and status only: an upstream error names the path asked, and a lookup's path is a film.
+        logger.warn({ userId: reading.userId, err: err instanceof Error ? err.name : 'unknown', ...(err instanceof UpstreamError && { status: err.status }) }, 'Catch-Up reading step failed');
+        if (++reading.failedReads >= MAX_FAILED_READS) fail(reading, 'letterboxd-unavailable');
+      }
+    }
   }
+  return true;
 }

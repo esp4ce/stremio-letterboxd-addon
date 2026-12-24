@@ -60,6 +60,14 @@ const isOptional = () => optionalContext.getStore() === true;
 
 // ── Semaphore ────────────────────────────────────────────────────────
 
+/** An optional call found every slot taken by calls a member waits for: it was not made, and nothing failed. */
+export class NoFreeSlotError extends Error {
+  constructor() {
+    super('Optional upstream call dropped: no free slot');
+    this.name = 'NoFreeSlotError';
+  }
+}
+
 /** A free slot goes to a waiting needed call first, then to an optional one. */
 class Semaphore {
   private active = 0;
@@ -92,7 +100,7 @@ class Semaphore {
       const timer = setTimeout(() => {
         const index = this.optionalQueue.indexOf(grant);
         if (index !== -1) this.optionalQueue.splice(index, 1);
-        reject(new Error('Optional upstream call dropped: no free slot'));
+        reject(new NoFreeSlotError());
       }, OPTIONAL_SLOT_WAIT_MS);
       this.optionalQueue.push(grant);
     });
