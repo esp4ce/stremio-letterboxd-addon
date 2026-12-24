@@ -92,9 +92,10 @@ export function dropCatchUpReading(userId: string): void {
 }
 
 /**
- * Nothing read of the member's Letterboxd serves any more: that account was unlinked. The reading
- * under way is dropped, and the token of the last one no longer takes a plan, whatever account
- * they link afterwards, the same one included: what happened in between is not known.
+ * Nothing read of the member's Letterboxd serves any more: that account was unlinked, or a
+ * Catch-Up of theirs has written to it or has ended since. The reading under way is dropped, and
+ * the token of the last one no longer takes a plan, whatever account they link afterwards, the
+ * same one included: what happened in between is not known.
  */
 export function forgetCatchUpReadingsOf(userId: string): void {
   readings.delete(userId);
@@ -117,7 +118,8 @@ export type CatchUpReadingResult =
  * there, were worked out against that account's diary and no other. The token is random and says
  * nothing of the member or of their account; which account it stands for is kept here, in memory
  * only, one a member: the token of their last reading. Gone with the process: a plan handed over
- * after a restart is refused, and its preview is read again.
+ * after a restart is refused, and its preview is read again. Gone as well once a Catch-Up of the
+ * member writes or ends: what was read is then no longer their diary.
  */
 const tokens = new Map<string, { token: string; letterboxdId: string }>();
 

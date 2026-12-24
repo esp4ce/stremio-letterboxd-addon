@@ -31,7 +31,7 @@ import { resolveFilmForWrite, ResolverUnavailableError } from '../native-sync/fi
 import { SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import { applyWatchFlag } from '../watched-library/watched-library.service.js';
-import { catchUpReadingServed, catchUpReadingServes } from './catch-up-reading.js';
+import { catchUpReadingServed, catchUpReadingServes, forgetCatchUpReadingsOf } from './catch-up-reading.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 
 const logger = createChildLogger('traktboxd-catch-up-run');
@@ -329,6 +329,7 @@ async function writeDiaryEntry(client: MemberClient, user: Member, run: CatchUpR
     return true;
   })();
   if (!going) throw new RunNoLongerGoing();
+  readingsOutdated(user.id);
   try {
     // The Rewatch mark is the plan's: what the member approved, never worked out again here.
     await client.createDiaryEntry({ filmId, diaryDate: localDate, rewatch: queued.rewatch });
@@ -358,6 +359,7 @@ async function writeWatchFlag(client: MemberClient, user: Member, run: CatchUpRu
   // Already there. When an earlier try of this very write got no answer, it is that try's: written.
   if (relationship.watched) return queued.writingSince !== null ? 'written' : 'skipped';
   if (!markCatchUpWriteSent(run, queued.position, new Date().toISOString())) throw new RunNoLongerGoing();
+  readingsOutdated(user.id);
   try {
     await client.updateFilmRelationship(filmId, { watched: true });
   } catch (err) {
@@ -366,6 +368,16 @@ async function writeWatchFlag(client: MemberClient, user: Member, run: CatchUpRu
   }
   mirrorWatched(user.id, filmId);
   return 'written';
+}
+
+/**
+ * What was read of the member's Letterboxd for a preview is no longer what it holds: a write of
+ * their run is being sent, or that run has ended. The reading under way is dropped, and the token
+ * of their last one takes no plan: a preview is never approved from a diary their own Catch-Up
+ * has written to since, and the next one is read once the run is over.
+ */
+function readingsOutdated(userId: string): void {
+  forgetCatchUpReadingsOf(userId);
 }
 
 /** What the backend holds of the member follows a write made upstream, as after any other write of theirs. */
@@ -484,6 +496,7 @@ function hold(run: CatchUpRun, wait: CatchUpWait, retryMs: number): void {
 /** A run has ended: nothing of the member is read for it any more, and its tally is logged, as counts only, with why it was stopped when it was. */
 function ended(userId: string, line: string, reason?: string): void {
   diaries.delete(userId);
+  readingsOutdated(userId);
   invalidateUserCatalogs(userId);
   const run = findCatchUpRun(userId);
   if (run) logger.info({ diaryEntries: run.writtenDiaryEntries, watchFlags: run.writtenWatchFlags, skipped: run.skipped, failed: run.failed, dropped: run.dropped, ...(reason !== undefined && { reason }) }, line);
