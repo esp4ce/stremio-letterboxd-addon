@@ -230,7 +230,22 @@ function diaryFor(userId: string, queued: QueuedWrite): DiaryRead | null {
   return diary;
 }
 
-/** Reads one page of the member's diary, starting over when what was read cannot serve this write. */
+/**
+ * Whether this very run is still going. Asked again after every wait: it may be stopped at any
+ * moment, by its member, or as they unlink Trakt or Letterboxd, and nothing of the member is read
+ * or kept for a run that has ended.
+ */
+function stillGoing(run: CatchUpRun): boolean {
+  const now = findCatchUpRun(run.userId);
+  return now?.runId === run.runId && now.status === 'running';
+}
+
+/**
+ * Reads one page of the member's diary, starting over when what was read cannot serve this write.
+ * Called for a run seen to be still going, with no wait in between: a reading begun for a run
+ * that has ended would stay in memory with nothing to drop it. A page that comes back once the
+ * run has ended fills a reading its end already dropped, and is kept nowhere.
+ */
 async function readDiaryPage(userId: string, queued: QueuedWrite, client: MemberClient): Promise<void> {
   let diary = diaries.get(userId);
   // A reading under way goes on from where it is, however long it has taken as a whole: started
@@ -249,7 +264,7 @@ async function readDiaryPage(userId: string, queued: QueuedWrite, client: Member
 
 // ── One write ───────────────────────────────────────────────────────
 
-/** The run was stopped while one of its writes was being prepared: that write is not sent, and nothing is held against anything. */
+/** The run was stopped while one of its writes was being prepared: nothing more is read for it, that write is not sent, and nothing is held against anything. */
 class RunNoLongerGoing extends Error {}
 /** A failure that is the film's own: this write is counted as failed and the rest goes on. */
 class FilmFailure extends Error {}
@@ -355,6 +370,8 @@ async function writeDiaryEntry(client: MemberClient, user: Member, run: CatchUpR
 /** Sets one Watch Flag of the plan, unless the film already carries it. */
 async function writeWatchFlag(client: MemberClient, user: Member, run: CatchUpRun, queued: QueuedWrite): Promise<WriteOutcome> {
   const filmId = await filmOf(client, queued);
+  // The film was looked up: the run may have been stopped meanwhile.
+  if (!stillGoing(run)) throw new RunNoLongerGoing();
   const relationship = await client.getFilmRelationship(filmId);
   // Already there. When an earlier try of this very write got no answer, it is that try's: written.
   if (relationship.watched) return queued.writingSince !== null ? 'written' : 'skipped';
@@ -578,6 +595,9 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
         const approvedFor = memberApprovedFor(run);
         if (!approvedFor) throw new LetterboxdChanged();
         const client = await createClientForUser(approvedFor);
+        // Their session may have been renewed: the run may have been stopped meanwhile. From here
+        // to the first read of this write nothing waits.
+        if (!stillGoing(run)) throw new RunNoLongerGoing();
         return queued.kind === 'diary' ? writeDiaryEntry(client, approvedFor, run, queued) : writeWatchFlag(client, approvedFor, run, queued);
       }),
     );
