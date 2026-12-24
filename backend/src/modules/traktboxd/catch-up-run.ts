@@ -67,6 +67,12 @@ export function catchUpRunState(userId: string): CatchUpRunTold {
   return run ? told(run) : { status: 'none' };
 }
 
+/** Where the run of this very plan stands, when the member's last run is that one; null otherwise. */
+export function heldCatchUpPlan(userId: string, runId: string): CatchUpRunTold | null {
+  const run = findCatchUpRun(userId);
+  return run?.runId === runId ? told(run) : null;
+}
+
 /** False once a look found no run going: the worker's turn then costs nothing until a plan is handed over. */
 let runsMayBeGoing = true;
 

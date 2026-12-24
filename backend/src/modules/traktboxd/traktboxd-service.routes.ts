@@ -10,7 +10,7 @@ import { getEntitlementStatus } from '../billing/billing.service.js';
 import { isValidTimeZone, SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 import { catchUpReadingResult, dropCatchUpReading, startCatchUpReading } from './catch-up-reading.js';
-import { catchUpRunState, takeCatchUpPlan } from './catch-up-run.js';
+import { catchUpRunState, heldCatchUpPlan, takeCatchUpPlan } from './catch-up-run.js';
 
 /** The Stremboxd Account in the body, not the URL: request URLs are logged, account ids never are. */
 const bodySchema = z.object({ accountId: z.string().min(1).max(64) });
@@ -160,11 +160,17 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
   app.post('/internal/traktboxd/catch-up/plan', { config: { rateLimit: false }, bodyLimit: PLAN_BODY_LIMIT }, async (request, reply) => {
     const body = planBodySchema.safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    // Handing over a plan already held is asking where it stands: that is answered whatever
+    // became of the member's access since, and before anything is checked or changed.
+    const held = heldCatchUpPlan(body.data.accountId, body.data.runId);
+    if (held) return { status: 'already-held', run: held };
     const user = findUserById(body.data.accountId);
     if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return { status: 'refused', reason: 'no-trakt-identity' };
     const { entitled, trustworthy } = await getEntitlementStatus(user.id);
-    // A Catch-Up is written for a Supporter only; an access billing could not confirm is no access to write on.
-    if (!entitled) return { status: 'refused', reason: trustworthy ? 'not-supporter' : 'supporter-unconfirmed' };
+    // A Catch-Up is written for a Supporter only, and an access billing could not confirm just
+    // now is no access to write on: neither a "no" it could not check, nor a "yes" it only remembers.
+    if (!trustworthy) return { status: 'refused', reason: 'supporter-unconfirmed' };
+    if (!entitled) return { status: 'refused', reason: 'not-supporter' };
     if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
     return takeCatchUpPlan(user.id, body.data.runId, body.data.writes);
   });
