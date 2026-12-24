@@ -1,6 +1,7 @@
 import { AuthenticatedClient, LetterboxdFilm } from '../letterboxd/letterboxd.client.js';
 import type { PublicFilmClient } from '../../lib/app-client.js';
 import { createChildLogger } from '../../lib/logger.js';
+import { filmLogsDropped } from '../../lib/catalog-client-setup.js';
 import { Coalescer, communityRatingCache, cinemetaCache, cinemetaRawCache, cinemetaMissCache, filmReviewsCache, filmLookupCache, userRatingCache } from '../../lib/cache.js';
 import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
 import type { CachedRating, CinemetaFilmData, CommunityRating } from '../../lib/cache.js';
@@ -84,7 +85,7 @@ async function fetchCinemetaRaw(imdbId: string): Promise<Record<string, unknown>
       const response = await fetch(cinemetaUrl, { signal: AbortSignal.timeout(CINEMETA_TIMEOUT_MS) });
       if (!response.ok) {
         ended(response.status === 404 ? 'not_found' : 'http_error');
-        logger.debug({ imdbId, status: response.status }, 'Cinemeta lookup failed');
+        if (!filmLogsDropped()) logger.debug({ imdbId, status: response.status }, 'Cinemeta lookup failed');
         cinemetaMissCache.set(imdbId, true, {
           ttl: response.status === 404 ? CINEMETA_NOT_FOUND_TTL_MS : CINEMETA_FAILURE_TTL_MS,
         });
@@ -103,7 +104,8 @@ async function fetchCinemetaRaw(imdbId: string): Promise<Record<string, unknown>
       return data.meta;
     } catch (error) {
       ended(cinemetaOutcomeOfError(error));
-      logger.error({ err: error, imdbId }, 'Error fetching from Cinemeta');
+      if (filmLogsDropped()) logger.error({ err: error instanceof Error ? error.name : 'unknown' }, 'Error fetching from Cinemeta');
+      else logger.error({ err: error, imdbId }, 'Error fetching from Cinemeta');
       cinemetaMissCache.set(imdbId, true, { ttl: CINEMETA_FAILURE_TTL_MS });
       return null;
     }
@@ -118,7 +120,7 @@ export async function getFullFilmInfoFromCinemeta(imdbId: string): Promise<Cinem
   // Check transformed cache first
   const cached = cinemetaCache.get(imdbId);
   if (cached) {
-    logger.debug({ imdbId }, 'Cinemeta cache hit');
+    if (!filmLogsDropped()) logger.debug({ imdbId }, 'Cinemeta cache hit');
     return cached;
   }
 
@@ -162,7 +164,7 @@ export async function getFullFilmInfoFromCinemeta(imdbId: string): Promise<Cinem
     imdbRating: meta.imdbRating,
   };
 
-  logger.debug({ imdbId, name: meta.name, year }, 'Got film info from Cinemeta');
+  if (!filmLogsDropped()) logger.debug({ imdbId, name: meta.name, year }, 'Got film info from Cinemeta');
   cinemetaCache.set(imdbId, cinemetaData);
 
   return cinemetaData;
