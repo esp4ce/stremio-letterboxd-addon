@@ -7,11 +7,45 @@ const logger = createChildLogger('traktboxd');
 
 /**
  * The ids the Traktboxd service may hold a Trakt key under for a Stremboxd Account: its own, and
- * those of the accounts merged into it. A merge moves the Trakt Linked Identity over, and the
- * service is told nothing of it: the key stays under the id of the account that linked it.
+ * those of the accounts merged into it. A merge once moved the Trakt Linked Identity over and
+ * told the service nothing of it, the key staying under the id of the account that linked it. A
+ * merge now unlinks the Trakt of the account that goes (see absorbAccount); the ids of earlier
+ * merges are still asked for, which is harmless for one the service holds nothing under.
  */
 export function traktKeyIdsOf(accountId: string): string[] {
   return [accountId, ...listAbsorbedIds(accountId)];
+}
+
+/**
+ * Has the Traktboxd service unlink Trakt for each of these ids, one after the other: for each, the
+ * service revokes the Trakt key it holds and deletes all it keeps. Returns the ids still due: from
+ * the first the service could not be reached for, the rest are not waited for in turn. `withinMs`:
+ * how long the service is waited for in all, when the member is not to wait as long as an
+ * unlinking usually may take; the ids that time did not reach are still due.
+ */
+export async function unlinkTraktWhereReached(ids: string[], withinMs?: number): Promise<string[]> {
+  const until = withinMs === undefined ? null : Date.now() + withinMs;
+  for (const [index, id] of ids.entries()) {
+    const left = until === null ? undefined : until - Date.now();
+    if (left !== undefined && left <= 0) return ids.slice(index);
+    try {
+      await unlinkTrakt(id, left);
+    } catch (error) {
+      if (!(error instanceof TraktboxdUnavailableError)) throw error;
+      return ids.slice(index);
+    }
+  }
+  return [];
+}
+
+/**
+ * Asks the service now, and not for long, to unlink ids already kept as due: the member waits on
+ * a page. An id the service unlinked is no longer due; the others stay kept, and are asked for
+ * again on the clock (see finishTraktUnlinks). A service out of reach stops nothing.
+ */
+export async function unlinkTraktKeptAsDue(ids: string[], withinMs: number): Promise<void> {
+  const stillDue = new Set(await unlinkTraktWhereReached(ids, withinMs));
+  for (const id of ids) if (!stillDue.has(id)) forgetTraktUnlink(id);
 }
 
 /** How often the service is asked again to unlink the accounts it could not be reached for. */

@@ -32,7 +32,7 @@ import { SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import { applyWatchFlag } from '../watched-library/watched-library.service.js';
 import { catchUpReadingServed, catchUpReadingServes, forgetCatchUpReadingsOf } from './catch-up-reading.js';
-import { letterboxdSessionExpired } from './letterboxd-session.js';
+import { letterboxdWriteNotWorthTrying } from './letterboxd-session.js';
 
 const logger = createChildLogger('traktboxd-catch-up-run');
 
@@ -428,7 +428,7 @@ async function mayRunGoOn(run: CatchUpRun): Promise<{ user: Member } | { wait: C
   const user = memberApprovedFor(run);
   if (!user) return { stop: 'letterboxd-changed' };
   if (findTraktIdentityOfUser(user.id) === null) return { stop: 'trakt-link-removed' };
-  if (letterboxdSessionExpired(user)) return { wait: 'letterboxd-session', retryMs: catchUpRunPace.memberRetryMs };
+  if (letterboxdWriteNotWorthTrying(user)) return { wait: 'letterboxd-session', retryMs: catchUpRunPace.memberRetryMs };
   let access = await getEntitlementStatus(user.id);
   // A "no" may be one billing remembers from a while back, and the end of a run cannot be taken
   // back: billing is asked afresh before a run is ended on it.

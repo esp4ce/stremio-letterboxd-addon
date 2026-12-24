@@ -56,6 +56,15 @@ export async function unlinkIdentity(provider: UnseenIdentity["provider"]): Prom
   return (await (await post("/account/identities/unlink", { provider })).json()) as UnseenSession;
 }
 
+/**
+ * Whether unlinking this platform unlinks Trakt as well, to be said before the member confirms:
+ * Letterboxd alone, and only for an account that linked Trakt. An account the backend says nothing
+ * of Trakt about warns of nothing.
+ */
+export function unlinkAlsoUnlinksTrakt(session: UnseenSession, provider: UnseenIdentity["provider"]): boolean {
+  return provider === "letterboxd" && session.traktLinked === true;
+}
+
 /** Deletes the Stremboxd Account, Stremio restored first; throws, with nothing deleted, when the Restore fails. */
 export async function deleteAccount(): Promise<void> {
   await post("/account/delete", { confirm: true });

@@ -19,12 +19,12 @@ export class TraktboxdUnavailableError extends Error {
  * for a key renewal under way and then for the revocation, up to 10 s each. So is the approval of
  * a Catch-Up: the service asks this backend who the member is, hands it the whole plan, and asks
  * where the run stands when that answer was lost, up to 10 s, 30 s and 10 s. Unlinking Trakt as
- * Letterboxd is unlinked is the exception: the member waits on the page of their account, the
- * service is asked again on the clock when it did not answer, and so it is waited for a short
- * while only, for all the ids asked together. Kept together so a test can shorten them rather
- * than wait for real.
+ * Letterboxd is unlinked, or as two accounts are merged, is the exception: the member waits on a
+ * page, the service is asked again on the clock when it did not answer, and so it is waited for a
+ * short while only, for all the ids asked together. Kept together so a test can shorten them
+ * rather than wait for real.
  */
-export const traktboxdWaits = { call: 15_000, unlink: 30_000, unlinkWithLetterboxd: 5_000, approve: 60_000 };
+export const traktboxdWaits = { call: 15_000, unlink: 30_000, unlinkWithLetterboxd: 5_000, unlinkWithMerge: 5_000, approve: 60_000 };
 
 /** Posts to the service and returns its answer, checked against `schema`. Throws TraktboxdUnavailableError, and nothing else. */
 async function callTraktboxd<T>(path: string, body: unknown, schema: z.ZodType<T>, waitMs: number = traktboxdWaits.call): Promise<T> {

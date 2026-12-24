@@ -7,6 +7,8 @@ export type UnseenIdentity = { provider: "letterboxd"; username?: string } | { p
 export interface UnseenSession {
   identities: UnseenIdentity[];
   supporter: boolean;
+  /** Said when the account linked Trakt, which signs nobody in and is no identity here; left out otherwise. */
+  traktLinked?: true;
 }
 
 /** Where the Unseen page signs in or links Letterboxd with a username and password. */
