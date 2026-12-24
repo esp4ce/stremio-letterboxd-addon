@@ -146,7 +146,7 @@ export const catchUpRunPace = {
   failuresPauseMs: 60 * 60_000,
   /** How long a run may go without writing anything, whatever it waits for, before it is stopped. */
   giveUpMs: 30 * 24 * 60 * 60_000,
-  /** How old what was read of the member's diary may be when a Diary Entry is checked against it, counted from the moment it was whole. */
+  /** How old what was read of the member's diary may be when a Diary Entry is checked against it, counted from the moment it was whole; and how long a reading under way may go without a page before it is started over. */
   diaryMaxAgeMs: 60 * 60_000,
 };
 
@@ -168,12 +168,18 @@ interface DiaryRead {
   completedAt: number | null;
   /** When this read began: nothing logged before that moment is missing from it once complete. */
   startedAt: number;
+  /** When a page of it was last read, or when it began: one still under way ages from there. */
+  lastPageAt: number;
 }
 
 /** A write that got no answer is looked for in a diary read after it was sent: an earlier reading cannot serve it. */
 const beganBeforeSent = (diary: DiaryRead, queued: QueuedWrite) => queued.writingSince !== null && diary.startedAt <= Date.parse(queued.writingSince);
-/** A reading that was whole too long ago to check a write against. One still under way has no age. */
-const tooOld = (diary: DiaryRead) => diary.completedAt !== null && Date.now() - diary.completedAt >= catchUpRunPace.diaryMaxAgeMs;
+/**
+ * A reading that cannot be trusted any more for its age. Once whole, it was whole too long ago.
+ * Still under way, no page of it came for that long: the pages it holds may have changed since,
+ * and it is started over. One whose pages keep coming is read through, however long it takes.
+ */
+const tooOld = (diary: DiaryRead) => Date.now() - (diary.completedAt ?? diary.lastPageAt) >= catchUpRunPace.diaryMaxAgeMs;
 
 const diaries = new Map<string, DiaryRead>();
 
@@ -202,16 +208,18 @@ function diaryFor(userId: string, queued: QueuedWrite): DiaryRead | null {
 /** Reads one page of the member's diary, starting over when what was read cannot serve this write. */
 async function readDiaryPage(userId: string, queued: QueuedWrite, client: MemberClient): Promise<void> {
   let diary = diaries.get(userId);
-  // A reading under way goes on from where it is, however long it has taken: started over for
-  // its age, one that takes more than the hour would never end.
+  // A reading under way goes on from where it is, however long it has taken as a whole: started
+  // over for the time since it began, one that takes more than the hour would never end.
   if (!diary || tooOld(diary) || beganBeforeSent(diary, queued)) {
-    diary = { days: new Map(), cursor: undefined, completedAt: null, startedAt: Date.now() };
+    const now = Date.now();
+    diary = { days: new Map(), cursor: undefined, completedAt: null, startedAt: now, lastPageAt: now };
     diaries.set(userId, diary);
   }
   const page = await client.getMemberLogEntries({ perPage: PAGE_SIZE, ...(diary.cursor !== undefined && { cursor: diary.cursor }) });
   for (const entry of page.items) if (entry.diaryDetails?.diaryDate) dayOf(diary, entry.film.id).add(entry.diaryDetails.diaryDate);
   diary.cursor = page.cursor || undefined;
-  if (diary.cursor === undefined) diary.completedAt = Date.now();
+  diary.lastPageAt = Date.now();
+  if (diary.cursor === undefined) diary.completedAt = diary.lastPageAt;
 }
 
 // ── One write ───────────────────────────────────────────────────────
