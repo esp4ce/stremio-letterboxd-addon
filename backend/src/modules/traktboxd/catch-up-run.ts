@@ -216,6 +216,8 @@ async function readDiaryPage(userId: string, queued: QueuedWrite, client: Member
 
 // ── One write ───────────────────────────────────────────────────────
 
+/** The run was stopped while one of its writes was being prepared: that write is not sent, and nothing is held against anything. */
+class RunNoLongerGoing extends Error {}
 /** A failure that is the film's own: this write is counted as failed and the rest goes on. */
 class FilmFailure extends Error {}
 /** The member's diary could not be read: no write is held against that. */
@@ -253,7 +255,7 @@ function sameViewing(userId: string, queued: QueuedWrite): 'none' | 'queued' | '
  * reading a page of the member's diary instead: the write waits for that read to be whole.
  * 'queued' when Follow or Native Sync has yet to write the same viewing: the write waits for that.
  */
-async function writeDiaryEntry(client: MemberClient, user: Member, queued: QueuedWrite): Promise<WriteOutcome | 'read' | 'queued'> {
+async function writeDiaryEntry(client: MemberClient, user: Member, run: CatchUpRun, queued: QueuedWrite): Promise<WriteOutcome | 'read' | 'queued'> {
   const localDate = queued.localDate ?? '';
   const sentBefore = queued.writingSince !== null;
   // A write sent before holds the viewing's place: no job can have been queued for it since.
@@ -285,10 +287,15 @@ async function writeDiaryEntry(client: MemberClient, user: Member, queued: Queue
   // hand that day over: whether it is being written, was sent and got no answer, or is written. A
   // day Follow no longer reaches holds nothing, and nothing of it is kept anywhere.
   const now = new Date().toISOString();
-  getDb().transaction(() => {
-    if (followStillReaches(localDate)) holdViewingForCatchUp({ userId: user.id, imdbId: queued.imdbId, localDate, occurredAt: queued.watchedAt ?? now, queuedAt: now });
-    markCatchUpWriteSent(user.id, queued.position, now);
+  const place = { userId: user.id, imdbId: queued.imdbId, localDate, occurredAt: queued.watchedAt ?? now, queuedAt: now };
+  // The mark and the place, both or neither. And nothing of a run that was stopped while its film
+  // was being looked up: its write is not sent.
+  const going = getDb().transaction(() => {
+    if (!markCatchUpWriteSent(run, queued.position, now)) return false;
+    if (followStillReaches(localDate)) holdViewingForCatchUp(place);
+    return true;
   })();
+  if (!going) throw new RunNoLongerGoing();
   try {
     // The Rewatch mark is the plan's: what the member approved, never worked out again here.
     await client.createDiaryEntry({ filmId, diaryDate: localDate, rewatch: queued.rewatch });
@@ -297,7 +304,7 @@ async function writeDiaryEntry(client: MemberClient, user: Member, queued: Queue
       // Back to what it was before this try. A write never sent before holds no place any more:
       // whoever hands the viewing over meanwhile has it queued, and this one then waits for that.
       getDb().transaction(() => {
-        markCatchUpWriteSent(user.id, queued.position, queued.writingSince);
+        markCatchUpWriteSent(run, queued.position, queued.writingSince);
         if (!sentBefore) releaseViewingHeldForCatchUp(user.id, queued.imdbId, localDate);
       })();
     } else {
@@ -307,21 +314,23 @@ async function writeDiaryEntry(client: MemberClient, user: Member, queued: Queue
     throw err;
   }
   dayOf(diary, filmId).add(localDate);
+  // Written: its place is held, even if its run was stopped while it was on its way and gave it up.
+  if (followStillReaches(localDate)) holdViewingForCatchUp(place);
   mirrorWatched(user.id, filmId);
   return 'written';
 }
 
 /** Sets one Watch Flag of the plan, unless the film already carries it. */
-async function writeWatchFlag(client: MemberClient, user: Member, queued: QueuedWrite): Promise<WriteOutcome> {
+async function writeWatchFlag(client: MemberClient, user: Member, run: CatchUpRun, queued: QueuedWrite): Promise<WriteOutcome> {
   const filmId = await filmOf(client, queued);
   const relationship = await client.getFilmRelationship(filmId);
   // Already there. When an earlier try of this very write got no answer, it is that try's: written.
   if (relationship.watched) return queued.writingSince !== null ? 'written' : 'skipped';
-  markCatchUpWriteSent(user.id, queued.position, new Date().toISOString());
+  if (!markCatchUpWriteSent(run, queued.position, new Date().toISOString())) throw new RunNoLongerGoing();
   try {
     await client.updateFilmRelationship(filmId, { watched: true });
   } catch (err) {
-    if (certainlyNotMade(err)) markCatchUpWriteSent(user.id, queued.position, queued.writingSince);
+    if (certainlyNotMade(err)) markCatchUpWriteSent(run, queued.position, queued.writingSince);
     throw err;
   }
   mirrorWatched(user.id, filmId);
@@ -373,10 +382,9 @@ async function mayRunGoOn(run: CatchUpRun): Promise<{ user: Member } | { wait: C
   return still ? { user: still } : { stop: 'letterboxd-changed' };
 }
 
-/** The run is stopped for good: what is left of its queue is dropped and counted. */
+/** The run is stopped for good: what is left of its queue is dropped and counted. Nothing happens to a run that already ended. */
 function stop(run: CatchUpRun, endedFor: string): void {
-  stopCatchUpRun(run.userId, endedFor, new Date().toISOString());
-  ended(run.userId, 'Catch-Up run stopped');
+  if (stopCatchUpRun(run, endedFor, new Date().toISOString())) ended(run.userId, 'Catch-Up run stopped');
 }
 
 /**
@@ -390,7 +398,7 @@ function hold(run: CatchUpRun, wait: CatchUpWait, retryMs: number): void {
     stop(run, wait);
     return;
   }
-  holdCatchUpRun(run.userId, wait, new Date(now + retryMs).toISOString(), new Date(now).toISOString());
+  holdCatchUpRun(run, wait, new Date(now + retryMs).toISOString(), new Date(now).toISOString());
 }
 
 /** A run has ended: nothing of the member is read for it any more, and its tally is logged, as counts only. */
@@ -434,10 +442,10 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
     return false;
   }
   const { user } = gate;
-  const queued = nextCatchUpWrite(user.id);
+  // Of this very run, still going: billing was waited for, and the run may have been stopped meanwhile.
+  const queued = nextCatchUpWrite(run);
   if (!queued) {
-    finishCatchUpRun(user.id, new Date().toISOString());
-    ended(user.id, 'Catch-Up run finished');
+    if (finishCatchUpRun(run, new Date().toISOString())) ended(user.id, 'Catch-Up run finished');
     return false;
   }
   let outcome: WriteOutcome | 'read' | 'queued';
@@ -453,7 +461,7 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
         const approvedFor = memberApprovedFor(run);
         if (!approvedFor) throw new LetterboxdChanged();
         const client = await createClientForUser(approvedFor);
-        return queued.kind === 'diary' ? writeDiaryEntry(client, user, queued) : writeWatchFlag(client, user, queued);
+        return queued.kind === 'diary' ? writeDiaryEntry(client, approvedFor, run, queued) : writeWatchFlag(client, approvedFor, run, queued);
       }),
     );
   } catch (err) {
@@ -461,6 +469,7 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
       stop(run, 'letterboxd-changed');
       return false;
     }
+    if (err instanceof RunNoLongerGoing) return false;
     const failure = classify(err);
     if (failure !== 'film') {
       hold(run, failure, failure === 'letterboxd-session' ? catchUpRunPace.memberRetryMs : catchUpRunPace.pauseMs);
@@ -475,9 +484,9 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
     hold(run, 'viewing-queued', catchUpRunPace.pauseMs);
     return false;
   }
-  releaseCatchUpRun(user.id);
+  releaseCatchUpRun(run);
   if (outcome === 'read') return true;
-  const settled = settleCatchUpWrite(user.id, queued, outcome, new Date().toISOString());
+  const settled = settleCatchUpWrite(run, queued, outcome, new Date().toISOString());
   if (settled.finished) {
     ended(user.id, 'Catch-Up run finished');
     return false;
