@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { getDb } from '../db/index.js';
+import { recordAddonUse } from './member-activity.js';
 import { capture } from './posthog.js';
 
 function sinceDate(days: number): string {
@@ -77,7 +78,39 @@ export type EventType =
   | 'validate_username'
   | 'supporter_reason';
 
+/**
+ * What using the addon is: asking for a catalog or a stream, or acting on a film. Reading a
+ * manifest, signing in on the site or typing a username is not, and neither is what a worker does.
+ */
+export const ADDON_USE_EVENTS: ReadonlySet<EventType> = new Set<EventType>([
+  'catalog_watchlist',
+  'catalog_diary',
+  'catalog_friends',
+  'catalog_list',
+  'catalog_liked',
+  'catalog_watched',
+  'catalog_popular',
+  'catalog_top250',
+  'catalog_recommended',
+  'catalog_search',
+  'stream',
+  'action_watched',
+  'action_liked',
+  'action_watchlist',
+  'action_rate',
+  'action_diary',
+  'diary_locked_click',
+  'diary_duplicate_shown',
+  'diary_log_again',
+  'diary_entry_updated',
+]);
+
 export function trackEvent(event: EventType, userId?: string, metadata?: Record<string, unknown>, anonymousId?: string): void {
+  try {
+    if (userId && ADDON_USE_EVENTS.has(event)) recordAddonUse(userId);
+  } catch {
+    // Like the event itself: never breaks the request
+  }
   try {
     const db = getDb();
     db.prepare(
