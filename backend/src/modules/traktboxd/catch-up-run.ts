@@ -22,7 +22,7 @@ import { deleteJob, hasDiaryJob, hasNativeDiaryJobBetween, holdWrittenViewing } 
 import { findMemberById, type Member } from '../../db/repositories/user.repository.js';
 import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
-import { NoFreeSlotError, optionalUpstream } from '../../lib/retry.js';
+import { NoFreeSlotError, optionalUpstream, upstreamIsFree } from '../../lib/retry.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { UpstreamError } from '../letterboxd/letterboxd.client.js';
@@ -125,6 +125,11 @@ type MemberClient = Awaited<ReturnType<typeof createClientForUser>>;
 
 /** How a run is paced. Held in one place so that a test can shorten a wait. */
 export const catchUpRunPace = {
+  /**
+   * How long a turn of the worker may go on writing, while nobody else calls upstream: under the
+   * five seconds between two turns, so that a turn never runs into the next.
+   */
+  turnMs: 4_000,
   /** How long a run is left alone after upstream failed, asked to be left alone, or had no slot for it. */
   pauseMs: 60_000,
   /** How often a run that waits for the member (their Letterboxd session, their Supporter access, their Trakt link) is tried again. */
@@ -449,6 +454,15 @@ export async function runCatchUpWriteStep(): Promise<boolean> {
   if (!run) return false;
   // To the back of the line: the next turn goes to another member's run, if there is one.
   markCatchUpTurn(run.userId, new Date().toISOString());
-  await workOn(run);
+  const until = performance.now() + catchUpRunPace.turnMs;
+  let goOn = await workOn(run);
+  // Fast while the budget is free: the turn goes on writing for as long as nobody else calls
+  // upstream. A member's request being served, a refusal or a failure ends it at once, and at the
+  // peak a turn is one write, or none.
+  while (goOn && performance.now() < until && upstreamIsFree()) {
+    const going = findCatchUpRun(run.userId);
+    if (going?.status !== 'running') break;
+    goOn = await workOn(going);
+  }
   return true;
 }

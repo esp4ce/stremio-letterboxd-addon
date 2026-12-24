@@ -111,6 +111,11 @@ class Semaphore {
     const next = this.queue.shift() ?? this.optionalQueue.shift();
     if (next) next();
   }
+
+  /** No call holds a slot, and none waits for one. */
+  get idle(): boolean {
+    return this.active === 0 && this.queue.length === 0 && this.optionalQueue.length === 0;
+  }
 }
 
 // ── Interval pacer ──────────────────────────────────────────────────
@@ -149,4 +154,12 @@ export async function throttled<T>(fn: () => Promise<T>): Promise<T> {
   } finally {
     semaphore.release();
   }
+}
+
+/**
+ * Whether nobody is calling upstream at this moment: no call in flight, none waiting. Background
+ * work that could do more in its turn asks this first, and does more only then.
+ */
+export function upstreamIsFree(): boolean {
+  return semaphore.idle;
 }
