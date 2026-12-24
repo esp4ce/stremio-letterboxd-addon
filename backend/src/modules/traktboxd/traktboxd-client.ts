@@ -65,8 +65,8 @@ const countSchema = z.number().int().nonnegative();
 /** A film by what Trakt calls it, and how many of the member's plays are of it. */
 const namedFilmSchema = z.object({ title: z.string().max(500).nullable(), year: z.number().int().nullable(), plays: countSchema });
 
-/** A day that carries many of the member's plays, how many Diary Entries it would get, and whether they turned it into Watch Flags only. */
-const busyDaySchema = z.object({ date: z.string().min(1).max(10), diaryEntries: countSchema, watchFlagsOnly: z.boolean() });
+/** A day that carries many of the member's plays: how many, how many Diary Entries it would get, and whether they turned it into Watch Flags only. */
+const busyDaySchema = z.object({ date: z.string().min(1).max(10), traktPlays: countSchema.optional(), diaryEntries: countSchema, watchFlagsOnly: z.boolean() });
 
 /**
  * Where a member's Catch-Up stands, in the service's own words: the site reads them, nothing here
