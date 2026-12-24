@@ -9,7 +9,7 @@ import { getDb } from '../../db/index.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { isValidTimeZone, SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
-import { catchUpReadingResult, startCatchUpReading } from './catch-up-reading.js';
+import { catchUpReadingResult, dropCatchUpReading, startCatchUpReading } from './catch-up-reading.js';
 
 /** The Stremboxd Account in the body, not the URL: request URLs are logged, account ids never are. */
 const bodySchema = z.object({ accountId: z.string().min(1).max(64) });
@@ -30,6 +30,7 @@ const viewingsBodySchema = bodySchema.extend({ viewings: z.array(viewingSchema).
 /** The films a Catch-Up preview asks about: those of the member's Trakt history, each once. */
 const readingBodySchema = bodySchema.extend({ imdbIds: z.array(z.string().regex(/^tt\d{1,10}$/)).max(50_000) }).strict();
 const readingResultBodySchema = bodySchema.extend({ readingId: z.string().min(1).max(64) }).strict();
+const readingDropBodySchema = bodySchema.strict();
 
 /**
  * Service routes for the Traktboxd service only: over the private network, with the service secret
@@ -124,5 +125,13 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
     const body = readingResultBodySchema.safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
     return catchUpReadingResult(body.data.accountId, body.data.readingId);
+  });
+
+  /** Nobody waits for the member's reading any more: it is dropped, and the worker reads no more of it. Asking again is harmless. */
+  app.post('/internal/traktboxd/catch-up/reading/drop', { config: { rateLimit: false } }, async (request, reply) => {
+    const body = readingDropBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    dropCatchUpReading(body.data.accountId);
+    return { status: 'dropped' };
   });
 }
