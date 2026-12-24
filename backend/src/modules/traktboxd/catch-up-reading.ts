@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { findMemberById, type Member } from '../../db/repositories/user.repository.js';
-import { knownLetterboxdId } from '../../lib/film-id-map.js';
+import { findAnyMappedImdbId } from '../../db/repositories/film-mapping.repository.js';
+import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
 import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
 import { optionalUpstream } from '../../lib/retry.js';
 import { getImdbId } from '../stremio/catalog.service.js';
@@ -12,8 +13,8 @@ const logger = createChildLogger('traktboxd-catch-up-reading');
 
 /**
  * A reading of what Letterboxd holds for a member about the films the Traktboxd service asks
- * about, before a Catch-Up preview. It lives in memory only: nothing of it is stored, and it is
- * gone with the process. The background worker reads it one upstream page at a time, on the turns
+ * about, before a Catch-Up preview. It lives in memory only: nothing of the member is stored, and
+ * it is gone with the process; only which films Letterboxd has, as its lookups found, is kept. The background worker reads it one upstream page at a time, on the turns
  * it shares with the Full Loads, so it never passes ahead of a member's requests.
  */
 interface Reading {
@@ -35,6 +36,9 @@ interface Reading {
   /** The films still to look up, and those Letterboxd answered it does not have. */
   toLookUp: string[];
   absent: string[];
+  /** A film asked about that the backend already knows Letterboxd has, and one a lookup of this reading found: either may serve as proof. */
+  knownHere?: string;
+  found?: string;
   /** A film Letterboxd is known to have, asked for last when a lookup answered "no film". */
   proof?: string;
   /** Not before this moment: upstream is left alone for a while after a read that failed. */
@@ -137,22 +141,39 @@ async function readWatchedPage(reading: Reading, client: MemberClient, user: Mem
   if (reading.cursor !== undefined) return;
   // A film the member holds something of exists, and so does one already known here: only the
   // others are worth a call.
-  reading.toLookUp = [...reading.asked].filter((imdbId) => !reading.films.has(imdbId) && knownLetterboxdId(imdbId) === undefined);
+  reading.toLookUp = [...reading.asked].filter((imdbId) => {
+    if (reading.films.has(imdbId)) return false;
+    if (knownLetterboxdId(imdbId) === undefined) return true;
+    reading.knownHere ??= imdbId;
+    return false;
+  });
   reading.phase = reading.toLookUp.length > 0 ? 'films' : 'done';
 }
 
-/** One film looked up by its IMDb id. Nothing is stored of it: a preview leaves no film on disk. */
+/** One film looked up by its IMDb id. Nothing is stored of the member: that Letterboxd has the film is all that is kept. */
 async function lookUpFilm(reading: Reading, client: MemberClient): Promise<void> {
   const imdbId = reading.toLookUp[0];
   if (imdbId !== undefined) {
     const film = await client.getFilmByExternalId(imdbId, 'imdb');
     if (film === null) reading.absent.push(imdbId);
+    else {
+      reading.found ??= imdbId;
+      // Which film this is on Letterboxd is catalog knowledge, nobody's: kept as after any other
+      // lookup, so that a reading asked again does not pay for it twice. Nothing else is stored.
+      rememberLetterboxdId(imdbId, film.id);
+    }
     reading.toLookUp.shift();
     if (reading.toLookUp.length > 0) return;
+    if (reading.absent.length === 0) {
+      reading.phase = 'done';
+      return;
+    }
     // Upstream's lookup has been seen to answer "no film" for every film. Before any of its "no"
-    // is believed, a film the member's own pages named is asked for the same way.
-    const proof = reading.absent.length > 0 ? reading.films.keys().next().value : undefined;
-    if (proof === undefined) reading.phase = 'done';
+    // is believed, a film Letterboxd is known to have is asked for the same way: one the member's
+    // own pages named, one a lookup of this reading found, or one the backend knows from before,
+    // asked about or not. With none to ask for, no "no" can be believed.
+    const proof = reading.films.keys().next().value ?? reading.found ?? reading.knownHere ?? findAnyMappedImdbId();
+    if (proof === null) fail(reading, 'letterboxd-unavailable');
     else reading.proof = proof;
     return;
   }
