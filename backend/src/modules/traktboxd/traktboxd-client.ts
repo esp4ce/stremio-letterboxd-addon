@@ -62,10 +62,13 @@ export type TraktboxdFollowState = z.infer<typeof followStateSchema>;
 
 const countSchema = z.number().int().nonnegative();
 
+/** A film by what Trakt calls it, and how many of the member's plays are of it. */
+const namedFilmSchema = z.object({ title: z.string().max(500).nullable(), year: z.number().int().nullable(), plays: countSchema });
+
 /**
  * Where a member's Catch-Up stands, in the service's own words: the site reads them, nothing here
  * does, and nothing of it is kept. `preview`: what a Catch-Up would write, in numbers, with the
- * films Letterboxd does not have by what Trakt calls them.
+ * films Letterboxd does not have, and those Trakt gives no IMDb id for, by what Trakt calls them.
  */
 const catchUpStateSchema = z.object({
   status: z.string().min(1).max(40),
@@ -82,7 +85,9 @@ const catchUpStateSchema = z.object({
       diaryEntries: countSchema,
       watchFlags: countSchema,
       leftAside: z.record(z.string().min(1).max(40), countSchema),
-      absent: z.array(z.object({ title: z.string().max(500).nullable(), year: z.number().int().nullable(), plays: countSchema })).max(50_000),
+      absent: z.array(namedFilmSchema).max(50_000),
+      // The plays left aside for want of an IMDb id, by what Trakt calls their films; absent from a service that does not list them.
+      withoutImdbId: z.array(namedFilmSchema).max(50_000).optional(),
     })
     .optional(),
 });
@@ -91,7 +96,8 @@ export type TraktboxdCatchUpState = z.infer<typeof catchUpStateSchema>;
 
 // `follow`: absent for a member who did not link, or whose key was lost.
 // `catchUp`: absent for a member who did not link, and from a service that knows nothing of Catch-Up yet.
-const memberStateSchema = z.object({ linked: z.boolean(), keyLost: z.boolean().optional(), follow: followStateSchema.optional(), catchUp: catchUpStateSchema.optional() });
+// One this backend cannot read is left out alone: it never takes down what else the member is told.
+const memberStateSchema = z.object({ linked: z.boolean(), keyLost: z.boolean().optional(), follow: followStateSchema.optional(), catchUp: catchUpStateSchema.optional().catch(undefined) });
 
 /** A member's state in Traktboxd, by their Stremboxd Account. */
 export type TraktboxdMemberState = z.infer<typeof memberStateSchema>;
