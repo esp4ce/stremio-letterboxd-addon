@@ -74,9 +74,10 @@ export type CatchUpRunTold =
  * - `supporter-access`: the member is no longer a Supporter;
  * - `supporter-unconfirmed`: billing could not say whether they are;
  * - `trakt-unlinked`: the member no longer holds a Trakt Linked Identity;
- * - `viewing-queued`: Follow or Native Sync has the viewing of its next write queued, and has yet to write it.
+ * - `viewing-queued`: Follow or Native Sync has the viewing of its next write queued, and has yet to write it;
+ * - `repeated-failures`: its last writes failed one after another, as they do when the trouble is not the films'.
  */
-export type CatchUpWait = 'peak' | 'letterboxd-unavailable' | 'letterboxd-session' | 'supporter-access' | 'supporter-unconfirmed' | 'trakt-unlinked' | 'viewing-queued';
+export type CatchUpWait = 'peak' | 'letterboxd-unavailable' | 'letterboxd-session' | 'supporter-access' | 'supporter-unconfirmed' | 'trakt-unlinked' | 'viewing-queued' | 'repeated-failures';
 
 function told(run: CatchUpRun): CatchUpRunTold {
   return {
@@ -140,6 +141,9 @@ export const catchUpRunPace = {
   memberRetryMs: 60 * 60_000,
   /** How often billing is asked again when it could not say whether the member is a Supporter. */
   billingRetryMs: 5 * 60_000,
+  /** How many writes may fail in a row before the run pauses, and for how long it then does before each next write, until one lands. */
+  failuresInARow: 3,
+  failuresPauseMs: 60 * 60_000,
   /** How long a run may go without writing anything, whatever it waits for, before it is stopped. */
   giveUpMs: 30 * 24 * 60 * 60_000,
   /** How old what was read of the member's diary may be when a Diary Entry is checked against it, counted from the moment it was whole. */
@@ -473,8 +477,17 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
   }
   releaseCatchUpRun(user.id);
   if (outcome === 'read') return true;
-  if (settleCatchUpWrite(user.id, queued, outcome, new Date().toISOString())) {
+  const settled = settleCatchUpWrite(user.id, queued, outcome, new Date().toISOString());
+  if (settled.finished) {
     ended(user.id, 'Catch-Up run finished');
+    return false;
+  }
+  // A film's own failure costs its write and the rest goes on. Write after write failing is
+  // something else, whatever each answer says: the run slows down to one try an hour, so that a
+  // trouble that is not the films' does not burn its queue, and takes its pace again once a
+  // write lands.
+  if (outcome === 'failed' && settled.failuresInARow >= catchUpRunPace.failuresInARow) {
+    hold(run, 'repeated-failures', catchUpRunPace.failuresPauseMs);
     return false;
   }
   return true;
@@ -493,7 +506,9 @@ function classify(err: unknown): 'film' | CatchUpWait {
   if (err instanceof UpstreamError && err.path === '/auth/token' && err.status !== 429 && err.status < 500) return 'letterboxd-session';
   if (err instanceof SessionExpiredError) return 'letterboxd-session';
   if (err instanceof NoFreeSlotError) return 'peak';
-  if (err instanceof ResolverUnavailableError) return 'letterboxd-unavailable';
+  // Neither upstream nor Cinemeta knows the film, and both said so: there is nothing to wait for.
+  // Cinemeta not answering is another matter: nobody can tell, and the write waits.
+  if (err instanceof ResolverUnavailableError) return err.filmUnknown ? 'film' : 'letterboxd-unavailable';
   if (err instanceof UpstreamError) {
     if (err.status === 401) return 'letterboxd-session';
     if (err.status === 429) return 'peak';

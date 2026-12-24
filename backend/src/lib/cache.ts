@@ -153,7 +153,7 @@ export const cinemetaCache = createCache<CinemetaFilmData>({
 
 // IMDb IDs Cinemeta had nothing for (or failed on), so a catalog doesn't re-ask on every
 // request. The entry TTL is set per write: long for "not found", short for an outage.
-export const cinemetaMissCache = createCache<true>({
+export const cinemetaMissCache = createCache<'not-found' | 'failed'>({
   maxSize: 5000,
   ttl: 60 * 60 * 1000, // 1 hour
 });

@@ -86,7 +86,7 @@ async function fetchCinemetaRaw(imdbId: string): Promise<Record<string, unknown>
       if (!response.ok) {
         ended(response.status === 404 ? 'not_found' : 'http_error');
         if (!filmLogsDropped()) logger.debug({ imdbId, status: response.status }, 'Cinemeta lookup failed');
-        cinemetaMissCache.set(imdbId, true, {
+        cinemetaMissCache.set(imdbId, response.status === 404 ? 'not-found' : 'failed', {
           ttl: response.status === 404 ? CINEMETA_NOT_FOUND_TTL_MS : CINEMETA_FAILURE_TTL_MS,
         });
         return null;
@@ -95,7 +95,7 @@ async function fetchCinemetaRaw(imdbId: string): Promise<Record<string, unknown>
       const data = await response.json() as { meta?: Record<string, unknown> };
       if (!data.meta?.['name']) {
         ended('not_found');
-        cinemetaMissCache.set(imdbId, true, { ttl: CINEMETA_NOT_FOUND_TTL_MS });
+        cinemetaMissCache.set(imdbId, 'not-found', { ttl: CINEMETA_NOT_FOUND_TTL_MS });
         return null;
       }
 
@@ -106,10 +106,18 @@ async function fetchCinemetaRaw(imdbId: string): Promise<Record<string, unknown>
       ended(cinemetaOutcomeOfError(error));
       if (filmLogsDropped()) logger.error({ err: error instanceof Error ? error.name : 'unknown' }, 'Error fetching from Cinemeta');
       else logger.error({ err: error, imdbId }, 'Error fetching from Cinemeta');
-      cinemetaMissCache.set(imdbId, true, { ttl: CINEMETA_FAILURE_TTL_MS });
+      cinemetaMissCache.set(imdbId, 'failed', { ttl: CINEMETA_FAILURE_TTL_MS });
       return null;
     }
   });
+}
+
+/**
+ * Whether Cinemeta, when last asked, answered that it has no such film: its own answer, as
+ * opposed to a failure to reach it or to read what it said.
+ */
+export function cinemetaHasNoSuchFilm(imdbId: string): boolean {
+  return cinemetaMissCache.get(imdbId) === 'not-found';
 }
 
 /**

@@ -167,21 +167,24 @@ export type WriteOutcome = 'written' | 'skipped' | 'failed';
 
 /**
  * A write is dealt with: it leaves the queue and is counted, in one go. The run is finished with
- * the last one. True when this was the last. One given up as failed was not written and will not
- * be: the place it held in the Native Sync queue, if any, is released with it.
+ * the last one. Says whether this was the last, and how many writes have failed in a row since
+ * one last landed. One given up as failed was not written and will not be: the place it held in
+ * the Native Sync queue, if any, is released with it.
  */
-export function settleCatchUpWrite(userId: string, write: QueuedWrite, outcome: WriteOutcome, now: string): boolean {
+export function settleCatchUpWrite(userId: string, write: QueuedWrite, outcome: WriteOutcome, now: string): { finished: boolean; failuresInARow: number } {
   const db = getDb();
   const counter = outcome === 'written' ? (write.kind === 'diary' ? 'written_diary_entries' : 'written_watch_flags') : outcome;
   return db.transaction(() => {
     const removed = db.prepare('DELETE FROM traktboxd_catch_up_writes WHERE user_id = ? AND position = ?').run(userId, write.position).changes;
-    if (removed === 0) return false;
+    if (removed === 0) return { finished: false, failuresInARow: 0 };
     if (outcome === 'failed' && write.kind === 'diary' && write.localDate !== null) releaseViewingHeldForCatchUp(userId, write.imdbId, write.localDate);
     db.prepare(`UPDATE traktboxd_catch_up_runs SET ${counter} = ${counter} + 1 WHERE user_id = ?`).run(userId);
-    if (outcome === 'written') db.prepare('UPDATE traktboxd_catch_up_runs SET last_written_at = ? WHERE user_id = ?').run(now, userId);
+    if (outcome === 'written') db.prepare('UPDATE traktboxd_catch_up_runs SET last_written_at = ?, failures_in_a_row = 0 WHERE user_id = ?').run(now, userId);
+    if (outcome === 'failed') db.prepare('UPDATE traktboxd_catch_up_runs SET failures_in_a_row = failures_in_a_row + 1 WHERE user_id = ?').run(userId);
+    const { failuresInARow } = db.prepare('SELECT failures_in_a_row AS failuresInARow FROM traktboxd_catch_up_runs WHERE user_id = ?').get(userId) as { failuresInARow: number };
     const left = db.prepare('SELECT 1 FROM traktboxd_catch_up_writes WHERE user_id = ? LIMIT 1').get(userId) !== undefined;
     if (!left) db.prepare(`UPDATE traktboxd_catch_up_runs SET status = 'finished', ended_at = ?, waiting_for = NULL, waiting_since = NULL WHERE user_id = ?`).run(now, userId);
-    return !left;
+    return { finished: !left, failuresInARow };
   })();
 }
 

@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS traktboxd_catch_up_runs (
   skipped INTEGER NOT NULL DEFAULT 0,    -- already there when its turn came
   failed INTEGER NOT NULL DEFAULT 0,     -- could not be written, for a reason of the film's own
   dropped INTEGER NOT NULL DEFAULT 0,    -- left unwritten when the run was stopped
+  failures_in_a_row INTEGER NOT NULL DEFAULT 0, -- since a write last landed: after three, the run pauses before each next write
   handed_at TEXT NOT NULL,
   last_written_at TEXT,                  -- when a write of it last landed: one that wrote nothing for 30 days is stopped
   ended_at TEXT,
