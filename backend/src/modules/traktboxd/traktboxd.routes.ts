@@ -8,7 +8,7 @@ import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { approveCatchUp, askCatchUpPreview, CATCH_UP_CHOICES, changeFollow, completeTraktLink, readCatchUp, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, turnCatchUpDay, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
 import { dropCatchUpReading } from './catch-up-reading.js';
-import { abandonCatchUpRunWithoutTrakt, wakeCatchUpRunWaitingForSession } from './catch-up-run.js';
+import { abandonCatchUpRunWithoutTrakt, catchUpRunGoing, catchUpRunState, stopCatchUpRunForMember, wakeCatchUpRunWaitingForSession } from './catch-up-run.js';
 import { findTraktIdentityOfUser, unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 import { traktKeyIdsOf } from './trakt-unlinks-due.js';
@@ -53,6 +53,19 @@ const dayBodySchema = z.object({ previewId: z.string().min(1).max(64), date: z.s
 
 /** The preview the member approves, by its id, and the choice it was for when their page knows it. */
 const approvalBodySchema = z.object({ previewId: z.string().min(1).max(64), choice: z.enum(['watch-flags', 'diary-entries']).optional() });
+
+/** The Catch-Up the member stops, by the id of the preview they approved. */
+const stopBodySchema = z.object({ runId: z.string().min(1).max(64) });
+
+/**
+ * What the member may stop: the Catch-Up of theirs that is being written here, by its id. Said
+ * beside where their Catch-Up stands, and only while one is going: the site offers to stop
+ * nothing else, and nothing at all where this is not said.
+ */
+function stoppable(userId: string): { stoppableCatchUp?: { id: string } } {
+  const id = catchUpRunGoing(userId);
+  return id === null ? {} : { stoppableCatchUp: { id } };
+}
 
 const NOT_LINKED = { code: 'NOT_LINKED', error: 'Trakt is not linked to your Stremboxd Account' };
 
@@ -111,7 +124,14 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     const canUnlink = trakt !== null && (trakt.linked || findTraktIdentityOfUser(user.id) !== null);
     return {
       letterboxd: isMember(user) ? { username: user.letterboxd_username } : null,
-      trakt: trakt && { linked: trakt.linked, ...(trakt.keyLost && { keyLost: true }), ...(trakt.follow && { follow: trakt.follow }), ...(canUnlink && { canUnlink: true }), ...(trakt.catchUp && { catchUp: trakt.catchUp }) },
+      trakt: trakt && {
+        linked: trakt.linked,
+        ...(trakt.keyLost && { keyLost: true }),
+        ...(trakt.follow && { follow: trakt.follow }),
+        ...(canUnlink && { canUnlink: true }),
+        ...(trakt.catchUp && { catchUp: trakt.catchUp }),
+        ...stoppable(user.id),
+      },
       ...(waiting && { waiting: { viewings: waiting.count, since: waiting.since } }),
     };
   });
@@ -196,7 +216,7 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     if (!user) return reply;
     const answer = await readCatchUp(user.id);
     if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
-    return { catchUp: answer.catchUp };
+    return { catchUp: answer.catchUp, ...stoppable(user.id) };
   });
 
   /**
@@ -226,6 +246,33 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
     const answer = await approveCatchUp(user.id, body.data.previewId, body.data.choice);
     if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
-    return { approved: answer.approved, ...(answer.reason !== undefined && { reason: answer.reason }), catchUp: answer.catchUp };
+    return { approved: answer.approved, ...(answer.reason !== undefined && { reason: answer.reason }), catchUp: answer.catchUp, ...stoppable(user.id) };
+  });
+
+  /**
+   * The member stops the Catch-Up of theirs that is being written, named by its id: its queue is
+   * here, and so the stop is made here, whatever the service can say at that moment. What is left
+   * is dropped and counted; what was written stays on Letterboxd, and nothing can undo it. They
+   * are answered whether it was stopped, with how much it had written, and where their Catch-Up
+   * then stands as the service tells it, when it can be asked.
+   */
+  app.post('/traktboxd/catch-up/stop', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    const body = stopBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+    const stopped = await stopCatchUpRunForMember(user.id, body.data.runId);
+    const run = catchUpRunState(user.id);
+    // The stop is made: a service that cannot be reached, or knows nothing of the member, takes nothing of it back.
+    const answer = await readCatchUp(user.id).catch((error: unknown) => {
+      if (error instanceof TraktboxdUnavailableError) return null;
+      throw error;
+    });
+    return {
+      stopped,
+      ...(stopped && run.status !== 'none' && { run: { written: run.written, dropped: run.dropped } }),
+      ...(answer?.status === 'done' && { catchUp: answer.catchUp }),
+      ...stoppable(user.id),
+    };
   });
 }
