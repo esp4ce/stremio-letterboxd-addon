@@ -39,7 +39,14 @@ const plannedWriteSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('watch-flag'), imdbId: z.string().regex(/^tt\d{1,10}$/) }).strict(),
 ]);
 /** The plan a member approved, in the order it is to be written, named by the id of the preview they were shown. */
-const planBodySchema = bodySchema.extend({ runId: z.string().min(1).max(64), writes: z.array(plannedWriteSchema).min(1) }).strict();
+/**
+ * The most writes a plan holds: the 2,000 Diary Entries a Catch-Up writes at most, and a Watch Flag
+ * for each film a preview can ask about, with room to spare. Such a plan is a few megabytes of
+ * JSON, more than a body is allowed by default.
+ */
+const MOST_PLANNED_WRITES = 60_000;
+const PLAN_BODY_LIMIT = 8 * 1024 * 1024;
+const planBodySchema = bodySchema.extend({ runId: z.string().min(1).max(64), writes: z.array(plannedWriteSchema).min(1).max(MOST_PLANNED_WRITES) }).strict();
 const runBodySchema = bodySchema.strict();
 
 /**
@@ -150,11 +157,15 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
    * plan is held, or nothing of it. Handing the same plan again changes nothing. A refusal is an
    * answer, with its reason, and holds nothing.
    */
-  app.post('/internal/traktboxd/catch-up/plan', { config: { rateLimit: false } }, async (request, reply) => {
+  app.post('/internal/traktboxd/catch-up/plan', { config: { rateLimit: false }, bodyLimit: PLAN_BODY_LIMIT }, async (request, reply) => {
     const body = planBodySchema.safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
     const user = findUserById(body.data.accountId);
     if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return { status: 'refused', reason: 'no-trakt-identity' };
+    const { entitled, trustworthy } = await getEntitlementStatus(user.id);
+    // A Catch-Up is written for a Supporter only; an access billing could not confirm is no access to write on.
+    if (!entitled) return { status: 'refused', reason: trustworthy ? 'not-supporter' : 'supporter-unconfirmed' };
+    if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
     return takeCatchUpPlan(user.id, body.data.runId, body.data.writes);
   });
 
