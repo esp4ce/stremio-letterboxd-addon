@@ -57,7 +57,7 @@ export async function finishTraktUnlinks(): Promise<void> {
     unlinked++;
   }
   // Counts only: a log line holds no account id. Those that wait are counted as the try ends.
-  logger.info({ unlinked, waiting: listTraktUnlinksDue().length }, 'Deleted accounts unlinked from Trakt');
+  logger.info({ unlinked, waiting: listTraktUnlinksDue().length }, 'Accounts still to unlink from Trakt asked for again');
 }
 
 /** How long after the backend starts the first try is made: a backend restarted often still gets through what waits. */
