@@ -1,0 +1,252 @@
+import { randomUUID } from 'node:crypto';
+import { findMemberById, type Member } from '../../db/repositories/user.repository.js';
+import { findAnyMappedImdbId } from '../../db/repositories/film-mapping.repository.js';
+import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
+import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
+import { NoFreeSlotError, optionalUpstream } from '../../lib/retry.js';
+import { getImdbId } from '../stremio/catalog.service.js';
+import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
+import { UpstreamError } from '../letterboxd/letterboxd.client.js';
+import { createChildLogger } from '../../lib/logger.js';
+
+const logger = createChildLogger('traktboxd-catch-up-reading');
+
+/**
+ * A reading of what Letterboxd holds for a member about the films the Traktboxd service asks
+ * about, before a Catch-Up preview. It lives in memory only: nothing of the member is stored, and
+ * it is gone with the process; only which films Letterboxd has, as its lookups found, is kept. The background worker reads it one upstream page at a time, on the turns
+ * it shares with the Full Loads, so it never passes ahead of a member's requests.
+ */
+interface Reading {
+  id: string;
+  userId: string;
+  /** The films asked about, in the order asked. */
+  asked: Set<string>;
+  /** What is known so far of each film asked about; a film not met yet has no entry. */
+  films: Map<string, { diaryDates: Set<string>; watched: boolean }>;
+  /**
+   * What is being read: the member's diary, then the films they flagged watched, then, one by one,
+   * the films asked about that neither named, to tell those Letterboxd does not have.
+   */
+  phase: 'diary' | 'watched' | 'films' | 'done' | 'failed';
+  /** Why the reading failed, once it has. */
+  failure?: CatchUpReadingFailure;
+  /** The next page of what is being read; undefined at its top. */
+  cursor: string | undefined;
+  /** The films still to look up, and those Letterboxd answered it does not have. */
+  toLookUp: string[];
+  absent: string[];
+  /** A film asked about that the backend already knows Letterboxd has, and one a lookup of this reading found: either may serve as proof. */
+  knownHere?: string;
+  found?: string;
+  /** A film Letterboxd is known to have, asked for last when a lookup answered "no film". */
+  proof?: string;
+  /** Not before this moment: upstream is left alone for a while after a read that failed. */
+  retryAt: number;
+  startedAt: number;
+  /** The reads that failed since the last one that went through; those told to wait are not among them. */
+  failedReads: number;
+}
+
+type MemberClient = Awaited<ReturnType<typeof createClientForUser>>;
+
+/** The readings held, one a member at most. */
+const readings = new Map<string, Reading>();
+
+const PAGE_SIZE = 100;
+/** How long upstream is left alone by a reading after one of its reads failed, or was told to wait. */
+const RETRY_AFTER_FAILURE_MS = 60_000;
+/**
+ * The reads that may fail before a reading gives up: half an hour of an upstream that cannot be
+ * read. A read told to wait (upstream's rate limit, or every slot taken by members' requests) is
+ * no failure and is not counted: a busy evening slows a reading down and does not end it.
+ */
+const MAX_FAILED_READS = 30;
+
+/** How long a reading is held at most from the moment it was asked for, when the service does not come for it. */
+const HELD_FOR_MS = 24 * 60 * 60_000;
+
+/** Drops the readings held long enough. No clock of its own: it runs whenever a reading is asked for, asked about, or due a turn. */
+function dropOldReadings(): void {
+  const now = Date.now();
+  for (const [userId, reading] of readings) if (now - reading.startedAt >= HELD_FOR_MS) readings.delete(userId);
+}
+
+/** Starts a reading for a member, in place of the one they had; the worker reads it. */
+export function startCatchUpReading(userId: string, imdbIds: string[]): string {
+  dropOldReadings();
+  const reading: Reading = { id: randomUUID(), userId, asked: new Set(imdbIds), films: new Map(), phase: 'diary', cursor: undefined, toLookUp: [], absent: [], retryAt: 0, startedAt: Date.now(), failedReads: 0 };
+  readings.set(userId, reading);
+  return reading.id;
+}
+
+/** Why a reading gave nothing: upstream could not be read, or no longer takes the member's session. */
+export type CatchUpReadingFailure = 'letterboxd-unavailable' | 'letterboxd-session-expired';
+
+/** Forgets a member's reading: they unlinked Trakt, or nobody will come for it. */
+export function dropCatchUpReading(userId: string): void {
+  readings.delete(userId);
+}
+
+export type CatchUpReadingResult =
+  // Not held: replaced by another, dropped, or lost when the process restarted.
+  | { status: 'gone' }
+  // How far it is: what is being read, and the films left to look up once it is down to those.
+  | { status: 'reading'; step: 'diary' | 'watched' | 'films'; filmsLeft?: number }
+  | { status: 'failed'; reason: CatchUpReadingFailure }
+  | { status: 'done'; films: Array<{ imdbId: string; diaryDates: string[]; watched: boolean }>; absent: string[] };
+
+/** Where a member's reading stands, and what it read once it is done. */
+export function catchUpReadingResult(userId: string, readingId: string): CatchUpReadingResult {
+  dropOldReadings();
+  const reading = readings.get(userId);
+  if (!reading || reading.id !== readingId) return { status: 'gone' };
+  // While the proof is asked for, no film is left: the reading is about to end.
+  if (reading.phase !== 'done' && reading.phase !== 'failed') return { status: 'reading', step: reading.phase, ...(reading.phase === 'films' && { filmsLeft: reading.toLookUp.length }) };
+  // Its end is told once: the service keeps what it is given, and nothing of it stays here.
+  readings.delete(userId);
+  if (reading.phase === 'failed') return { status: 'failed', reason: reading.failure ?? 'letterboxd-unavailable' };
+  const films = [...reading.asked].flatMap((imdbId) => {
+    const held = reading.films.get(imdbId);
+    return held ? [{ imdbId, diaryDates: [...held.diaryDates].sort(), watched: held.watched }] : [];
+  });
+  return { status: 'done', films, absent: reading.absent };
+}
+
+/** What the reading holds of a film asked about, or null for any other film: nothing is kept of those. */
+function heldOf(reading: Reading, film: Parameters<typeof getImdbId>[0]) {
+  const imdbId = getImdbId(film);
+  if (imdbId === null || !reading.asked.has(imdbId)) return null;
+  const held = reading.films.get(imdbId) ?? { diaryDates: new Set<string>(), watched: false };
+  reading.films.set(imdbId, held);
+  return held;
+}
+
+/** One page of the member's diary: the days of their Diary Entries for the films asked about. */
+async function readDiaryPage(reading: Reading, client: MemberClient): Promise<void> {
+  const page = await client.getMemberLogEntries({ perPage: PAGE_SIZE, ...(reading.cursor !== undefined && { cursor: reading.cursor }) });
+  for (const entry of page.items) {
+    const held = heldOf(reading, entry.film);
+    if (!held) continue;
+    // An entry of the log says the film was seen, with or without a day.
+    held.watched = true;
+    if (entry.diaryDetails?.diaryDate) held.diaryDates.add(entry.diaryDetails.diaryDate);
+  }
+  reading.cursor = page.cursor || undefined;
+  if (reading.cursor === undefined) reading.phase = 'watched';
+}
+
+/** One page of the films the member flagged watched. */
+async function readWatchedPage(reading: Reading, client: MemberClient, user: Member): Promise<void> {
+  const page = await client.getFilms({ member: user.letterboxd_id, memberRelationship: 'Watched', perPage: PAGE_SIZE, ...(reading.cursor !== undefined && { cursor: reading.cursor }) });
+  for (const film of page.items) {
+    const held = heldOf(reading, film);
+    if (held) held.watched = true;
+  }
+  reading.cursor = page.cursor || undefined;
+  if (reading.cursor !== undefined) return;
+  // A film the member holds something of exists, and so does one already known here: only the
+  // others are worth a call.
+  reading.toLookUp = [...reading.asked].filter((imdbId) => {
+    if (reading.films.has(imdbId)) return false;
+    if (knownLetterboxdId(imdbId) === undefined) return true;
+    reading.knownHere ??= imdbId;
+    return false;
+  });
+  reading.phase = reading.toLookUp.length > 0 ? 'films' : 'done';
+}
+
+/** One film looked up by its IMDb id. Nothing is stored of the member: that Letterboxd has the film is all that is kept. */
+async function lookUpFilm(reading: Reading, client: MemberClient): Promise<void> {
+  const imdbId = reading.toLookUp[0];
+  if (imdbId !== undefined) {
+    const film = await client.getFilmByExternalId(imdbId, 'imdb');
+    if (film === null) reading.absent.push(imdbId);
+    else {
+      reading.found ??= imdbId;
+      // Which film this is on Letterboxd is catalog knowledge, nobody's: kept as after any other
+      // lookup, so that a reading asked again does not pay for it twice. Nothing else is stored.
+      rememberLetterboxdId(imdbId, film.id);
+    }
+    reading.toLookUp.shift();
+    if (reading.toLookUp.length > 0) return;
+    if (reading.absent.length === 0) {
+      reading.phase = 'done';
+      return;
+    }
+    // Upstream's lookup has been seen to answer "no film" for every film. Before any of its "no"
+    // is believed, a film Letterboxd is known to have is asked for the same way: one the member's
+    // own pages named, one a lookup of this reading found, or one the backend knows from before,
+    // asked about or not. With none to ask for, no "no" can be believed.
+    const proof = reading.films.keys().next().value ?? reading.found ?? reading.knownHere ?? findAnyMappedImdbId();
+    if (proof === null) fail(reading, 'letterboxd-unavailable');
+    else reading.proof = proof;
+    return;
+  }
+  if (reading.proof === undefined) return;
+  if ((await client.getFilmByExternalId(reading.proof, 'imdb')) === null) fail(reading, 'letterboxd-unavailable');
+  else reading.phase = 'done';
+}
+
+/** Ends a reading with nothing to give: what it had read is dropped. */
+function fail(reading: Reading, failure: CatchUpReadingFailure): void {
+  reading.phase = 'failed';
+  reading.failure = failure;
+  reading.films.clear();
+  reading.asked.clear();
+  reading.toLookUp = [];
+  reading.absent = [];
+  logger.info({ userId: reading.userId, failure }, 'Catch-Up reading failed');
+}
+
+/** Whether a read was told to wait rather than failed: upstream's rate limit, or no slot left by members' requests. */
+const toldToWait = (err: unknown): boolean => err instanceof NoFreeSlotError || (err instanceof UpstreamError && err.status === 429);
+
+/**
+ * One turn of the background worker: one upstream call for one reading. False when no reading
+ * used the turn; true once a read was tried, whether it went through, failed or was told to wait,
+ * so that a turn never makes a second background read after one that did not go through.
+ */
+export async function runCatchUpReadingStep(): Promise<boolean> {
+  if (readings.size === 0) return false;
+  dropOldReadings();
+  const now = Date.now();
+  const reading = [...readings.values()].find((candidate) => candidate.phase !== 'done' && candidate.phase !== 'failed' && candidate.retryAt <= now);
+  if (!reading) return false;
+  // To the back of the line: the next turn goes to another member's reading, if there is one.
+  readings.delete(reading.userId);
+  readings.set(reading.userId, reading);
+  const user = findMemberById(reading.userId);
+  if (!user) {
+    fail(reading, 'letterboxd-unavailable');
+    return false;
+  }
+  try {
+    // Optional, like every background read: it gives up on a rate limit at once and waits behind
+    // the calls a member's request needs.
+    // And the client library logs nothing of it: its lines name each film looked up, which here
+    // would spell out what one member watched.
+    await optionalUpstream(() =>
+      withoutClientLogs(async () => {
+        const client = await createClientForUser(user);
+        if (reading.phase === 'diary') await readDiaryPage(reading, client);
+        else if (reading.phase === 'watched') await readWatchedPage(reading, client, user);
+        else await lookUpFilm(reading, client);
+      }),
+    );
+    reading.failedReads = 0;
+  } catch (err) {
+    if (err instanceof SessionExpiredError) fail(reading, 'letterboxd-session-expired');
+    else {
+      reading.retryAt = Date.now() + RETRY_AFTER_FAILURE_MS;
+      // Told to wait: the reading takes the read up again later, and nothing is held against it.
+      if (toldToWait(err)) logger.debug({ userId: reading.userId }, 'Catch-Up reading step told to wait');
+      else {
+        // Class and status only: an upstream error names the path asked, and a lookup's path is a film.
+        logger.warn({ userId: reading.userId, err: err instanceof Error ? err.name : 'unknown', ...(err instanceof UpstreamError && { status: err.status }) }, 'Catch-Up reading step failed');
+        if (++reading.failedReads >= MAX_FAILED_READS) fail(reading, 'letterboxd-unavailable');
+      }
+    }
+  }
+  return true;
+}

@@ -60,8 +60,44 @@ const followStateSchema = z.object({
 
 export type TraktboxdFollowState = z.infer<typeof followStateSchema>;
 
+const countSchema = z.number().int().nonnegative();
+
+/** A film by what Trakt calls it, and how many of the member's plays are of it. */
+const namedFilmSchema = z.object({ title: z.string().max(500).nullable(), year: z.number().int().nullable(), plays: countSchema });
+
+/**
+ * Where a member's Catch-Up stands, in the service's own words: the site reads them, nothing here
+ * does, and nothing of it is kept. `preview`: what a Catch-Up would write, in numbers, with the
+ * films Letterboxd does not have, and those Trakt gives no IMDb id for, by what Trakt calls them.
+ */
+const catchUpStateSchema = z.object({
+  status: z.string().min(1).max(40),
+  choice: z.string().min(1).max(40).optional(),
+  step: z.string().min(1).max(40).optional(),
+  filmsLeft: countSchema.optional(),
+  reason: z.string().min(1).max(40).optional(),
+  preview: z
+    .object({
+      id: z.string().min(1).max(64),
+      preparedAt: z.string().max(40),
+      expiresAt: z.string().max(40),
+      plays: countSchema,
+      diaryEntries: countSchema,
+      watchFlags: countSchema,
+      leftAside: z.record(z.string().min(1).max(40), countSchema),
+      absent: z.array(namedFilmSchema).max(50_000),
+      // The plays left aside for want of an IMDb id, by what Trakt calls their films; absent from a service that does not list them.
+      withoutImdbId: z.array(namedFilmSchema).max(50_000).optional(),
+    })
+    .optional(),
+});
+
+export type TraktboxdCatchUpState = z.infer<typeof catchUpStateSchema>;
+
 // `follow`: absent for a member who did not link, or whose key was lost.
-const memberStateSchema = z.object({ linked: z.boolean(), keyLost: z.boolean().optional(), follow: followStateSchema.optional() });
+// `catchUp`: absent for a member who did not link, and from a service that knows nothing of Catch-Up yet.
+// One this backend cannot read is left out alone: it never takes down what else the member is told.
+const memberStateSchema = z.object({ linked: z.boolean(), keyLost: z.boolean().optional(), follow: followStateSchema.optional(), catchUp: catchUpStateSchema.optional().catch(undefined) });
 
 /** A member's state in Traktboxd, by their Stremboxd Account. */
 export type TraktboxdMemberState = z.infer<typeof memberStateSchema>;
@@ -120,4 +156,22 @@ const followChangeSchema = z.union([z.object({ status: z.literal('done'), follow
 /** Has the service pause a member's Follow, or take it up again, and returns where it then stands. */
 export function changeFollow(action: 'pause' | 'resume', accountId: string, known: KnownOfMember): Promise<z.infer<typeof followChangeSchema>> {
   return callTraktboxd(`/follow/${action}`, { accountId, ...known }, followChangeSchema);
+}
+
+const catchUpAnswerSchema = z.union([z.object({ status: z.literal('done'), catchUp: catchUpStateSchema }), z.object({ status: z.literal('refused'), reason: z.enum(['not-linked']) })]);
+
+/** A member's choice for a Catch-Up: nothing, the Watch Flag only, or a Diary Entry per Trakt Play. */
+export const CATCH_UP_CHOICES = ['nothing', 'watch-flags', 'diary-entries'] as const;
+
+/**
+ * Has the service prepare a Catch-Up preview for the choice a member made, and returns where it
+ * stands: the service answers at once and prepares afterwards. Nothing is written, whatever the choice.
+ */
+export function askCatchUpPreview(accountId: string, choice: (typeof CATCH_UP_CHOICES)[number]): Promise<z.infer<typeof catchUpAnswerSchema>> {
+  return callTraktboxd('/catch-up/preview', { accountId, choice }, catchUpAnswerSchema);
+}
+
+/** Where a member's Catch-Up preview stands, as their page asks while one is being prepared. */
+export function readCatchUp(accountId: string): Promise<z.infer<typeof catchUpAnswerSchema>> {
+  return callTraktboxd('/catch-up/state', { accountId }, catchUpAnswerSchema);
 }
