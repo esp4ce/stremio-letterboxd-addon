@@ -73,6 +73,7 @@ export interface OwnerUserStats {
   new_7d: Array<{ day: string; count: number }>;
   new_7d_total: number;
   new_month: number;
+  /** Accounts that used the addon (a catalog, a stream or an action) in the last 7 days. */
   active_7d: number;
   total: number;
   total_by_tier: { public: number; linked: number };
@@ -168,14 +169,13 @@ function countByTier(where: string, ...params: unknown[]): TierCount {
 }
 
 export function getOwnerUserStats(now: Date): OwnerUserStats {
-  const db = getDb();
   const joined = countByOwnerDay('created_at', now);
   const installed = countByOwnerDay('installed_at', now);
 
-  // The dashboard's own definition of an active member: one with an event in the window.
-  const { count: active } = db
-    .prepare('SELECT COUNT(DISTINCT user_id) AS count FROM events WHERE user_id IS NOT NULL AND created_at >= ?')
-    .get(new Date(now.getTime() - ACTIVE_DAYS * DAY_MS).toISOString().slice(0, 19).replace('T', ' ')) as { count: number };
+  // Read from the day kept on the account, never from the events: counting them runs on the one
+  // thread that serves every request, and held all of them for over a minute after a start.
+  const usedSince = (days: number): TierCount =>
+    countByTier('last_seen_on > ?', activityDayOf(new Date(now.getTime() - days * DAY_MS)));
 
   const totals = getTotalUniqueUsers();
   return {
@@ -184,7 +184,7 @@ export function getOwnerUserStats(now: Date): OwnerUserStats {
     new_7d: joined.series.map((entry) => ({ day: entry.day, count: sumOf(entry) })),
     new_7d_total: sumOf(joined.week),
     new_month: sumOf(joined.month),
-    active_7d: active,
+    active_7d: sumOf(usedSince(ACTIVE_DAYS)),
     total: totals.total,
     total_by_tier: { public: totals.tier1, linked: totals.tier2 },
     by_tier: {
@@ -198,7 +198,7 @@ export function getOwnerUserStats(now: Date): OwnerUserStats {
       installed_7d_total: installed.week,
       installed_month: installed.month,
       installed: countByTier('installed_at IS NOT NULL'),
-      used_30d: countByTier('last_seen_on > ?', activityDayOf(new Date(now.getTime() - USE_DAYS * DAY_MS))),
+      used_30d: usedSince(USE_DAYS),
     },
   };
 }
