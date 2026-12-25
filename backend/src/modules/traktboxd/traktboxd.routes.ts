@@ -105,8 +105,9 @@ export async function traktboxdRoutes(app: FastifyInstance) {
   app.get('/traktboxd/session', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
     const user = await memberOf(request, reply);
     if (!user) return reply;
+    const known = await knownOf(user);
     // Null while the service cannot say: never taken for a member who did not link.
-    const trakt = await readTraktboxdMemberState(user.id, await knownOf(user)).catch((error: unknown) => {
+    const trakt = await readTraktboxdMemberState(user.id, known).catch((error: unknown) => {
       if (error instanceof TraktboxdUnavailableError) return null;
       throw error;
     });
@@ -133,6 +134,9 @@ export async function traktboxdRoutes(app: FastifyInstance) {
         ...stoppable(user.id),
       },
       ...(waiting && { waiting: { viewings: waiting.count, since: waiting.since } }),
+      // Whether they are a Supporter, so the site offers nobody to pay twice. Left unsaid while
+      // billing could not confirm: the site then takes them for neither.
+      ...(known.supporter !== null && { supporter: known.supporter }),
     };
   });
 
