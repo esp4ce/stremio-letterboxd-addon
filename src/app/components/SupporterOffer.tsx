@@ -165,7 +165,7 @@ export default function SupporterOffer() {
           <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px] lg:text-[32px] tall:text-[40px]">
             Support <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>.
           </h2>
-          <p className="mt-3 text-[16px] leading-relaxed text-muted md:whitespace-nowrap lg:mt-1 lg:leading-normal tall:mt-3 tall:leading-relaxed"><Brands text={content.lead} /></p>
+          <p className="mt-3 text-[16px] leading-relaxed text-muted lg:mt-1 lg:whitespace-nowrap lg:leading-normal tall:mt-3 tall:leading-relaxed"><Brands text={content.lead} /></p>
         </div>
         {content.footnote && <p className="hidden text-right text-[14px] leading-6 text-dim lg:block">{content.footnote}</p>}
       </div>
@@ -268,7 +268,7 @@ function IncludedProductBox({ included }: { included: IncludedProduct }) {
 }
 
 /** The house's product names, which a page translator must leave as they are: "Unseen" is also an English word. */
-const BRAND_NAMES = /(Stremboxd|Unseen)/;
+const BRAND_NAMES = /(Stremboxd|Unseen|Traktboxd)/;
 
 /** A line of copy with each product name kept out of page translation. */
 function Brands({ text }: { text: string }) {

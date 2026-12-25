@@ -1,5 +1,5 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { optionalAccountSessionMiddleware, readStremboxdSessionMember } from '../../middleware/auth.middleware.js';
+import { traktboxdMemberMiddleware } from '../../middleware/auth.middleware.js';
 import { z } from 'zod';
 import { siteOnly } from '../../middleware/site-only.middleware.js';
 import { errorHandler } from '../../middleware/error-handler.js';
@@ -15,27 +15,23 @@ import { traktKeyIdsOf } from './trakt-unlinks-due.js';
 import { dropUnwrittenFollowJobs, findFollowJobsWaiting, wakeFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
 import { WAITING_FOR_SESSION } from '../native-sync/native-sync.worker.js';
 
-/** What is known here of the member, said to the service with each question about their Follow. */
-async function knownOf(user: User): Promise<KnownOfMember> {
-  const { entitled, trustworthy } = await getEntitlementStatus(user.id);
+/**
+ * What is known here of the member, said to the service with each question about their Follow.
+ * `fresh` asks billing again instead of taking what it last said: right after a checkout.
+ */
+async function knownOf(user: User, options: { fresh?: boolean } = {}): Promise<KnownOfMember> {
+  const { entitled, trustworthy } = await getEntitlementStatus(user.id, options);
   // A "no" billing could not confirm is not one: their access is unknown.
   return { supporter: entitled || trustworthy ? entitled : null, letterboxdSessionExpired: isMember(user) && letterboxdSessionExpired(user) };
 }
 
 /**
- * The member a request of the Traktboxd site is for: the Stremboxd Account signed in on the
- * account pages, or else the one signed in on Stremboxd itself in this browser. Trakt signs nobody
- * in, so there is no session of its own to open. Null when a reply was already sent.
+ * The member a request of the Traktboxd site is for (traktboxdMemberMiddleware). Null when a reply
+ * was already sent.
  */
 async function memberOf(request: FastifyRequest, reply: FastifyReply): Promise<User | null> {
-  await optionalAccountSessionMiddleware(request, reply);
-  if (reply.sent) return null;
-  const user = request.accountUser ?? (await readStremboxdSessionMember(request));
-  if (!user) {
-    await reply.status(401).send({ error: 'No active session', code: 'NO_SESSION' });
-    return null;
-  }
-  return user;
+  await traktboxdMemberMiddleware(request, reply);
+  return reply.sent ? null : (request.traktboxdMember ?? null);
 }
 
 /** What Trakt sent the member's browser back with, and the browser's timezone. */
@@ -101,12 +97,17 @@ export async function traktboxdRoutes(app: FastifyInstance) {
       .send({ error: 'Traktboxd is unavailable, try again shortly', code: 'TRAKTBOXD_UNAVAILABLE' });
   });
 
-  /** Who is signed in, as the site shows them: never an account id. */
-  app.get('/traktboxd/session', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+  /**
+   * Who is signed in, as the site shows them: never an account id. `?fresh=1` asks billing again,
+   * right after a checkout: what it said before the member paid is kept a quarter of an hour
+   * otherwise. Billing itself is asked once in 5 seconds at most for an account, whoever asks.
+   */
+  app.get('/traktboxd/session', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request: FastifyRequest<{ Querystring: { fresh?: string } }>, reply) => {
     const user = await memberOf(request, reply);
     if (!user) return reply;
+    const known = await knownOf(user, { fresh: request.query.fresh === '1' });
     // Null while the service cannot say: never taken for a member who did not link.
-    const trakt = await readTraktboxdMemberState(user.id, await knownOf(user)).catch((error: unknown) => {
+    const trakt = await readTraktboxdMemberState(user.id, known).catch((error: unknown) => {
       if (error instanceof TraktboxdUnavailableError) return null;
       throw error;
     });
@@ -133,6 +134,9 @@ export async function traktboxdRoutes(app: FastifyInstance) {
         ...stoppable(user.id),
       },
       ...(waiting && { waiting: { viewings: waiting.count, since: waiting.since } }),
+      // Whether they are a Supporter, so the site offers nobody to pay twice. Left unsaid while
+      // billing could not confirm: the site then takes them for neither.
+      ...(known.supporter !== null && { supporter: known.supporter }),
     };
   });
 

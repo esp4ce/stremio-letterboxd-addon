@@ -13,6 +13,8 @@ declare module 'fastify' {
     sessionUser?: Member;
     /** Set by accountSessionMiddleware: any Stremboxd Account, with or without Letterboxd. */
     accountUser?: User;
+    /** Set by traktboxdMemberMiddleware: the account the Traktboxd site shows as signed in. */
+    traktboxdMember?: User;
   }
 }
 
@@ -92,6 +94,25 @@ export async function readStremboxdSessionMember(request: FastifyRequest): Promi
   const token = readSessionToken(request);
   const session = token ? await accountOfToken(token) : null;
   return session && isMember(session.user) ? session.user : null;
+}
+
+/**
+ * The member a request of the Traktboxd site is for: the Stremboxd Account signed in on the
+ * account pages, or else the one signed in on Stremboxd itself in this browser. Trakt signs nobody
+ * in, so there is no session of its own to open. Everything the site asks goes by this one rule,
+ * paying included: what is paid for is the account the site shows. Answers 401 to nobody.
+ *
+ * A write that claims a foreign origin is refused before anyone is looked for, whatever it sends
+ * to sign in with: the cookie of Stremboxd is read below even where a Bearer token was sent, so a
+ * token, valid or not, is no leave to skip the check here.
+ */
+export async function traktboxdMemberMiddleware(request: FastifyRequest, reply: FastifyReply) {
+  if (isForeignWrite(request)) return reply.status(403).send({ error: 'Forbidden origin' });
+  await optionalAccountSessionMiddleware(request, reply);
+  if (reply.sent) return;
+  const user = request.accountUser ?? (await readStremboxdSessionMember(request));
+  if (!user) return reply.status(401).send({ error: 'No active session', code: 'NO_SESSION' });
+  request.traktboxdMember = user;
 }
 
 /**

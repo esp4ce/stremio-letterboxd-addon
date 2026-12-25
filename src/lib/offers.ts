@@ -12,14 +12,14 @@ export const OFFERS = {
     price: "9,99\u00a0€",
     period: "/ year",
     detail: "or 3\u00a0€ / month, billed every 2 months",
-    info: "One subscription for Stremboxd and Unseen. On Stremboxd: auto-sync, auto-log to Diary, a persistent session, your Letterboxd status in Stremio, the Watched catalog and titles in your language. On Unseen: hide what you’ve seen in every catalog of every addon, and Add Letterboxd.",
+    info: "One subscription for Stremboxd, Unseen and Traktboxd. On Stremboxd: auto-sync, auto-log to Diary, a persistent session, your Letterboxd status in Stremio, the Watched catalog and titles in your language. On Unseen: hide what you’ve seen in every catalog of every addon, and Add Letterboxd. On Traktboxd: a Catch-Up written to your diary, and Follow, when they are open.",
   },
   founder: {
     amount: "59",
     price: "59\u00a0€",
     period: "once",
     detail: "Lifetime access, 20 seats in total",
-    info: "Everything Supporter gives on Stremboxd and Unseen, paid once. Founder access lasts as long as Stremboxd runs, which depends on Letterboxd and Stremio.",
+    info: "Everything Supporter gives on Stremboxd, Unseen and Traktboxd, paid once. Founder access lasts as long as Stremboxd runs, which depends on Letterboxd and Stremio.",
   },
 } as const;
 
@@ -91,10 +91,11 @@ const STREMBOXD_ROWS: ComparisonRow[] = [
 
 /**
  * What the Supporter offer says on Stremboxd: Stremboxd's features compared, then one box for
- * Unseen, included in the plan. Unseen's own site shows the same plans and prices.
+ * Unseen, included in the plan. Unseen's own site shows the same plans and prices. The same access
+ * covers Traktboxd, which the offer names and does not lead to yet.
  */
 export const SUPPORTER_OFFER: { lead: string; groups: ComparisonGroup[]; included: IncludedProduct; footnote: string } = {
-  lead: "One subscription for Stremboxd and Unseen. What is free today stays free.",
+  lead: "One subscription for Stremboxd, Unseen and Traktboxd. What is free today stays free.",
   groups: [{ product: "stremboxd", name: "Stremboxd", rows: STREMBOXD_ROWS }],
   included: {
     product: "unseen",

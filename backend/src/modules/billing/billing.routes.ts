@@ -1,11 +1,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isPolarConfigured } from '../../config/index.js';
-import { accountSessionMiddleware, sessionMiddleware } from '../../middleware/auth.middleware.js';
+import { accountSessionMiddleware, sessionMiddleware, traktboxdMemberMiddleware } from '../../middleware/auth.middleware.js';
 import type { User } from '../../db/repositories/user.repository.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { trackEvent } from '../../lib/metrics.js';
 import { z } from 'zod';
-import { startCheckout, getPortalUrl, getOffer, FounderUnavailableError, type BillingReturn } from './billing.service.js';
+import { startCheckout, getPortalUrl, getOffer, getEntitlementStatus, FounderUnavailableError, type BillingReturn } from './billing.service.js';
 
 const logger = createChildLogger('billing-routes');
 
@@ -24,7 +24,14 @@ const reasonBodySchema = z.object({
  */
 const isUnseen = (request: FastifyRequest) => (request.query as { session?: unknown } | undefined)?.session === 'unseen';
 
+/**
+ * `?session=traktboxd`: the page is the Traktboxd site's, and pays for the account that site shows
+ * as signed in, found as that site finds it for everything else (traktboxdMemberMiddleware).
+ */
+const isTraktboxd = (request: FastifyRequest) => (request.query as { session?: unknown } | undefined)?.session === 'traktboxd';
+
 function billingSessionMiddleware(request: FastifyRequest, reply: FastifyReply) {
+  if (isTraktboxd(request)) return traktboxdMemberMiddleware(request, reply);
   return isUnseen(request) ? accountSessionMiddleware(request, reply) : sessionMiddleware(request, reply);
 }
 
@@ -39,6 +46,8 @@ function accountTabOf(request: FastifyRequest): BillingReturn | null {
 
 /** The account the billing request is for, and where Polar sends the member back to. */
 function billingAccountOf(request: FastifyRequest): { user: User; returnTo: BillingReturn } {
+  // The Traktboxd site has one page to come back to, whatever `return` says.
+  if (isTraktboxd(request)) return { user: request.traktboxdMember!, returnTo: 'traktboxd' };
   if (!isUnseen(request)) return { user: request.sessionUser!, returnTo: 'configure' };
   return { user: request.accountUser!, returnTo: accountTabOf(request) ?? 'unseen' };
 }
@@ -71,6 +80,16 @@ export async function billingRoutes(app: FastifyInstance) {
         return reply.status(400).send({ error: 'Invalid offer' });
       }
       const offer = parsed.data?.offer ?? 'supporter';
+
+      // The Traktboxd site offers nothing to pay to a Supporter, and may still show the plans to
+      // one who has just paid: billing is asked at this very moment, and an account it says has
+      // the access is given no second checkout. One it could not confirm is not held back.
+      if (isTraktboxd(request)) {
+        const access = await getEntitlementStatus(user.id, { fresh: true });
+        if (access.entitled && access.trustworthy) {
+          return reply.status(409).send({ error: 'This account already has Supporter access', code: 'ALREADY_SUPPORTER' });
+        }
+      }
 
       // The Polar customer is always the session user, never a body field.
       try {

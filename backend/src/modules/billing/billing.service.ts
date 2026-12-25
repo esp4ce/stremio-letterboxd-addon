@@ -60,8 +60,8 @@ export class FounderUnavailableError extends Error {
   }
 }
 
-/** Where Polar sends the member back to: Stremboxd's settings, Unseen's setup page, or the Accounts tab of either. */
-export type BillingReturn = 'configure' | 'unseen' | 'account' | 'unseen-account';
+/** Where Polar sends the member back to: Stremboxd's settings, Unseen's setup page, the Accounts tab of either, or the Traktboxd site. */
+export type BillingReturn = 'configure' | 'unseen' | 'account' | 'unseen-account' | 'traktboxd';
 
 export async function startCheckout(user: User, offer: CheckoutOffer = 'supporter', returnTo: BillingReturn = 'configure'): Promise<string> {
   if (offer === 'founder') {
