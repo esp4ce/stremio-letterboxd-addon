@@ -6,6 +6,7 @@ import {
 } from '../letterboxd/letterboxd.client.js';
 import { getDecryptedRefreshToken, holdsLetterboxd, updateUser, type Member } from '../../db/repositories/user.repository.js';
 import { forgetSessionRejection, isSessionRejectionKept, keepSessionRejection } from '../../db/repositories/rejected-session.repository.js';
+import { forgetKeptSession, keepSession, keptSessionOf } from '../../db/repositories/kept-session.repository.js';
 import { createCache, userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
 import { throttled } from '../../lib/retry.js';
 import { callTokenEndpoint } from '../../lib/token-endpoint.js';
@@ -32,12 +33,15 @@ const logger = createChildLogger('user-client-service');
 export async function createClientForUser(user: Member): Promise<AuthenticatedClient> {
   // Check cached client — reuse if token still valid (60s margin)
   const cached = userClientCache.get(user.id);
-  if (cached && cached.expiresAt > Date.now() + 60_000) {
+  if (cached && cached.expiresAt > Date.now() + SESSION_MARGIN_MS) {
     cacheMetrics.tokenHits++;
     logger.debug({ userId: user.id }, 'Token cache hit');
     return throttledClient(cached.client);
   }
   cacheMetrics.tokenMisses++;
+
+  const kept = clientOfKeptSession(user);
+  if (kept) return throttledClient(kept);
 
   // A Board asks for dozens of catalogs at once: they all share one refresh. Of the same Letterboxd
   // account only: one linked in place of another never waits on the other's.
@@ -120,6 +124,8 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
     ) {
       logger.warn({ userId: user.id }, 'Refresh token invalid — session expired');
       if (!stillHeld()) throw new SessionExpiredError(user.id);
+      // The session that token was given has run out, or it would have been used: nothing of it is kept.
+      forgetKeptSession(user.id);
       rejectedRefreshes.set(user.id, {
         token: user.encrypted_refresh_token,
         until: Date.now() + REJECTED_REFRESH_TTL_MS,
@@ -143,30 +149,48 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
     });
   }
 
-  const expiresAt = Date.now() + tokens.expires_in * 1000;
-
-  const client = createAuthenticatedClient(
-    tokens.access_token,
-    tokens.refresh_token,
-    user.letterboxd_id,
-    (newTokens) => {
-      if (!stillHeld()) return;
-      updateUser(user.id, {
-        refreshToken: newTokens.refresh_token,
-        tokenExpiresAt: new Date(Date.now() + newTokens.expires_in * 1000),
-      });
-      // Update cache with new expiry on token refresh
-      userClientCache.set(user.id, {
-        client,
-        expiresAt: Date.now() + newTokens.expires_in * 1000,
-      });
-    },
-  );
-
-  if (held) userClientCache.set(user.id, { client, expiresAt });
+  const client = clientOfSession(user, tokens.access_token, tokens.refresh_token, Date.now() + tokens.expires_in * 1000, held);
   logger.debug({ userId: user.id }, 'Token cache miss — refreshed');
 
   return client;
+}
+
+/** A session this close to its end is not used: it is renewed instead. */
+const SESSION_MARGIN_MS = 60_000;
+
+/**
+ * The client of a session upstream gave the member. While the account holds that Letterboxd
+ * account, the session is held in memory and kept in the database until it expires, so that a
+ * restart does not have it renewed; so is the one the client renews by itself later.
+ */
+function clientOfSession(user: Member, session: string, refreshToken: string, expiresAt: number, held: boolean): AuthenticatedClient {
+  const hold = (heldSession: string, until: number) => {
+    userClientCache.set(user.id, { client, expiresAt: until });
+    keepSession(user.id, heldSession, until);
+  };
+  const client: AuthenticatedClient = createAuthenticatedClient(session, refreshToken, user.letterboxd_id, (newTokens) => {
+    if (!holdsLetterboxd(user.id, user.letterboxd_id)) return;
+    const until = Date.now() + newTokens.expires_in * 1000;
+    updateUser(user.id, { refreshToken: newTokens.refresh_token, tokenExpiresAt: new Date(until) });
+    hold(newTokens.access_token, until);
+  });
+  if (held) hold(session, expiresAt);
+  return client;
+}
+
+/**
+ * The client of the session kept for the member, when it has time left: a backend that restarted
+ * asks upstream for no renewal. Null when nothing is kept for the token the account holds, when
+ * upstream is known to have rejected that token, or when the account no longer holds that
+ * Letterboxd account.
+ */
+function clientOfKeptSession(user: Member): AuthenticatedClient | null {
+  if (isKnownRejected(user)) return null;
+  const kept = keptSessionOf(user);
+  if (!kept || kept.expiresAt <= Date.now() + SESSION_MARGIN_MS) return null;
+  if (!holdsLetterboxd(user.id, user.letterboxd_id)) return null;
+  logger.debug({ userId: user.id }, 'Token cache miss — kept session used');
+  return clientOfSession(user, kept.session, getDecryptedRefreshToken(user), kept.expiresAt, true);
 }
 
 /**
