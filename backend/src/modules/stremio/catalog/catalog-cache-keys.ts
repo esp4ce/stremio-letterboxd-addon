@@ -8,8 +8,24 @@ import {
   publicContributorCache,
   likedFilmsCache,
   recommendationCache,
+  userRatingCache,
+  invalidateUserCatalogs,
 } from '../../../lib/cache.js';
-import { inflightCatalog } from './catalog-loader.js';
+import { abandonCatalogLoads, inflightCatalog } from './catalog-loader.js';
+
+/**
+ * Letterboxd left the account: every catalog read of that Letterboxd account goes, stored or in
+ * memory, with the recommendations made from it and what was read of its relationship to each
+ * film. A load still under way is left to end by itself and is waited on by nobody; what it
+ * read is not stored (see storeUserCatalog). The last two caches are never read past their
+ * time, so an entry that expired, which their keys no longer list, is served to nobody.
+ */
+export function forgetCatalogsOfLetterboxd(userId: string): void {
+  invalidateUserCatalogs(userId);
+  abandonCatalogLoads((key) => key.startsWith(`user:${userId}:`));
+  for (const key of [...recommendationCache.keys()]) if (key.startsWith(`reco:${userId}:`)) recommendationCache.delete(key);
+  for (const key of [...userRatingCache.keys()]) if (key.startsWith(`rating:${userId}:`)) userRatingCache.delete(key);
+}
 
 // ─── Filter suffix (shared cache key component) ──────────────────────────────
 

@@ -1,5 +1,5 @@
 import { GENRE_MAP, type WatchlistFilm } from '../letterboxd/letterboxd.client.js';
-import { findMemberById, type Member } from '../../db/repositories/user.repository.js';
+import { findMemberById, holdsLetterboxd, type Member } from '../../db/repositories/user.repository.js';
 import {
   addWatchedFilm,
   deleteFilmsNotSyncedSince,
@@ -108,6 +108,8 @@ async function headSync(user: Member): Promise<void> {
     cursor = page.cursor;
   } while (cursor && !reachedKnown && pages < maxPages);
 
+  // Letterboxd was unlinked while upstream answered: what was read of it is stored for nobody.
+  if (!stillLinked(user)) return;
   saveWatchedFilms(user.id, added);
   const now = Date.now();
   // Re-read: a read or the worker may have moved the Full Load or the Reconciliation while upstream answered.
@@ -128,24 +130,35 @@ async function headSync(user: Member): Promise<void> {
   logger.info({ userId: user.id, added: added.length, pages }, 'Watched Library head synced');
 }
 
-const syncsInFlight = new Map<string, Promise<void>>();
+/**
+ * Whether the account still holds the Letterboxd account a reading was started for. Every step
+ * asks upstream, which takes its time, then stores: once Letterboxd was unlinked meanwhile, or
+ * another account linked in its place, nothing of that reading is stored and nothing is said of
+ * the library, which is no longer that account's.
+ */
+const stillLinked = (user: Member): boolean => holdsLetterboxd(user.id, user.letterboxd_id);
+
+/** The head sync under way for each account, with the Letterboxd account it reads. */
+const syncsInFlight = new Map<string, { of: string; sync: Promise<void> }>();
 
 function startHeadSync(user: Member): Promise<void> {
-  let sync = syncsInFlight.get(user.id);
-  if (!sync) {
-    sync = headSync(user)
-      .catch((err: unknown) => {
-        if (err instanceof SessionExpiredError) pauseForExpiredSession(user.id);
-        throw err;
-      })
-      .finally(() => syncsInFlight.delete(user.id));
-    syncsInFlight.set(user.id, sync);
-  }
+  const running = syncsInFlight.get(user.id);
+  // One of a Letterboxd account unlinked since is not this one's: it stores nothing, and is not waited on.
+  if (running?.of === user.letterboxd_id) return running.sync;
+  const sync = headSync(user)
+    .catch((err: unknown) => {
+      if (err instanceof SessionExpiredError && stillLinked(user)) pauseForExpiredSession(user.id);
+      throw err;
+    })
+    .finally(() => {
+      if (syncsInFlight.get(user.id)?.sync === sync) syncsInFlight.delete(user.id);
+    });
+  syncsInFlight.set(user.id, { of: user.letterboxd_id, sync });
   return sync;
 }
 
 export function watchedLibrarySync(userId: string): Promise<void> | undefined {
-  return syncsInFlight.get(userId)?.catch(() => undefined);
+  return syncsInFlight.get(userId)?.sync.catch(() => undefined);
 }
 
 const RETRY_AFTER_FAILURE_MS = 10 * 60_000;
@@ -157,7 +170,10 @@ function pauseForExpiredSession(userId: string): void {
   logger.info({ userId }, 'Watched Library paused: session expired');
 }
 
-function stepFailed(userId: string, err: unknown, message: string): void {
+function stepFailed(user: Member, err: unknown, message: string): void {
+  // A step of a Letterboxd account unlinked meanwhile: its failure says nothing of the library the account holds now.
+  if (!stillLinked(user)) return;
+  const userId = user.id;
   if (err instanceof SessionExpiredError) return pauseForExpiredSession(userId);
   logger.warn({ err, userId }, message);
   const state = findLibraryState(userId);
@@ -224,7 +240,7 @@ export function keepWatchedLibraryFresh(user: Member): void {
   const due = now - (state.lastHeadSyncAt ?? 0) >= UNSEEN_HEAD_SYNC_INTERVAL_MS;
   if (!due || (state.retryAt ?? 0) > now || syncsInFlight.has(user.id)) return;
   optionalUpstream(() => startHeadSync(user)).catch((err: unknown) =>
-    stepFailed(user.id, err, 'Watched Library head sync failed'),
+    stepFailed(user, err, 'Watched Library head sync failed'),
   );
 }
 
@@ -241,6 +257,7 @@ export async function runFullLoadStep(): Promise<boolean> {
       return fetchWatchedPage(client, user, state.fullCursor || undefined);
     });
     const films = await toLibraryFilms(page.items);
+    if (!stillLinked(user)) return false;
     saveWatchedFilms(userId, films);
     const latest = findLibraryState(userId) ?? state;
     saveLibraryState(userId, {
@@ -253,7 +270,7 @@ export async function runFullLoadStep(): Promise<boolean> {
     if (!page.cursor) logger.info({ userId }, 'Watched Library full load complete');
     return true;
   } catch (err) {
-    stepFailed(userId, err, 'Watched Library full load step failed');
+    stepFailed(user, err, 'Watched Library full load step failed');
     return false;
   }
 }
@@ -281,7 +298,9 @@ export async function runReconciliationStep(): Promise<boolean> {
       const client = await createClientForUser(user);
       return fetchWatchedPage(client, user, cursor);
     });
-    saveWatchedFilms(userId, await toLibraryFilms(page.items));
+    const films = await toLibraryFilms(page.items);
+    if (!stillLinked(user)) return false;
+    saveWatchedFilms(userId, films);
     const latest = findLibraryState(userId) ?? state;
     if (page.cursor) {
       saveLibraryState(userId, { ...latest, reconcileCursor: page.cursor, reconcileStartedAt: startedAt });
@@ -293,7 +312,7 @@ export async function runReconciliationStep(): Promise<boolean> {
     logger.info({ userId, removed }, 'Watched Library reconciled');
     return true;
   } catch (err) {
-    stepFailed(userId, err, 'Watched Library reconciliation step failed');
+    stepFailed(user, err, 'Watched Library reconciliation step failed');
     return false;
   }
 }

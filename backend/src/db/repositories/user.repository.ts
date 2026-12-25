@@ -326,7 +326,9 @@ export function updateUserPreferences(
 /**
  * Unlinks Letterboxd from the account, unless it is its last identity: the account keeps its id
  * (its Stremboxd install URL then serves an account without Letterboxd), and its Letterboxd
- * profile and encrypted token are erased. True when unlinked.
+ * profile and encrypted token are erased. What was read of that Letterboxd account goes in the same
+ * write: its Watched Library, where the reading of it stood, and what was kept against its session.
+ * A Letterboxd account linked later starts from nothing. True when unlinked.
  */
 export function detachLetterboxd(userId: string): boolean {
   const db = getDb();
@@ -338,8 +340,25 @@ export function detachLetterboxd(userId: string): boolean {
           encrypted_refresh_token = NULL, token_expires_at = NULL, updated_at = datetime('now')
       WHERE id = ?
     `).run(userId);
+    db.prepare('DELETE FROM watched_films WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM watched_libraries WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM rejected_sessions WHERE user_id = ?').run(userId);
     return true;
   })();
+}
+
+/**
+ * The Letterboxd account the Stremboxd Account holds at this moment, if any, and whether it still
+ * holds a given one: no longer once it was unlinked, or another one linked in its place. Whatever was asked of upstream for a Letterboxd account is
+ * stored, in the database or in memory, only while this holds: an answer that comes after the
+ * unlinking is dropped.
+ */
+export function letterboxdIdHeldBy(userId: string): string | null {
+  return (getDb().prepare('SELECT letterboxd_id FROM users WHERE id = ?').pluck().get(userId) as string | null | undefined) ?? null;
+}
+
+export function holdsLetterboxd(userId: string, letterboxdId: string): boolean {
+  return getDb().prepare('SELECT 1 FROM users WHERE id = ? AND letterboxd_id = ?').pluck().get(userId, letterboxdId) === 1;
 }
 
 /**

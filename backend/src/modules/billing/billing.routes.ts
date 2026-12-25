@@ -44,10 +44,14 @@ function accountTabOf(request: FastifyRequest): BillingReturn | null {
   return value === 'account' || value === 'unseen-account' ? value : null;
 }
 
-/** The account the billing request is for, and where Polar sends the member back to. */
-function billingAccountOf(request: FastifyRequest): { user: User; returnTo: BillingReturn } {
-  // The Traktboxd site has one page to come back to, whatever `return` says.
-  if (isTraktboxd(request)) return { user: request.traktboxdMember!, returnTo: 'traktboxd' };
+/**
+ * The account the billing request is for, and where Polar sends the member back to. `portal`: the
+ * request opens the subscription portal, not a checkout.
+ */
+function billingAccountOf(request: FastifyRequest, portal = false): { user: User; returnTo: BillingReturn } {
+  // The Traktboxd site says nothing of where to come back to: its home reads a checkout that
+  // succeeded, and the portal is opened from the account tab of the member's page.
+  if (isTraktboxd(request)) return { user: request.traktboxdMember!, returnTo: portal ? 'traktboxd-account' : 'traktboxd' };
   if (!isUnseen(request)) return { user: request.sessionUser!, returnTo: 'configure' };
   return { user: request.accountUser!, returnTo: accountTabOf(request) ?? 'unseen' };
 }
@@ -81,13 +85,15 @@ export async function billingRoutes(app: FastifyInstance) {
       }
       const offer = parsed.data?.offer ?? 'supporter';
 
-      // The Traktboxd site offers nothing to pay to a Supporter, and may still show the plans to
-      // one who has just paid: billing is asked at this very moment, and an account it says has
-      // the access is given no second checkout. One it could not confirm is not held back.
+      // The Traktboxd site offers a Supporter the Founder seat only, and a Founder nothing; it may
+      // still show the plans to one who has just paid. Billing is asked at this very moment, and an
+      // account it says has what is asked for is given no second checkout. One it could not
+      // confirm is not held back.
       if (isTraktboxd(request)) {
         const access = await getEntitlementStatus(user.id, { fresh: true });
         if (access.entitled && access.trustworthy) {
-          return reply.status(409).send({ error: 'This account already has Supporter access', code: 'ALREADY_SUPPORTER' });
+          if (access.founder) return reply.status(409).send({ error: 'This account already has Founder access', code: 'ALREADY_FOUNDER' });
+          if (offer === 'supporter') return reply.status(409).send({ error: 'This account already has Supporter access', code: 'ALREADY_SUPPORTER' });
         }
       }
 
@@ -134,7 +140,7 @@ export async function billingRoutes(app: FastifyInstance) {
       if (!isPolarConfigured) {
         return reply.status(503).send({ error: 'Billing is not configured' });
       }
-      const { user, returnTo } = billingAccountOf(request);
+      const { user, returnTo } = billingAccountOf(request, true);
 
       let portalUrl: string | null;
       try {

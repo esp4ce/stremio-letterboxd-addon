@@ -20,9 +20,18 @@ import { WAITING_FOR_SESSION } from '../native-sync/native-sync.worker.js';
  * `fresh` asks billing again instead of taking what it last said: right after a checkout.
  */
 async function knownOf(user: User, options: { fresh?: boolean } = {}): Promise<KnownOfMember> {
-  const { entitled, trustworthy } = await getEntitlementStatus(user.id, options);
+  return (await accessOf(user, options)).known;
+}
+
+/**
+ * The same, with what only the site is told: whether a Supporter is a Founder. Null while billing
+ * could not confirm it, and for whoever is not a Supporter.
+ */
+async function accessOf(user: User, options: { fresh?: boolean } = {}): Promise<{ known: KnownOfMember; founder: boolean | null }> {
+  const { entitled, founder, trustworthy } = await getEntitlementStatus(user.id, options);
   // A "no" billing could not confirm is not one: their access is unknown.
-  return { supporter: entitled || trustworthy ? entitled : null, letterboxdSessionExpired: isMember(user) && letterboxdSessionExpired(user) };
+  const known = { supporter: entitled || trustworthy ? entitled : null, letterboxdSessionExpired: isMember(user) && letterboxdSessionExpired(user) };
+  return { known, founder: entitled && trustworthy ? founder : null };
 }
 
 /**
@@ -108,7 +117,7 @@ export async function traktboxdRoutes(app: FastifyInstance) {
   app.get('/traktboxd/session', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request: FastifyRequest<{ Querystring: { fresh?: string } }>, reply) => {
     const user = await memberOf(request, reply);
     if (!user) return reply;
-    const known = await knownOf(user, { fresh: request.query.fresh === '1' });
+    const { known, founder } = await accessOf(user, { fresh: request.query.fresh === '1' });
     // Null while the service cannot say: never taken for a member who did not link.
     const trakt = await readTraktboxdMemberState(user.id, known).catch((error: unknown) => {
       if (error instanceof TraktboxdUnavailableError) return null;
@@ -140,6 +149,9 @@ export async function traktboxdRoutes(app: FastifyInstance) {
       // Whether they are a Supporter, so the site offers nobody to pay twice. Left unsaid while
       // billing could not confirm: the site then takes them for neither.
       ...(known.supporter !== null && { supporter: known.supporter }),
+      // Whether a Supporter is a Founder, so the site offers the Founder seat to the one who is
+      // not. Left unsaid while billing could not confirm it: the site then offers them nothing.
+      ...(founder !== null && { founder }),
     };
   });
 
