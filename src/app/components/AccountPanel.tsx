@@ -4,7 +4,8 @@ import { useState } from "react";
 import ConfirmDialog from "./ConfirmDialog";
 import { LetterboxdSignIn } from "./LetterboxdSignIn";
 import { UnlinkEffects } from "./UnlinkEffects";
-import { accountChangeMessage, deleteAccount, PORTAL_URL, unlinkIdentity } from "../../lib/stremboxd-account";
+import { TRAKTBOXD_MEMBER_URL } from "../../lib/sites";
+import { accountChangeMessage, deleteAccount, PORTAL_URL, traktOnAccount, unlinkIdentity } from "../../lib/stremboxd-account";
 import { UnseenAccountError, type UnseenIdentity, type UnseenSession } from "../../lib/unseen-session";
 import type { LinkPlatform } from "./usePlatformLink";
 
@@ -38,6 +39,9 @@ type Confirming = { kind: "unlink"; provider: Provider } | { kind: "delete" } | 
  * The Stremboxd Account, one for Stremboxd and Unseen, as rows: Stremio and Nuvio linked or a way to
  * link them (`onLink`, its code shown by the page), Letterboxd linked or a way to link it, unlinking
  * (never the last way in), supporter access with the subscription portal, deletion and signing out.
+ * Trakt has a row of its own when the account holds it, or when the site invites its members to
+ * link it: it is linked and managed on the Traktboxd site, where the row leads, and it is no way
+ * to sign in, so it is neither among the platforms above nor counted with them.
  * Every change shows here at once, without a reload.
  */
 export function AccountPanel({
@@ -69,6 +73,7 @@ export function AccountPanel({
   const linked = (provider: Provider) => session.identities.find((identity) => identity.provider === provider);
   const onlyOne = session.identities.length <= 1;
   const hasStremio = Boolean(linked("stremio"));
+  const trakt = traktOnAccount(session);
   const nameOf = (provider: Provider) => PROVIDERS.find((p) => p.provider === provider)!.name;
   const unlinkingName = confirming?.kind === "unlink" ? nameOf(confirming.provider) : "";
 
@@ -152,6 +157,19 @@ export function AccountPanel({
             {action(provider, platform)}
           </li>
         ))}
+        {trakt && (
+          <li className={ROW}>
+            <div className="min-w-0">
+              <p className="text-[16px] font-medium text-foreground" translate="no">
+                Trakt
+              </p>
+              <p className="mt-0.5 text-[14px] text-dim">{trakt === "linked" ? "Linked" : "Not linked"} · not a way to sign in</p>
+            </div>
+            <a href={TRAKTBOXD_MEMBER_URL} className={BUTTON}>
+              {trakt === "linked" ? "Manage on Traktboxd" : "Link on Traktboxd"}
+            </a>
+          </li>
+        )}
         <li className={ROW}>
           <div className="min-w-0">
             <p className="text-[16px] font-medium text-foreground">{session.supporter ? "Supporter" : "Free"}</p>

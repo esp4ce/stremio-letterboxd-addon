@@ -6,6 +6,7 @@ import {
   type UnseenIdentity,
   type UnseenSession,
 } from "./unseen-session";
+import { TRAKT_INVITATION } from "./sites";
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001";
 
@@ -63,6 +64,18 @@ export async function unlinkIdentity(provider: UnseenIdentity["provider"]): Prom
  */
 export function unlinkAlsoUnlinksTrakt(session: UnseenSession, provider: UnseenIdentity["provider"]): boolean {
   return provider === "letterboxd" && session.traktLinked === true;
+}
+
+/**
+ * What the Accounts tab shows of Trakt, which is linked and managed on the Traktboxd site and never
+ * signs anyone in: "linked" for an account that holds it. An account that does not is shown
+ * nothing of it, unless the site invites its members to link Trakt (`invitation`) and the account
+ * holds Letterboxd, which Trakt only joins: "invited" then. An account the backend says nothing of
+ * Trakt about has not linked it.
+ */
+export function traktOnAccount(session: UnseenSession, invitation: boolean = TRAKT_INVITATION): "linked" | "invited" | null {
+  if (session.traktLinked === true) return "linked";
+  return invitation && session.identities.some((identity) => identity.provider === "letterboxd") ? "invited" : null;
 }
 
 /** Deletes the Stremboxd Account, Stremio restored first; throws, with nothing deleted, when the Restore fails. */
