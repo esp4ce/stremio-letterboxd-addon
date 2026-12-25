@@ -17,20 +17,25 @@ export const catchUpOpeningPace = { openMs: 10_000, notOpenMs: 60_000 };
 let kept: { open: boolean; at: number } | null = null;
 /** What the log last said of the writing: it says so again only when that changes. */
 let told: 'open' | 'closed' | 'unknown' | null = null;
-/** When the service was last seen to say open after it had said otherwise, in ms since the epoch. */
+/** Whether the service itself said "closed" since it last said open: only then was there a closure. */
+let closureSaid = false;
+/** When the service was last seen to say open after a closure it had said, in ms since the epoch. */
 let reopenedAt: number | null = null;
 
 /** What a restart leaves of it: nothing. The service is asked before the first write. */
 export function forgetCatchUpOpening(): void {
   kept = null;
   told = null;
+  closureSaid = false;
   reopenedAt = null;
 }
 
 /**
- * When the writing last went on after Catch-Up had not been open, as seen from here; null when it
- * was never seen to. The time a run spent held is not its own: how long it has written nothing is
- * counted from this moment at the earliest. Kept in memory only.
+ * When Catch-Up was last open again after a closure, as seen from here; null when it was never
+ * seen to. The time a run spent held by a closure is not its own: how long it has written nothing
+ * is counted from this moment at the earliest. A closure is the service's own "closed": a service
+ * that did not answer holds the writes for as long, and gives no run anything back, or each of its
+ * restarts would keep a run that waits for good going for ever. Kept in memory only.
  */
 export function catchUpReopenedAt(): number | null {
   return reopenedAt;
@@ -51,13 +56,15 @@ export async function catchUpIsOpen(): Promise<boolean> {
   }
   const { catchUp } = await readTraktboxdOpenings();
   kept = { open: catchUp === 'open', at: Date.now() };
+  if (catchUp === 'closed') closureSaid = true;
+  else if (catchUp === 'open' && closureSaid) {
+    closureSaid = false;
+    reopenedAt = kept.at;
+  }
   if (catchUp !== told) {
     // Said when it changes, never turn by turn: why the writing waits, and nothing of any member.
     if (catchUp !== 'open') logger.info({ catchUp }, 'Catch-Up writing waits: Catch-Up is not open');
-    else if (told !== null) {
-      reopenedAt = kept.at;
-      logger.info({}, 'Catch-Up writing goes on: Catch-Up is open');
-    }
+    else if (told !== null) logger.info({}, 'Catch-Up writing goes on: Catch-Up is open');
     told = catchUp;
   }
   if (!kept.open) countCatchUp('turnsHeld');
