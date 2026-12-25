@@ -343,6 +343,8 @@ export function detachLetterboxd(userId: string): boolean {
     db.prepare('DELETE FROM watched_films WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM watched_libraries WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM rejected_sessions WHERE user_id = ?').run(userId);
+    // The films whose Rating was written from Trakt were written to this Letterboxd account, and no other.
+    db.prepare('DELETE FROM traktboxd_ratings WHERE user_id = ?').run(userId);
     return true;
   })();
 }

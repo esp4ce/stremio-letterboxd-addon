@@ -5,6 +5,7 @@ import { requirePrivateNetwork, requireServiceSecret } from '../../middleware/se
 import { findTimeZone, findUserById, isMember } from '../../db/repositories/user.repository.js';
 import { claimTraktIdentity, findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
 import { enqueueJob, hasNativeDiaryJobBetween } from '../../db/repositories/native-sync-job.repository.js';
+import { queueTraktRatings } from '../../db/repositories/traktboxd-rating.repository.js';
 import { getDb } from '../../db/index.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { isValidTimeZone, SAME_VIEWING_MS } from '../native-sync/job-rules.js';
@@ -29,6 +30,10 @@ const viewingSchema = z
   })
   .strict();
 const viewingsBodySchema = bodySchema.extend({ viewings: z.array(viewingSchema).min(1).max(500) }).strict();
+
+/** A rating Follow found on Trakt: the film, the rating on Trakt's scale of 1 to 10, and the moment Trakt gives for it. */
+const ratingSchema = z.object({ imdbId: z.string().regex(/^tt\d{1,10}$/), rating: z.number().int().min(1).max(10), ratedAt: z.iso.datetime() }).strict();
+const ratingsBodySchema = bodySchema.extend({ ratings: z.array(ratingSchema).min(1).max(500) }).strict();
 
 /** The films a Catch-Up preview asks about: those of the member's Trakt history, each once. */
 const readingBodySchema = bodySchema.extend({ imdbIds: z.array(z.string().regex(/^tt\d{1,10}$/)).max(50_000) }).strict();
@@ -132,6 +137,30 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
     })();
     countFollow('handovers');
     countFollow('viewings', body.data.viewings.length);
+    return { status: 'accepted' };
+  });
+
+  /**
+   * Takes the Trakt ratings Follow found for a member who turned that switch on, each to be written
+   * as a Rating, halved to stars, one at a time and behind the viewings. All or none, as for
+   * viewings, and refused for the same reasons. What is written is decided when it is written: a
+   * Rating the member set themselves is never replaced.
+   */
+  app.post('/internal/traktboxd/follow/ratings', { config: { rateLimit: false } }, async (request, reply) => {
+    const body = ratingsBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
+    const user = findUserById(body.data.accountId);
+    const refused = (reason: 'no-trakt-identity' | 'not-supporter' | 'letterboxd-session-expired') => {
+      countFollow('refused');
+      return { status: 'refused', reason };
+    };
+    if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return refused('no-trakt-identity');
+    const { entitled, trustworthy } = await getEntitlementStatus(user.id);
+    if (!entitled && !trustworthy) return reply.status(503).send({ error: 'Supporter access unavailable' });
+    if (!entitled) return refused('not-supporter');
+    if (letterboxdSessionExpired(user)) return refused('letterboxd-session-expired');
+    queueTraktRatings(user.id, body.data.ratings, new Date().toISOString());
+    countFollow('ratings', body.data.ratings.length);
     return { status: 'accepted' };
   });
 
