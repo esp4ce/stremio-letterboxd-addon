@@ -58,9 +58,12 @@ const stopBodySchema = z.object({ runId: z.string().min(1).max(64) });
  * beside where their Catch-Up stands, and only while one is going: the site offers to stop
  * nothing else, and nothing at all where this is not said.
  */
-function stoppable(userId: string): { stoppableCatchUp?: { id: string } } {
+function stoppable(userId: string, catchUp?: { status: string }): { stoppableCatchUp?: { id: string; held?: true } } {
   const id = catchUpRunGoing(userId);
-  return id === null ? {} : { stoppableCatchUp: { id } };
+  if (id === null) return {};
+  // `held`: the service says Catch-Up is closed for everyone, and so nothing of this run is written
+  // until it is open again. Said only then, for the site to tell a run that waits from one being written.
+  return { stoppableCatchUp: { id, ...(catchUp?.status === 'off' && { held: true as const }) } };
 }
 
 const NOT_LINKED = { code: 'NOT_LINKED', error: 'Trakt is not linked to your Stremboxd Account' };
@@ -131,7 +134,7 @@ export async function traktboxdRoutes(app: FastifyInstance) {
         ...(trakt.follow && { follow: trakt.follow }),
         ...(canUnlink && { canUnlink: true }),
         ...(trakt.catchUp && { catchUp: trakt.catchUp }),
-        ...stoppable(user.id),
+        ...stoppable(user.id, trakt.catchUp),
       },
       ...(waiting && { waiting: { viewings: waiting.count, since: waiting.since } }),
       // Whether they are a Supporter, so the site offers nobody to pay twice. Left unsaid while
@@ -220,7 +223,7 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     if (!user) return reply;
     const answer = await readCatchUp(user.id);
     if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
-    return { catchUp: answer.catchUp, ...stoppable(user.id) };
+    return { catchUp: answer.catchUp, ...stoppable(user.id, answer.catchUp) };
   });
 
   /**
@@ -250,7 +253,7 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
     const answer = await approveCatchUp(user.id, body.data.previewId, body.data.choice);
     if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
-    return { approved: answer.approved, ...(answer.reason !== undefined && { reason: answer.reason }), catchUp: answer.catchUp, ...stoppable(user.id) };
+    return { approved: answer.approved, ...(answer.reason !== undefined && { reason: answer.reason }), catchUp: answer.catchUp, ...stoppable(user.id, answer.catchUp) };
   });
 
   /**
@@ -276,7 +279,7 @@ export async function traktboxdRoutes(app: FastifyInstance) {
       stopped,
       ...(stopped && run.status !== 'none' && { run: { written: run.written, dropped: run.dropped } }),
       ...(answer?.status === 'done' && { catchUp: answer.catchUp }),
-      ...stoppable(user.id),
+      ...stoppable(user.id, answer?.status === 'done' ? answer.catchUp : undefined),
     };
   });
 }

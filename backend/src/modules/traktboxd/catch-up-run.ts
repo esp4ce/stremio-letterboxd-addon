@@ -31,7 +31,9 @@ import { resolveFilmForWrite, ResolverUnavailableError } from '../native-sync/fi
 import { SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import { applyWatchFlag } from '../watched-library/watched-library.service.js';
+import { catchUpIsOpen, forgetCatchUpOpening } from './catch-up-opening.js';
 import { catchUpReadingServed, catchUpReadingServes, forgetCatchUpReadingsOf } from './catch-up-reading.js';
+import { countCatchUp } from './traktboxd-counts.js';
 import { letterboxdWriteNotWorthTrying } from './letterboxd-session.js';
 
 const logger = createChildLogger('traktboxd-catch-up-run');
@@ -144,6 +146,7 @@ export function takeCatchUpPlan(
     // What is written from here on changes the diary that was read: that reading takes no other plan.
     catchUpReadingServed(userId);
     // Counts only: no account, no film.
+    countCatchUp('plansHeld');
     logger.info({ writes: writes.length }, 'Catch-Up plan held');
   }
   return { status: outcome === 'held' ? 'already-held' : 'accepted', run: catchUpRunState(userId) };
@@ -449,6 +452,7 @@ async function mayRunGoOn(run: CatchUpRun): Promise<{ user: Member } | { wait: C
  */
 function stop(run: CatchUpRun, endedFor: CatchUpStop | CatchUpWait): boolean {
   if (!stopCatchUpRun(run, endedFor, new Date().toISOString())) return false;
+  countCatchUp('runsStopped');
   ended(run.userId, 'Catch-Up run stopped', endedFor);
   return true;
 }
@@ -574,7 +578,10 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
   // Of this very run, still going: billing was waited for, and the run may have been stopped meanwhile.
   const queued = nextCatchUpWrite(run);
   if (!queued) {
-    if (finishCatchUpRun(run, new Date().toISOString())) ended(user.id, 'Catch-Up run finished');
+    if (finishCatchUpRun(run, new Date().toISOString())) {
+      countCatchUp('runsFinished');
+      ended(user.id, 'Catch-Up run finished');
+    }
     return false;
   }
   let outcome: WriteOutcome | 'read' | 'queued';
@@ -619,7 +626,9 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
   releaseCatchUpRun(run);
   if (outcome === 'read') return true;
   const settled = settleCatchUpWrite(run, queued, outcome, new Date().toISOString());
+  countCatchUp(outcome === 'written' ? (queued.kind === 'diary' ? 'diaryEntries' : 'watchFlags') : outcome);
   if (settled.finished) {
+    countCatchUp('runsFinished');
     ended(user.id, 'Catch-Up run finished');
     return false;
   }
@@ -666,6 +675,7 @@ export function forgetCatchUpRunsInMemory(): void {
   working.clear();
   stopping.clear();
   runsMayBeGoing = true;
+  forgetCatchUpOpening();
 }
 
 /** Whether a run has a write it may make now. Costs nothing while no run is held: no query, no call, no log. */
@@ -679,9 +689,16 @@ export function catchUpWriteDue(): boolean {
 /**
  * One turn of the background worker for the runs: false when no run used it, so that the turn
  * goes to other background work.
+ *
+ * Before a run is written, the Traktboxd service is asked whether Catch-Up is open for everyone,
+ * and only once a run has a write to make: a backend with no run asks nothing. While Catch-Up is
+ * closed, or the service cannot say, the turn is not used: nothing is written, no run is touched
+ * (its queue, its place in the line and what it waits for stay as they are, and nothing is counted
+ * as failed), and the writing goes on by itself once the service says open.
  */
 export async function runCatchUpWriteStep(): Promise<boolean> {
   if (!catchUpWriteDue()) return false;
+  if (!(await catchUpIsOpen())) return false;
   const run = findNextCatchUpRunDue(new Date().toISOString());
   if (!run) return false;
   // To the back of the line: the next turn goes to another member's run, if there is one.
