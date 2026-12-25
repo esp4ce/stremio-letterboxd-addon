@@ -15,9 +15,12 @@ import { traktKeyIdsOf } from './trakt-unlinks-due.js';
 import { dropUnwrittenFollowJobs, findFollowJobsWaiting, wakeFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
 import { WAITING_FOR_SESSION } from '../native-sync/native-sync.worker.js';
 
-/** What is known here of the member, said to the service with each question about their Follow. */
-async function knownOf(user: User): Promise<KnownOfMember> {
-  const { entitled, trustworthy } = await getEntitlementStatus(user.id);
+/**
+ * What is known here of the member, said to the service with each question about their Follow.
+ * `fresh` asks billing again instead of taking what it last said: right after a checkout.
+ */
+async function knownOf(user: User, options: { fresh?: boolean } = {}): Promise<KnownOfMember> {
+  const { entitled, trustworthy } = await getEntitlementStatus(user.id, options);
   // A "no" billing could not confirm is not one: their access is unknown.
   return { supporter: entitled || trustworthy ? entitled : null, letterboxdSessionExpired: isMember(user) && letterboxdSessionExpired(user) };
 }
@@ -94,11 +97,15 @@ export async function traktboxdRoutes(app: FastifyInstance) {
       .send({ error: 'Traktboxd is unavailable, try again shortly', code: 'TRAKTBOXD_UNAVAILABLE' });
   });
 
-  /** Who is signed in, as the site shows them: never an account id. */
-  app.get('/traktboxd/session', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request, reply) => {
+  /**
+   * Who is signed in, as the site shows them: never an account id. `?fresh=1` asks billing again,
+   * right after a checkout: what it said before the member paid is kept a quarter of an hour
+   * otherwise. Billing itself is asked once in 5 seconds at most for an account, whoever asks.
+   */
+  app.get('/traktboxd/session', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request: FastifyRequest<{ Querystring: { fresh?: string } }>, reply) => {
     const user = await memberOf(request, reply);
     if (!user) return reply;
-    const known = await knownOf(user);
+    const known = await knownOf(user, { fresh: request.query.fresh === '1' });
     // Null while the service cannot say: never taken for a member who did not link.
     const trakt = await readTraktboxdMemberState(user.id, known).catch((error: unknown) => {
       if (error instanceof TraktboxdUnavailableError) return null;

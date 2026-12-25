@@ -5,7 +5,7 @@ import type { User } from '../../db/repositories/user.repository.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { trackEvent } from '../../lib/metrics.js';
 import { z } from 'zod';
-import { startCheckout, getPortalUrl, getOffer, FounderUnavailableError, type BillingReturn } from './billing.service.js';
+import { startCheckout, getPortalUrl, getOffer, getEntitlementStatus, FounderUnavailableError, type BillingReturn } from './billing.service.js';
 
 const logger = createChildLogger('billing-routes');
 
@@ -80,6 +80,16 @@ export async function billingRoutes(app: FastifyInstance) {
         return reply.status(400).send({ error: 'Invalid offer' });
       }
       const offer = parsed.data?.offer ?? 'supporter';
+
+      // The Traktboxd site offers nothing to pay to a Supporter, and may still show the plans to
+      // one who has just paid: billing is asked at this very moment, and an account it says has
+      // the access is given no second checkout. One it could not confirm is not held back.
+      if (isTraktboxd(request)) {
+        const access = await getEntitlementStatus(user.id, { fresh: true });
+        if (access.entitled && access.trustworthy) {
+          return reply.status(409).send({ error: 'This account already has Supporter access', code: 'ALREADY_SUPPORTER' });
+        }
+      }
 
       // The Polar customer is always the session user, never a body field.
       try {
