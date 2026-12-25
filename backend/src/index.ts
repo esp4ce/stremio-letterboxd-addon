@@ -8,6 +8,7 @@ import { startWatchedLibraryWorker } from './modules/watched-library/watched-lib
 import { startTraktUnlinkRetries } from './modules/traktboxd/trakt-unlinks-due.js';
 import { startCinemetaCallLog } from './modules/stremio/cinemeta-calls.js';
 import { startAccessLog } from './lib/access-counts.js';
+import { startTraktboxdLog } from './modules/traktboxd/traktboxd-counts.js';
 import { config } from './config/index.js';
 import { logger } from './lib/logger.js';
 import { configureCatalogClient } from './lib/catalog-client-setup.js';
@@ -59,6 +60,7 @@ async function main() {
   const stopTraktUnlinkRetries = startTraktUnlinkRetries();
   const stopCinemetaCallLog = startCinemetaCallLog();
   const stopAccessLog = startAccessLog();
+  const stopTraktboxdLog = startTraktboxdLog();
 
   const runEventPurge = () => {
     purgeOldEventsInBatches()
@@ -79,6 +81,7 @@ async function main() {
     void stopTraktUnlinkRetries();
     stopCinemetaCallLog();
     stopAccessLog();
+    stopTraktboxdLog();
     const nativeSyncStopped = stopNativeSync();
     await app.close();
     await nativeSyncStopped;
