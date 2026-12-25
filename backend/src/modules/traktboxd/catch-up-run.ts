@@ -31,7 +31,7 @@ import { resolveFilmForWrite, ResolverUnavailableError } from '../native-sync/fi
 import { SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import { applyWatchFlag } from '../watched-library/watched-library.service.js';
-import { catchUpIsOpen, forgetCatchUpOpening } from './catch-up-opening.js';
+import { catchUpIsOpen, catchUpReopenedAt, forgetCatchUpOpening } from './catch-up-opening.js';
 import { catchUpReadingServed, catchUpReadingServes, forgetCatchUpReadingsOf } from './catch-up-reading.js';
 import { countCatchUp } from './traktboxd-counts.js';
 import { letterboxdWriteNotWorthTrying } from './letterboxd-session.js';
@@ -491,11 +491,15 @@ export async function stopCatchUpRunForMember(userId: string, runId: string): Pr
 /**
  * The run waits: its queue stays as it is. One that has written nothing for 30 days is stopped,
  * whatever it waited for and however often that changed: its end says what it last waited for.
- * Counted from its last write that landed, or from the moment it was handed over while none has.
+ * Counted from its last write that landed, or from the moment it was handed over while none has;
+ * and from no earlier than the moment Catch-Up was last open again after a closure.
  */
 function hold(run: CatchUpRun, wait: CatchUpWait, retryMs: number): void {
   const now = Date.now();
-  if (now - Date.parse(run.lastWrittenAt ?? run.handedAt) >= catchUpRunPace.giveUpMs) {
+  // The time Catch-Up was closed for everyone is not the run's: once it is open again, the run
+  // has its 30 days afresh.
+  const since = Math.max(Date.parse(run.lastWrittenAt ?? run.handedAt), catchUpReopenedAt() ?? 0);
+  if (now - since >= catchUpRunPace.giveUpMs) {
     stop(run, wait);
     return;
   }
