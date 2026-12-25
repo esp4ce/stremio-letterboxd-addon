@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isPolarConfigured } from '../../config/index.js';
-import { accountSessionMiddleware, sessionMiddleware } from '../../middleware/auth.middleware.js';
+import { accountSessionMiddleware, sessionMiddleware, traktboxdMemberMiddleware } from '../../middleware/auth.middleware.js';
 import type { User } from '../../db/repositories/user.repository.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { trackEvent } from '../../lib/metrics.js';
@@ -24,7 +24,14 @@ const reasonBodySchema = z.object({
  */
 const isUnseen = (request: FastifyRequest) => (request.query as { session?: unknown } | undefined)?.session === 'unseen';
 
+/**
+ * `?session=traktboxd`: the page is the Traktboxd site's, and pays for the account that site shows
+ * as signed in, found as that site finds it for everything else (traktboxdMemberMiddleware).
+ */
+const isTraktboxd = (request: FastifyRequest) => (request.query as { session?: unknown } | undefined)?.session === 'traktboxd';
+
 function billingSessionMiddleware(request: FastifyRequest, reply: FastifyReply) {
+  if (isTraktboxd(request)) return traktboxdMemberMiddleware(request, reply);
   return isUnseen(request) ? accountSessionMiddleware(request, reply) : sessionMiddleware(request, reply);
 }
 
@@ -39,6 +46,8 @@ function accountTabOf(request: FastifyRequest): BillingReturn | null {
 
 /** The account the billing request is for, and where Polar sends the member back to. */
 function billingAccountOf(request: FastifyRequest): { user: User; returnTo: BillingReturn } {
+  // The Traktboxd site has one page to come back to, whatever `return` says.
+  if (isTraktboxd(request)) return { user: request.traktboxdMember!, returnTo: 'traktboxd' };
   if (!isUnseen(request)) return { user: request.sessionUser!, returnTo: 'configure' };
   return { user: request.accountUser!, returnTo: accountTabOf(request) ?? 'unseen' };
 }

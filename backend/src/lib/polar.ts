@@ -95,19 +95,21 @@ async function polarRequest(
 export type CheckoutOffer = 'supporter' | 'founder';
 
 /**
- * The page Polar sends the member back to: Stremboxd's settings, Unseen's setup, or the Accounts
- * tab of either site's settings.
+ * The page Polar sends the member back to: Stremboxd's settings, Unseen's setup, the Accounts
+ * tab of either site's settings, or the home of the Traktboxd site, which has no settings page.
  */
 const RETURN_PATHS = {
   configure: '/configure',
   unseen: '/configure',
   account: '/configure?section=accounts',
   'unseen-account': '/configure?section=accounts',
+  traktboxd: '/',
 } as const;
 export type PolarReturn = keyof typeof RETURN_PATHS;
 
-/** The site of that page: Unseen's pages are on Unseen's own address, the others on Stremboxd's. */
+/** The site of that page: Unseen's pages and Traktboxd's are on their own addresses, the others on Stremboxd's. */
 function siteOf(polar: ResolvedPolarConfig, returnTo: PolarReturn): URL {
+  if (returnTo === 'traktboxd') return new URL(polar.traktboxdSiteUrl);
   return new URL(returnTo === 'unseen' || returnTo === 'unseen-account' ? polar.unseenSiteUrl : polar.frontendUrl);
 }
 

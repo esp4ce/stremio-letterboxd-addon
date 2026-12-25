@@ -1,5 +1,5 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { optionalAccountSessionMiddleware, readStremboxdSessionMember } from '../../middleware/auth.middleware.js';
+import { traktboxdMemberMiddleware } from '../../middleware/auth.middleware.js';
 import { z } from 'zod';
 import { siteOnly } from '../../middleware/site-only.middleware.js';
 import { errorHandler } from '../../middleware/error-handler.js';
@@ -23,19 +23,12 @@ async function knownOf(user: User): Promise<KnownOfMember> {
 }
 
 /**
- * The member a request of the Traktboxd site is for: the Stremboxd Account signed in on the
- * account pages, or else the one signed in on Stremboxd itself in this browser. Trakt signs nobody
- * in, so there is no session of its own to open. Null when a reply was already sent.
+ * The member a request of the Traktboxd site is for (traktboxdMemberMiddleware). Null when a reply
+ * was already sent.
  */
 async function memberOf(request: FastifyRequest, reply: FastifyReply): Promise<User | null> {
-  await optionalAccountSessionMiddleware(request, reply);
-  if (reply.sent) return null;
-  const user = request.accountUser ?? (await readStremboxdSessionMember(request));
-  if (!user) {
-    await reply.status(401).send({ error: 'No active session', code: 'NO_SESSION' });
-    return null;
-  }
-  return user;
+  await traktboxdMemberMiddleware(request, reply);
+  return reply.sent ? null : (request.traktboxdMember ?? null);
 }
 
 /** What Trakt sent the member's browser back with, and the browser's timezone. */
