@@ -129,8 +129,9 @@ export type TraktboxdCatchUpState = z.infer<typeof catchUpStateSchema>;
 
 // `follow`: absent for a member who did not link, or whose key was lost.
 // `catchUp`: absent for a member who did not link, and from a service that knows nothing of Catch-Up yet.
+// `ratings`: whether the member turned on the writing of their Trakt ratings; absent for a member who did not link.
 // One this backend cannot read is left out alone: it never takes down what else the member is told.
-const memberStateSchema = z.object({ linked: z.boolean(), keyLost: z.boolean().optional(), follow: followStateSchema.optional(), catchUp: catchUpStateSchema.optional().catch(undefined) });
+const memberStateSchema = z.object({ linked: z.boolean(), keyLost: z.boolean().optional(), follow: followStateSchema.optional(), catchUp: catchUpStateSchema.optional().catch(undefined), ratings: z.boolean().optional().catch(undefined) });
 
 /** A member's state in Traktboxd, by their Stremboxd Account. */
 export type TraktboxdMemberState = z.infer<typeof memberStateSchema>;
@@ -190,6 +191,13 @@ const followChangeSchema = z.union([z.object({ status: z.literal('done'), follow
 /** Has the service pause a member's Follow, or take it up again, and returns where it then stands. */
 export function changeFollow(action: 'pause' | 'resume', accountId: string, known: KnownOfMember): Promise<z.infer<typeof followChangeSchema>> {
   return callTraktboxd(`/follow/${action}`, { accountId, ...known }, followChangeSchema);
+}
+
+const ratingsSwitchSchema = z.union([z.object({ status: z.literal('done'), ratings: z.boolean() }), z.object({ status: z.literal('refused'), reason: z.enum(['not-linked']) })]);
+
+/** Has the service turn the writing of a member's Trakt ratings on or off, and returns where the switch then stands. */
+export function switchTraktRatings(accountId: string, on: boolean): Promise<z.infer<typeof ratingsSwitchSchema>> {
+  return callTraktboxd('/ratings/switch', { accountId, on }, ratingsSwitchSchema);
 }
 
 const catchUpAnswerSchema = z.union([z.object({ status: z.literal('done'), catchUp: catchUpStateSchema }), z.object({ status: z.literal('refused'), reason: z.enum(['not-linked']) })]);
