@@ -8,7 +8,7 @@ import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 import { approveCatchUp, askCatchUpPreview, CATCH_UP_CHOICES, changeFollow, completeTraktLink, readCatchUp, readTraktboxdMemberState, startTraktLink, switchTraktRatings, TraktboxdUnavailableError, turnCatchUpDay, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
 import { dropCatchUpReading } from './catch-up-reading.js';
-import { abandonCatchUpRunWithoutTrakt, catchUpRunGoing, catchUpRunState, stopCatchUpRunForMember, wakeCatchUpRunWaitingForSession } from './catch-up-run.js';
+import { abandonCatchUpRunWithoutTrakt, catchUpRunGoing, dropCatchUpRatingsOf, catchUpRunState, stopCatchUpRunForMember, wakeCatchUpRunWaitingForSession } from './catch-up-run.js';
 import { findTraktIdentityOfUser, unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 import { traktKeyIdsOf } from './trakt-unlinks-due.js';
@@ -226,7 +226,8 @@ export async function traktboxdRoutes(app: FastifyInstance) {
 
   /**
    * The member turns the writing of their Trakt ratings on or off: the service does it, and says
-   * where the switch then stands. Off deletes what is kept here for it: the ratings that wait to be
+   * where the switch then stands. Off deletes what is kept here for it: the Ratings left in a
+   * Catch-Up of theirs being written, the ratings that wait to be
    * written, and the list of the films whose Rating was written from Trakt. The service first: a
    * list is never deleted for a switch that stayed on.
    */
@@ -237,7 +238,12 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
     const answer = await switchTraktRatings(user.id, body.data.on);
     if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
-    if (!answer.ratings) forgetTraktRatings(user.id);
+    if (!answer.ratings) {
+      // The Ratings left in a Catch-Up of theirs being written are dropped first, so that none is
+      // written into a list just deleted.
+      dropCatchUpRatingsOf(user.id);
+      forgetTraktRatings(user.id);
+    }
     return { ratings: answer.ratings };
   });
 

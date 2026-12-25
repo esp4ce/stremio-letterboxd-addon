@@ -18,11 +18,9 @@ import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { countFollow } from './traktboxd-counts.js';
+import { decideRating, stars } from './rating-decision.js';
 
 const logger = createChildLogger('traktboxd-ratings');
-
-/** A Trakt rating, 1 to 10, as the Rating it is written as: halved, to stars. */
-const stars = (traktRating: number): number => traktRating / 2;
 
 /**
  * What became of a Trakt rating: `written` as a Rating; `left`, the Rating the film holds being
@@ -57,16 +55,13 @@ async function writeRating(rating: TraktRatingDue): Promise<Outcome> {
   const filmId = film.letterboxdFilmId;
 
   const held = (await client.getFilmRelationship(filmId)).rating;
-  let written = rating.written;
+  const decision = decideRating(held, rating, rating.wanted);
   // An earlier attempt sent a value and never heard back: found there, it was written.
-  if (rating.writing !== null && held === stars(rating.writing)) {
-    written = rating.writing;
-    noteTraktRatingWritten(rating.userId, rating.imdbId, written);
-    mirror(user, filmId, written);
-    if (written === rating.wanted) return 'written';
+  if (decision.landed !== null) {
+    noteTraktRatingWritten(rating.userId, rating.imdbId, decision.landed);
+    mirror(user, filmId, decision.landed);
   }
-  const ours = written !== null && held === stars(written);
-  if (ours ? written === rating.wanted : held !== undefined || written !== null) return 'left';
+  if (decision.outcome !== 'write') return decision.outcome;
 
   noteTraktRatingSent(rating.userId, rating.imdbId, rating.wanted);
   await client.updateFilmRelationship(filmId, { rating: stars(rating.wanted) });
@@ -79,7 +74,7 @@ async function writeRating(rating: TraktRatingDue): Promise<Outcome> {
  * Has what is shown of the film follow the write: Letterboxd marks a film watched when it is
  * rated. Nothing is stored for a member who unlinked that Letterboxd account while it was written.
  */
-function mirror(user: Member, filmId: string, traktRating: number): void {
+export function mirror(user: Member, filmId: string, traktRating: number): void {
   if (holdsLetterboxd(user.id, user.letterboxd_id)) applyWatchFlag(user.id, filmId, { watched: true, rating: stars(traktRating) });
   userRatingCache.delete(`rating:${user.id}:${filmId}`);
   invalidateUserCatalogs(user.id);

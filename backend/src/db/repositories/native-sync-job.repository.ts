@@ -185,6 +185,14 @@ export function hasNativeDiaryJobBetween(userId: string, imdbId: string, from: s
   return row !== undefined;
 }
 
+/** Whether a Diary Entry of this film has yet to be written for the member by a job of this queue. */
+export function diaryEntryOnItsWay(userId: string, imdbId: string): boolean {
+  const row = getDb()
+    .prepare(`SELECT 1 FROM native_sync_jobs WHERE user_id = ? AND imdb_id = ? AND kind = 'diary' AND held_for IS NULL AND status IN ('pending', 'processing') LIMIT 1`)
+    .get(userId, imdbId);
+  return row !== undefined;
+}
+
 /**
  * What this queue holds of a viewing, for a writer outside it: `queued` while a job has yet to
  * write it, `written` once one did, `none` otherwise. The same viewing is a diary job of that

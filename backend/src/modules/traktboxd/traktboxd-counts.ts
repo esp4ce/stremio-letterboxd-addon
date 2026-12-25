@@ -16,10 +16,11 @@ export type FollowCount = 'handovers' | 'refused' | 'viewings' | 'written' | 'dr
 
 /**
  * What is counted of Catch-Up here: plans taken (`plansHeld`), writes made by kind, skipped and
- * failed, runs finished and stopped, and the turns of the worker a run could not use because
+ * failed, the Ratings dropped from a run as its member turned their writing off
+ * (`ratingsDropped`), runs finished and stopped, and the turns of the worker a run could not use because
  * Catch-Up was not open (`turnsHeld`).
  */
-export type CatchUpCount = 'plansHeld' | 'diaryEntries' | 'watchFlags' | 'skipped' | 'failed' | 'runsFinished' | 'runsStopped' | 'turnsHeld';
+export type CatchUpCount = 'plansHeld' | 'diaryEntries' | 'watchFlags' | 'ratings' | 'ratingsDropped' | 'skipped' | 'failed' | 'runsFinished' | 'runsStopped' | 'turnsHeld';
 
 /** What one window counted. Numbers under fixed names only: never a member, a film or a day. */
 export interface TraktboxdWindow {

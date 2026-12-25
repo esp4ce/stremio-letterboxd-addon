@@ -96,7 +96,9 @@ const catchUpStateSchema = z.object({
       endedAt: z.string().max(40).optional(),
       diaryEntries: countSchema,
       watchFlags: countSchema,
-      written: z.object({ diaryEntries: countSchema, watchFlags: countSchema }),
+      // Told of a Catch-Up whose plan held Ratings.
+      ratings: countSchema.optional(),
+      written: z.object({ diaryEntries: countSchema, watchFlags: countSchema, ratings: countSchema.optional() }),
       skipped: countSchema,
       failed: countSchema,
       dropped: countSchema,
@@ -112,6 +114,8 @@ const catchUpStateSchema = z.object({
       plays: countSchema,
       diaryEntries: countSchema,
       watchFlags: countSchema,
+      // The Ratings it would write, for a member who turned on the writing of their Trakt ratings: how many, how many of them mark a film watched that nothing else of the plan does, and how many ratings are left as they are.
+      ratings: z.object({ toWrite: countSchema, markedWatched: countSchema, left: countSchema }).optional(),
       leftAside: z.record(z.string().min(1).max(40), countSchema),
       absent: z.array(namedFilmSchema).max(50_000),
       // The plays left aside for want of an IMDb id, by what Trakt calls their films; absent from a service that does not list them.
