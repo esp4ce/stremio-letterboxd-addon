@@ -1,5 +1,5 @@
 import { applyWatchFlag } from '../watched-library/watched-library.service.js';
-import { findMemberById, getUserPreferences } from '../../db/repositories/user.repository.js';
+import { findMemberById, getUserPreferences, type Member } from '../../db/repositories/user.repository.js';
 import { findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
 import {
   claimNextJob,
@@ -19,7 +19,9 @@ import { resolveFilmForWrite, ResolverUnavailableError } from './film-resolver.j
 import { UpstreamError } from '../letterboxd/letterboxd.client.js';
 import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { trackEvent } from '../../lib/metrics.js';
+import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
 import { createChildLogger } from '../../lib/logger.js';
+import { countFollow, type FollowCount } from '../traktboxd/traktboxd-counts.js';
 import { hasDiaryEntryOn } from '../stremio/action/diary-entry.js';
 import { noteDiaryEntryWritten } from '../traktboxd/catch-up-run.js';
 
@@ -79,6 +81,13 @@ async function runJob(job: NativeSyncJob): Promise<'done' | 'dropped'> {
 
   if (job.kind === 'watch_flag' && hasDiaryJob(job.userId, job.imdbId, job.localDate)) return 'done';
 
+  // The client library logs each film it looks up, by id and by name, with the member it asks for:
+  // a viewing Follow handed over is written with none of it logged, as a Catch-Up is.
+  return job.source === 'follow' ? withoutClientLogs(() => writeJob(job, user)) : writeJob(job, user);
+}
+
+/** Makes the write of a job whose member may be written for: the film is found, then flagged or logged. */
+async function writeJob(job: NativeSyncJob, user: Member): Promise<'done'> {
   const client = await createClientForUser(user);
   let film: { letterboxdFilmId: string } | null;
   try {
@@ -111,15 +120,27 @@ async function runJob(job: NativeSyncJob): Promise<'done' | 'dropped'> {
   return 'done';
 }
 
+/**
+ * Whose job a line of the log is about. A viewing Follow handed over names no member: what is
+ * written for Traktboxd is logged without an account, and counted instead. Any other job is
+ * logged with its account, as it ever was.
+ */
+const logged = (job: NativeSyncJob): { source: 'follow' } | { userId: string } => (job.source === 'follow' ? { source: 'follow' } : { userId: job.userId });
+
 export async function processNextJob(now: Date = new Date()): Promise<'idle' | 'processed'> {
   const job = claimNextJob(now);
   if (!job) return 'idle';
+  /** Counts what became of a viewing of Follow's; nothing for any other job. */
+  const count = (what: FollowCount) => {
+    if (job.source === 'follow') countFollow(what);
+  };
 
   try {
     const outcome = await runJob(job);
     if (outcome === 'dropped') deleteJob(job.id);
     else markDone(job.id);
-    logger.info({ userId: job.userId, outcome }, 'Native sync job finished');
+    count(outcome === 'dropped' ? 'dropped' : 'written');
+    logger.info({ ...logged(job), outcome }, 'Native sync job finished');
   } catch (err) {
     const failure = classify(err);
     // A Follow viewing was taken while the session was live: the member is not there to do it again,
@@ -128,12 +149,16 @@ export async function processNextJob(now: Date = new Date()): Promise<'idle' | '
       if (now.getTime() - new Date(job.queuedAt).getTime() > SESSION_GIVE_UP_MS) {
         markFailed(job.id, 'session_expired_given_up');
         trackEvent('native_sync_failed', job.userId, { reason: 'session_expired_given_up' });
-        logger.warn({ userId: job.userId, reason: 'session_expired_given_up' }, 'Native sync job failed');
+        count('failed');
+        logger.warn({ ...logged(job), reason: 'session_expired_given_up' }, 'Native sync job failed');
         return 'processed';
       }
       scheduleRetryKeepingAttempts(job.id, new Date(now.getTime() + SESSION_RETRY_MS), WAITING_FOR_SESSION);
       // Said once, when it starts to wait: it is tried every hour for up to 30 days.
-      if (job.lastError !== WAITING_FOR_SESSION) logger.warn({ userId: job.userId, reason: WAITING_FOR_SESSION }, 'Follow viewing waits for the Letterboxd session');
+      if (job.lastError !== WAITING_FOR_SESSION) {
+        count('waiting');
+        logger.warn({ ...logged(job), reason: WAITING_FOR_SESSION }, 'Follow viewing waits for the Letterboxd session');
+      }
       return 'processed';
     }
     const outage = failure instanceof RetryableError && failure.reason === 'entitlement_unavailable';
@@ -152,11 +177,13 @@ export async function processNextJob(now: Date = new Date()): Promise<'idle' | '
       const at = new Date(now.getTime() + delay);
       if (outage) scheduleRetryKeepingAttempts(job.id, at, failure.reason);
       else scheduleRetry(job.id, at, failure.reason);
-      logger.warn({ userId: job.userId, reason: failure.reason, attempt: job.attempts }, 'Native sync job will retry');
+      count('retried');
+      logger.warn({ ...logged(job), reason: failure.reason, attempt: job.attempts }, 'Native sync job will retry');
     } else {
       markFailed(job.id, failure.reason);
       trackEvent('native_sync_failed', job.userId, { reason: failure.reason });
-      logger.warn({ userId: job.userId, reason: failure.reason }, 'Native sync job failed');
+      count('failed');
+      logger.warn({ ...logged(job), reason: failure.reason }, 'Native sync job failed');
     }
   }
   return 'processed';

@@ -11,6 +11,7 @@ import { isValidTimeZone, SAME_VIEWING_MS } from '../native-sync/job-rules.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 import { catchUpReadingResult, dropCatchUpReading, startCatchUpReading } from './catch-up-reading.js';
 import { catchUpRunState, heldCatchUpPlan, takeCatchUpPlan } from './catch-up-run.js';
+import { countFollow } from './traktboxd-counts.js';
 import { traktUnlinkOnItsWay } from './trakt-unlinks-due.js';
 
 /** The Stremboxd Account in the body, not the URL: request URLs are logged, account ids never are. */
@@ -107,12 +108,17 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
     const body = viewingsBodySchema.safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
     const user = findUserById(body.data.accountId);
-    if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return { status: 'refused', reason: 'no-trakt-identity' };
+    // A refusal is counted, with nothing of who was refused.
+    const refused = (reason: 'no-trakt-identity' | 'not-supporter' | 'letterboxd-session-expired') => {
+      countFollow('refused');
+      return { status: 'refused', reason };
+    };
+    if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return refused('no-trakt-identity');
     const { entitled, trustworthy } = await getEntitlementStatus(user.id);
     // A "no" billing did not confirm is not a refusal: the service tries again.
     if (!entitled && !trustworthy) return reply.status(503).send({ error: 'Supporter access unavailable' });
-    if (!entitled) return { status: 'refused', reason: 'not-supporter' };
-    if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
+    if (!entitled) return refused('not-supporter');
+    if (letterboxdSessionExpired(user)) return refused('letterboxd-session-expired');
     const queuedAt = new Date().toISOString();
     getDb().transaction(() => {
       for (const viewing of body.data.viewings) {
@@ -124,6 +130,8 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
         enqueueJob({ userId: user.id, imdbId: viewing.imdbId, kind: 'diary', localDate: viewing.localDate, occurredAt: viewing.watchedAt, source: 'follow', queuedAt });
       }
     })();
+    countFollow('handovers');
+    countFollow('viewings', body.data.viewings.length);
     return { status: 'accepted' };
   });
 

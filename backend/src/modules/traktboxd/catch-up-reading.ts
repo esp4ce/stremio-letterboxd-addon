@@ -241,7 +241,8 @@ function fail(reading: Reading, failure: CatchUpReadingFailure): void {
   reading.asked.clear();
   reading.toLookUp = [];
   reading.absent = [];
-  logger.info({ userId: reading.userId, failure }, 'Catch-Up reading failed');
+  // Why, and nothing of the member.
+  logger.info({ failure }, 'Catch-Up reading failed');
 }
 
 /** Whether a read was told to wait rather than failed: upstream's rate limit, or no slot left by members' requests. */
@@ -285,10 +286,10 @@ export async function runCatchUpReadingStep(): Promise<boolean> {
     else {
       reading.retryAt = Date.now() + RETRY_AFTER_FAILURE_MS;
       // Told to wait: the reading takes the read up again later, and nothing is held against it.
-      if (toldToWait(err)) logger.debug({ userId: reading.userId }, 'Catch-Up reading step told to wait');
+      if (toldToWait(err)) logger.debug({}, 'Catch-Up reading step told to wait');
       else {
         // Class and status only: an upstream error names the path asked, and a lookup's path is a film.
-        logger.warn({ userId: reading.userId, err: err instanceof Error ? err.name : 'unknown', ...(err instanceof UpstreamError && { status: err.status }) }, 'Catch-Up reading step failed');
+        logger.warn({ err: err instanceof Error ? err.name : 'unknown', ...(err instanceof UpstreamError && { status: err.status }) }, 'Catch-Up reading step failed');
         if (++reading.failedReads >= MAX_FAILED_READS) fail(reading, 'letterboxd-unavailable');
       }
     }
