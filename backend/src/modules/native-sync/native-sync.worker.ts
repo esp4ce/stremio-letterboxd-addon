@@ -1,5 +1,5 @@
 import { applyWatchFlag } from '../watched-library/watched-library.service.js';
-import { findMemberById, getUserPreferences } from '../../db/repositories/user.repository.js';
+import { findMemberById, getUserPreferences, type Member } from '../../db/repositories/user.repository.js';
 import { findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
 import {
   claimNextJob,
@@ -19,6 +19,7 @@ import { resolveFilmForWrite, ResolverUnavailableError } from './film-resolver.j
 import { UpstreamError } from '../letterboxd/letterboxd.client.js';
 import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { trackEvent } from '../../lib/metrics.js';
+import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { countFollow, type FollowCount } from '../traktboxd/traktboxd-counts.js';
 import { hasDiaryEntryOn } from '../stremio/action/diary-entry.js';
@@ -80,6 +81,13 @@ async function runJob(job: NativeSyncJob): Promise<'done' | 'dropped'> {
 
   if (job.kind === 'watch_flag' && hasDiaryJob(job.userId, job.imdbId, job.localDate)) return 'done';
 
+  // The client library logs each film it looks up, by id and by name, with the member it asks for:
+  // a viewing Follow handed over is written with none of it logged, as a Catch-Up is.
+  return job.source === 'follow' ? withoutClientLogs(() => writeJob(job, user)) : writeJob(job, user);
+}
+
+/** Makes the write of a job whose member may be written for: the film is found, then flagged or logged. */
+async function writeJob(job: NativeSyncJob, user: Member): Promise<'done'> {
   const client = await createClientForUser(user);
   let film: { letterboxdFilmId: string } | null;
   try {
