@@ -36,22 +36,29 @@ const ratingSchema = z.object({ imdbId: z.string().regex(/^tt\d{1,10}$/), rating
 const ratingsBodySchema = bodySchema.extend({ ratings: z.array(ratingSchema).min(1).max(500) }).strict();
 
 /** The films a Catch-Up preview asks about: those of the member's Trakt history, each once. */
-const readingBodySchema = bodySchema.extend({ imdbIds: z.array(z.string().regex(/^tt\d{1,10}$/)).max(50_000) }).strict();
+/**
+ * And, for a member who turned on the writing of their Trakt ratings, every rating they hold on
+ * Trakt, one a film: the reading then says which of them a Rating would be written for. Such a
+ * body is a few megabytes of JSON, more than a body is allowed by default.
+ */
+const READING_BODY_LIMIT = 8 * 1024 * 1024;
+const readingBodySchema = bodySchema.extend({ imdbIds: z.array(z.string().regex(/^tt\d{1,10}$/)).max(50_000), ratings: z.array(ratingSchema).min(1).max(50_000).optional() }).strict();
 const readingResultBodySchema = bodySchema.extend({ readingId: z.string().min(1).max(64) }).strict();
 const readingDropBodySchema = bodySchema.strict();
 
-/** One write of an approved Catch-Up plan: a Diary Entry on its day with its Rewatch mark, or a film's Watch Flag. */
+/** One write of an approved Catch-Up plan: a Diary Entry on its day with its Rewatch mark, a film's Watch Flag, or a film's Rating from the Trakt rating set at that moment. */
 const plannedWriteSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('diary-entry'), imdbId: z.string().regex(/^tt\d{1,10}$/), watchedAt: z.iso.datetime(), localDate: z.iso.date(), rewatch: z.boolean() }).strict(),
   z.object({ kind: z.literal('watch-flag'), imdbId: z.string().regex(/^tt\d{1,10}$/) }).strict(),
+  z.object({ kind: z.literal('rating'), imdbId: z.string().regex(/^tt\d{1,10}$/), rating: z.number().int().min(1).max(10), ratedAt: z.iso.datetime() }).strict(),
 ]);
 /** The plan a member approved, in the order it is to be written, named by the id of the preview they were shown. */
 /**
- * The most writes a plan holds: the 2,000 Diary Entries a Catch-Up writes at most, and a Watch Flag
- * for each film a preview can ask about, with room to spare. Such a plan is a few megabytes of
- * JSON, more than a body is allowed by default.
+ * The most writes a plan holds: the 2,000 Diary Entries a Catch-Up writes at most, a Watch Flag
+ * for each film a preview can ask about, and a Rating for each rating it can send, with room to
+ * spare. Such a plan is several megabytes of JSON, more than a body is allowed by default.
  */
-const MOST_PLANNED_WRITES = 60_000;
+const MOST_PLANNED_WRITES = 110_000;
 const PLAN_BODY_LIMIT = 8 * 1024 * 1024;
 const planBodySchema = bodySchema.extend({ runId: z.string().min(1).max(64), readingToken: z.string().min(1).max(64), writes: z.array(plannedWriteSchema).min(1).max(MOST_PLANNED_WRITES) }).strict();
 const runBodySchema = bodySchema.strict();
@@ -166,16 +173,17 @@ export async function traktboxdServiceRoutes(app: FastifyInstance) {
 
   /**
    * Starts a reading of what Letterboxd holds for a member about these films, for a Catch-Up
-   * preview: their Diary Entries and Watch Flags, and the films Letterboxd does not have. Answered
+   * preview: their Diary Entries and Watch Flags, the films Letterboxd does not have, and, when
+ * their Trakt ratings come with it, which of them a Rating would be written for. Answered
    * at once: the background worker reads it, and nothing of it is stored.
    */
-  app.post('/internal/traktboxd/catch-up/reading', { config: { rateLimit: false } }, async (request, reply) => {
+  app.post('/internal/traktboxd/catch-up/reading', { config: { rateLimit: false }, bodyLimit: READING_BODY_LIMIT }, async (request, reply) => {
     const body = readingBodySchema.safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'Invalid body' });
     const user = findUserById(body.data.accountId);
     if (!user || !isMember(user) || findTraktIdentityOfUser(user.id) === null) return { status: 'refused', reason: 'no-trakt-identity' };
     if (letterboxdSessionExpired(user)) return { status: 'refused', reason: 'letterboxd-session-expired' };
-    return { status: 'started', readingId: startCatchUpReading(user, body.data.imdbIds) };
+    return { status: 'started', readingId: startCatchUpReading(user, body.data.imdbIds, body.data.ratings) };
   });
 
   /** Where a reading stands, and what it read once it is done. */

@@ -8,6 +8,8 @@ import { getImdbId } from '../stremio/catalog.service.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
 import { UpstreamError } from '../letterboxd/letterboxd.client.js';
 import { createChildLogger } from '../../lib/logger.js';
+import { writtenTraktRatings } from '../../db/repositories/traktboxd-rating.repository.js';
+import { decideRating } from './rating-decision.js';
 
 const logger = createChildLogger('traktboxd-catch-up-reading');
 
@@ -25,7 +27,12 @@ interface Reading {
   /** The films asked about, in the order asked. */
   asked: Set<string>;
   /** What is known so far of each film asked about; a film not met yet has no entry. */
-  films: Map<string, { diaryDates: Set<string>; watched: boolean }>;
+  films: Map<string, { diaryDates: Set<string>; watched: boolean; rating?: number }>;
+  /**
+   * The Trakt ratings sent with the films, on Trakt's scale, by film: the member turned on the
+   * writing of their Trakt ratings. Null when none came: nothing is then read or said of Ratings.
+   */
+  ratings: Map<string, number> | null;
   /**
    * What is being read: the member's diary, then the films they flagged watched, then, one by one,
    * the films asked about that neither named, to tell those Letterboxd does not have.
@@ -75,10 +82,13 @@ function dropOldReadings(): void {
 }
 
 /** Starts a reading of a member's Letterboxd account, in place of the one they had; the worker reads it. */
-export function startCatchUpReading(member: Member, imdbIds: string[]): string {
+export function startCatchUpReading(member: Member, imdbIds: string[], ratings?: Array<{ imdbId: string; rating: number }>): string {
   dropOldReadings();
   const userId = member.id;
-  const reading: Reading = { id: randomUUID(), userId, letterboxdId: member.letterboxd_id, asked: new Set(imdbIds), films: new Map(), phase: 'diary', cursor: undefined, toLookUp: [], absent: [], retryAt: 0, startedAt: Date.now(), failedReads: 0 };
+  // A film rated on Trakt and never played there is asked about like the others.
+  const rated = ratings ? new Map(ratings.map((one) => [one.imdbId, one.rating])) : null;
+  const asked = new Set([...imdbIds, ...(rated?.keys() ?? [])]);
+  const reading: Reading = { id: randomUUID(), userId, letterboxdId: member.letterboxd_id, asked, films: new Map(), ratings: rated, phase: 'diary', cursor: undefined, toLookUp: [], absent: [], retryAt: 0, startedAt: Date.now(), failedReads: 0 };
   readings.set(userId, reading);
   return reading.id;
 }
@@ -109,7 +119,8 @@ export type CatchUpReadingResult =
   | { status: 'reading'; step: 'diary' | 'watched' | 'films'; filmsLeft?: number }
   | { status: 'failed'; reason: CatchUpReadingFailure }
   // With the token of the reading: the plan of a preview computed from it is taken with that token only.
-  | { status: 'done'; films: Array<{ imdbId: string; diaryDates: string[]; watched: boolean }>; absent: string[]; readingToken: string };
+  // `ratingsToWrite`: of the films whose Trakt rating was sent, those a Rating would be written for now; absent when no rating was sent.
+  | { status: 'done'; films: Array<{ imdbId: string; diaryDates: string[]; watched: boolean }>; absent: string[]; readingToken: string; ratingsToWrite?: string[] };
 
 /**
  * The token of a reading that was read whole: given to the service with what was read, and asked
@@ -155,7 +166,21 @@ export function catchUpReadingResult(userId: string, readingId: string): CatchUp
     const held = reading.films.get(imdbId);
     return held ? [{ imdbId, diaryDates: [...held.diaryDates].sort(), watched: held.watched }] : [];
   });
-  return { status: 'done', films, absent: reading.absent, readingToken: tokenOfCatchUpReading(userId, reading.letterboxdId) };
+  return { status: 'done', films, absent: reading.absent, readingToken: tokenOfCatchUpReading(userId, reading.letterboxdId), ...(reading.ratings !== null && { ratingsToWrite: ratingsToWrite(reading, reading.ratings) }) };
+}
+
+/**
+ * The films whose Trakt rating would be written as a Rating now, by the rule a Rating is written
+ * by: from the Rating each film was read to hold, and from what was written from Trakt for it. A
+ * film Letterboxd does not have gets none. The member's own Ratings are told to nobody: only which
+ * films would get one.
+ */
+function ratingsToWrite(reading: Reading, ratings: Map<string, number>): string[] {
+  const written = writtenTraktRatings(reading.userId);
+  const absent = new Set(reading.absent);
+  return [...ratings].flatMap(([imdbId, wanted]) =>
+    !absent.has(imdbId) && decideRating(reading.films.get(imdbId)?.rating, { written: written.get(imdbId) ?? null, writing: null }, wanted).outcome === 'write' ? [imdbId] : [],
+  );
 }
 
 /** What the reading holds of a film asked about, or null for any other film: nothing is kept of those. */
@@ -186,7 +211,12 @@ async function readWatchedPage(reading: Reading, client: MemberClient, user: Mem
   const page = await client.getFilms({ member: user.letterboxd_id, memberRelationship: 'Watched', perPage: PAGE_SIZE, ...(reading.cursor !== undefined && { cursor: reading.cursor }) });
   for (const film of page.items) {
     const held = heldOf(reading, film);
-    if (held) held.watched = true;
+    if (!held) continue;
+    held.watched = true;
+    // The member's Rating of the film, read only when Trakt ratings came with the reading. A film
+    // that holds a Rating is among those flagged watched: Letterboxd marks it so.
+    const rating = (film as { relationships?: Array<{ relationship?: { rating?: number } }> }).relationships?.[0]?.relationship?.rating;
+    if (reading.ratings !== null && rating !== undefined) held.rating = rating;
   }
   reading.cursor = page.cursor || undefined;
   if (reading.cursor !== undefined) return;
@@ -238,6 +268,7 @@ function fail(reading: Reading, failure: CatchUpReadingFailure): void {
   reading.phase = 'failed';
   reading.failure = failure;
   reading.films.clear();
+  reading.ratings = null;
   reading.asked.clear();
   reading.toLookUp = [];
   reading.absent = [];
