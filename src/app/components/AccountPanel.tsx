@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import ConfirmDialog from "./ConfirmDialog";
 import { LetterboxdSignIn } from "./LetterboxdSignIn";
+import { UnlinkEffects } from "./UnlinkEffects";
 import { accountChangeMessage, deleteAccount, PORTAL_URL, unlinkIdentity } from "../../lib/stremboxd-account";
 import { UnseenAccountError, type UnseenIdentity, type UnseenSession } from "../../lib/unseen-session";
 import type { LinkPlatform } from "./usePlatformLink";
@@ -10,7 +11,7 @@ import type { LinkPlatform } from "./usePlatformLink";
 /*
  * The Accounts tab of the settings, the same on Stremboxd and on Unseen: this file is copied
  * as it is between the two sites (stremio-letterboxd-addons and unseen-core/web), like
- * SupporterOffer. Change both.
+ * SupporterOffer, and UnlinkEffects goes with it. Change both.
  */
 
 type Provider = UnseenIdentity["provider"];
@@ -20,35 +21,6 @@ const PROVIDERS: ReadonlyArray<{ provider: Provider; name: string; platform?: Li
   { provider: "nuvio", name: "Nuvio", platform: "Nuvio" },
   { provider: "letterboxd", name: "Letterboxd" },
 ];
-
-/** What unlinking each platform does, said before the member confirms. */
-const UNLINK_EFFECTS: Record<Provider, ReactNode> = {
-  letterboxd: (
-    <>
-      <p>Your Letterboxd account is unlinked and the access Stremboxd kept for it is erased.</p>
-      <p>
-        The Stremboxd addon installed in Stremio stops serving your Letterboxd catalogs until you link a Letterboxd account again. Your
-        account, its settings and your supporter access stay.
-      </p>
-    </>
-  ),
-  stremio: (
-    <>
-      <p>Unseen first puts your Stremio addons back exactly as they were before it (Restore), then forgets your Stremio access and its copy of your library.</p>
-      <p>
-        If the Restore fails, nothing is unlinked. If Stremio no longer lets Unseen in, Stremio is unlinked anyway and the addons Unseen
-        changed (&quot;· Unseen&quot; ones included) show nothing: remove and reinstall them in Stremio, or link Stremio again in Unseen
-        first to have them put back.
-      </p>
-    </>
-  ),
-  nuvio: (
-    <>
-      <p>Unseen first puts back the addons, names and home rows it changed in Nuvio (Restore), then signs out of Nuvio and forgets your Nuvio access.</p>
-      <p>If the Restore fails, nothing is unlinked.</p>
-    </>
-  ),
-};
 
 const ROW = "flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-control bg-raised px-4 py-3.5";
 /** The panel's buttons: filled, without an outline, a step lighter than the row they sit on. */
@@ -223,7 +195,7 @@ export function AccountPanel({
         onConfirm={() => void confirm()}
         onClose={() => !busy && setConfirming(null)}
       >
-        {confirming?.kind === "unlink" && UNLINK_EFFECTS[confirming.provider]}
+        {confirming?.kind === "unlink" && <UnlinkEffects session={session} provider={confirming.provider} />}
       </ConfirmDialog>
 
       <ConfirmDialog

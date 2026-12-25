@@ -1,5 +1,6 @@
 import { getDb } from '../index.js';
 import { dropUnwrittenFollowJobs } from './native-sync-job.repository.js';
+import { forgetTraktUnlink } from './trakt-unlink.repository.js';
 
 /** A platform whose account can sign a member in to their Stremboxd Account. */
 export type IdentityProvider = 'letterboxd' | 'stremio' | 'nuvio';
@@ -86,6 +87,10 @@ export function claimTraktIdentity(userId: string, traktUserId: string): 'linked
     // A new link starts afresh: a viewing Follow handed over under an earlier one, still unwritten
     // because its write failed as the member unlinked, is not written under this one.
     dropUnwrittenFollowJobs(userId);
+    // And nothing is left to unlink of an earlier one: the Traktboxd service, which makes the link
+    // and then says so here, holds the new one in its place. An unlink it could not be reached
+    // for, still due under this account, would now undo the link just made.
+    forgetTraktUnlink(userId);
     db.prepare("INSERT INTO identities (user_id, provider, provider_user_id) VALUES (?, 'trakt', ?)").run(userId, traktUserId);
     return 'linked';
   })();

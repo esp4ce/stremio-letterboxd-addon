@@ -37,6 +37,7 @@ export const polarConfig = {
   server: config.POLAR_SERVER,
   frontendUrl: config.FRONTEND_URL,
   unseenSiteUrl: config.UNSEEN_SITE_URL,
+  traktboxdSiteUrl: config.TRAKTBOXD_SITE_URL,
 } as const;
 
 /** Optional integration: unset means billing routes return 503 and entitlement resolves to false. */
@@ -62,6 +63,7 @@ export interface ResolvedPolarConfig {
   server: 'production' | 'sandbox';
   frontendUrl: string;
   unseenSiteUrl: string;
+  traktboxdSiteUrl: string;
 }
 
 /** Throws if Polar isn't configured — callers must check `isPolarConfigured` first. */

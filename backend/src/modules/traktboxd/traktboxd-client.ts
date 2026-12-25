@@ -18,10 +18,15 @@ export class TraktboxdUnavailableError extends Error {
  * for longer than any other call: the service may itself wait on Trakt twice before it answers,
  * for a key renewal under way and then for the revocation, up to 10 s each. So is the approval of
  * a Catch-Up: the service asks this backend who the member is, hands it the whole plan, and asks
- * where the run stands when that answer was lost, up to 10 s, 30 s and 10 s. Kept together so a
- * test can shorten them rather than wait for real.
+ * where the run stands when that answer was lost, up to 10 s, 30 s and 10 s. Unlinking Trakt as
+ * Letterboxd is unlinked, or as two accounts are merged, is the exception: the member waits on a
+ * page, the service is asked again on the clock when it did not answer, and so it is waited for a
+ * short while only, for all the ids asked together. Whether Follow and Catch-Up are open is asked
+ * for a page of the Traktboxd site, which waits 5 s for this backend and takes no answer for one
+ * published before it: the service is waited for less than that. Kept together so a test can
+ * shorten them rather than wait for real.
  */
-export const traktboxdWaits = { call: 15_000, unlink: 30_000, approve: 60_000 };
+export const traktboxdWaits = { call: 15_000, unlink: 30_000, unlinkWithLetterboxd: 5_000, unlinkWithMerge: 5_000, approve: 60_000, status: 3_000 };
 
 /** Posts to the service and returns its answer, checked against `schema`. Throws TraktboxdUnavailableError, and nothing else. */
 async function callTraktboxd<T>(path: string, body: unknown, schema: z.ZodType<T>, waitMs: number = traktboxdWaits.call): Promise<T> {
@@ -174,9 +179,10 @@ const unlinkSchema = z.object({ status: z.literal('unlinked') });
 /**
  * Has the service unlink a member: it revokes their Trakt key and deletes it with everything it
  * keeps for them. Answered the same when it held nothing of them, so asking again is harmless.
+ * `waitMs`: how long it is waited for, when that is not as long as an unlinking usually is.
  */
-export async function unlinkTrakt(accountId: string): Promise<void> {
-  await callTraktboxd('/unlink', { accountId }, unlinkSchema, traktboxdWaits.unlink);
+export async function unlinkTrakt(accountId: string, waitMs: number = traktboxdWaits.unlink): Promise<void> {
+  await callTraktboxd('/unlink', { accountId }, unlinkSchema, waitMs);
 }
 
 const followChangeSchema = z.union([z.object({ status: z.literal('done'), follow: followStateSchema }), z.object({ status: z.literal('refused'), reason: z.enum(['not-linked']) })]);
@@ -226,4 +232,42 @@ const approvalSchema = z.union([
  */
 export function approveCatchUp(accountId: string, previewId: string, choice?: (typeof CATCH_UP_CHOICES)[number]): Promise<z.infer<typeof approvalSchema>> {
   return callTraktboxd('/catch-up/approve', { accountId, previewId, ...(choice !== undefined && { choice }) }, approvalSchema, traktboxdWaits.approve);
+}
+
+/** What the service says of Follow, or of Catch-Up, for everyone; `unknown` when it did not say. */
+export type TraktboxdOpening = 'open' | 'closed' | 'unknown';
+
+/** Whether Follow and Catch-Up are open for everyone, each apart. */
+export interface TraktboxdOpenings {
+  follow: TraktboxdOpening;
+  catchUp: TraktboxdOpening;
+}
+
+/** Only the service's own "open" or "closed" is taken: anything else is not its word. */
+const openingOf = (said: unknown): TraktboxdOpening => (said === 'open' || said === 'closed' ? said : 'unknown');
+
+/**
+ * Asks the service whether Follow and Catch-Up are open for everyone: its two switches, and
+ * nothing of any member. Asked afresh each time, and nothing is kept here, so that whoever must
+ * know before acting asks this. Never throws, and never says "open" by itself: a service that is
+ * not set up, cannot be reached, takes longer than `waitMs`, has no such route (one published
+ * before this backend), fails, or answers anything but its two words leaves what it did not say
+ * `unknown`, each of the two apart.
+ */
+export async function readTraktboxdOpenings(waitMs: number = traktboxdWaits.status): Promise<TraktboxdOpenings> {
+  const { url, serviceSecret } = traktboxdConfig;
+  let said: unknown = null;
+  if (url && serviceSecret) {
+    try {
+      const response = await fetch(`${url.replace(/\/+$/, '')}/status`, {
+        headers: { authorization: `Bearer ${serviceSecret}` },
+        signal: AbortSignal.timeout(waitMs),
+      });
+      if (response.ok) said = await response.json();
+    } catch {
+      // Not said: unknown below.
+    }
+  }
+  const { follow, catchUp } = (typeof said === 'object' && said !== null ? said : {}) as Record<string, unknown>;
+  return { follow: openingOf(follow), catchUp: openingOf(catchUp) };
 }

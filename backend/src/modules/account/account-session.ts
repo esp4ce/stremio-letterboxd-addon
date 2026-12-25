@@ -2,7 +2,7 @@ import type { FastifyReply } from 'fastify';
 import { signUserToken } from '../../lib/jwt.js';
 import { ENTITLED_SESSION_TTL_SECONDS } from '../../lib/entitlement.js';
 import { setUnseenSessionCookie } from '../../lib/session-cookie.js';
-import { listIdentitiesOfUser } from '../../db/repositories/identity.repository.js';
+import { findTraktIdentityOfUser, listIdentitiesOfUser } from '../../db/repositories/identity.repository.js';
 import type { User } from '../../db/repositories/user.repository.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
 
@@ -19,11 +19,16 @@ export async function startUnseenSession(reply: FastifyReply, user: User): Promi
   return token;
 }
 
-/** The Stremboxd Account as the Accounts tab of either site shows it: providers only, never an account id. */
+/**
+ * The Stremboxd Account as the Accounts tab of either site shows it: providers only, never an
+ * account id. Trakt signs nobody in and is no identity here: `traktLinked` says that the account
+ * linked it, and is left out otherwise, so that a page warns before unlinking Letterboxd, which
+ * unlinks Trakt with it.
+ */
 export async function accountView(user: User, options: { fresh?: boolean } = {}) {
   const identities = listIdentitiesOfUser(user.id).map(({ provider }) =>
     provider === 'letterboxd' && user.letterboxd_username ? { provider, username: user.letterboxd_username } : { provider },
   );
   const { entitled } = await getEntitlementStatus(user.id, options);
-  return { identities, supporter: entitled };
+  return { identities, supporter: entitled, ...(findTraktIdentityOfUser(user.id) !== null && { traktLinked: true as const }) };
 }
