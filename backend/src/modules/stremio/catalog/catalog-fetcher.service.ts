@@ -22,7 +22,7 @@ import {
   enrichMetasWithCinemeta,
 } from '../catalog.service.js';
 import type { StremioMeta } from '../catalog.service.js';
-import { getUserPreferences, findMemberById, type Member } from '../../../db/repositories/user.repository.js';
+import { getUserPreferences, findMemberById, holdsLetterboxd, type Member } from '../../../db/repositories/user.repository.js';
 import { SORT_VARIANT_KEYS } from '../stremio.service.js';
 import { trackEvent } from '../../../lib/metrics.js';
 import { callWithAppToken } from '../../../lib/app-client.js';
@@ -100,10 +100,19 @@ export async function fetchWatchlistCatalog(
       return metas;
     },
     store: (metas) => {
-      setUserCatalog(user.id, cacheKey, metas, 0, 0);
+      storeUserCatalog(user, cacheKey, metas);
       logger.info({ total: metas.length, username: user.letterboxd_username }, 'Watchlist fetched');
     },
   }));
+}
+
+/**
+ * Stores a member's catalog once it is loaded, unless Letterboxd was unlinked while it loaded:
+ * read of an account the Stremboxd Account no longer holds, it is kept for nobody, and never
+ * served to another Letterboxd account linked in its place.
+ */
+function storeUserCatalog(user: Member, cacheKey: string, metas: StremioMeta[]): void {
+  if (holdsLetterboxd(user.id, user.letterboxd_id)) setUserCatalog(user.id, cacheKey, metas, 0, 0);
 }
 
 /**
@@ -155,7 +164,7 @@ export async function fetchDiaryCatalog(
     // A film logged again on a later page keeps its first (most recent) entry.
     dedupe: true,
     store: (metas) => {
-      setUserCatalog(user.id, cacheKey, metas, 0, 0);
+      storeUserCatalog(user, cacheKey, metas);
       logger.info({ total: metas.length, username: user.letterboxd_username }, 'Diary fetched');
     },
   }));
@@ -184,7 +193,7 @@ export async function fetchFriendsCatalog(
     // A film seen in several friends' activity keeps its first (most recent) item.
     dedupe: true,
     store: (metas) => {
-      setUserCatalog(user.id, cacheKey, metas, 0, 0);
+      storeUserCatalog(user, cacheKey, metas);
       logger.info({ total: metas.length, username: user.letterboxd_username }, 'Friends activity fetched');
     },
   }));
@@ -219,7 +228,7 @@ export async function fetchListCatalog(
       return metas;
     },
     store: (metas) => {
-      setUserCatalog(user.id, cacheKey, metas, 0, 0);
+      storeUserCatalog(user, cacheKey, metas);
       logger.info({ total: metas.length, listId, username: user.letterboxd_username }, 'List fetched');
     },
   }));
@@ -266,7 +275,7 @@ export async function fetchLikedFilmsCatalog(
     },
     finalize: isShuffle ? shuffleArray : undefined,
     store: (metas) => {
-      setUserCatalog(user.id, cacheKey, metas, 0, 0);
+      storeUserCatalog(user, cacheKey, metas);
       logger.info({ total: metas.length, username: user.letterboxd_username }, 'Liked films fetched');
     },
   }));
@@ -294,7 +303,7 @@ export async function fetchWatchedByPopularity(
       for (const film of films) cacheFilmMapping(film);
       return metas;
     },
-    store: (metas) => setUserCatalog(user.id, cacheKey, metas, 0, 0),
+    store: (metas) => storeUserCatalog(user, cacheKey, metas),
   }));
 }
 
@@ -390,7 +399,7 @@ export async function fetchRecommendationsCatalog(
   }
 
   if (seeds.length === 0) {
-    recommendationCache.set(cacheKey, { metas: [] });
+    if (holdsLetterboxd(user.id, user.letterboxd_id)) recommendationCache.set(cacheKey, { metas: [] });
     return { metas: [] };
   }
 
@@ -568,7 +577,8 @@ export async function fetchRecommendationsCatalog(
     }
   }
 
-  recommendationCache.set(cacheKey, { metas });
+  // Made from a Letterboxd account unlinked meanwhile: given to who asked, kept for nobody.
+  if (holdsLetterboxd(user.id, user.letterboxd_id)) recommendationCache.set(cacheKey, { metas });
   logger.info({ total: metas.length, seeds: tmdbSeeds.length, username: user.letterboxd_username }, 'Recommendations generated');
   return { metas: metas.slice(skip, skip + CATALOG_PAGE_SIZE) };
 }

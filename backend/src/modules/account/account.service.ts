@@ -8,7 +8,8 @@ import {
 } from '../../db/repositories/identity.repository.js';
 import { deleteUser, detachLetterboxd, findUserById, type User } from '../../db/repositories/user.repository.js';
 import { listAbsorbedIds } from '../../db/repositories/account-merge.repository.js';
-import { invalidateUserCatalogs, userClientCache, watchedImdbCache } from '../../lib/cache.js';
+import { forgetCatalogsOfLetterboxd } from '../stremio/catalog/catalog-cache-keys.js';
+import { forgetLetterboxdSession } from '../stremio/user-client.service.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { forgetEntitlement } from '../billing/billing.service.js';
 import { forgetNuvioAccount, forgetStremioMember } from '../unseen/relay-client.js';
@@ -56,14 +57,14 @@ async function leaveUnseenOnNuvio(nuvioUserId: string): Promise<void> {
 }
 
 /**
- * What is kept in memory of the account's Letterboxd data: its client, its catalogs, and what was
- * being read of it for a Catch-Up preview. And a Catch-Up run approved for that Letterboxd account
+ * What is kept in memory of the account's Letterboxd data: its session, its catalogs with the
+ * recommendations made from them, its relationship to each film, and what was being read of it
+ * for a Catch-Up preview. What is stored of it went with the detachment, in the same write. And a Catch-Up run approved for that Letterboxd account
  * is stopped: it is never written to another one.
  */
 function forgetLetterboxdData(userId: string): void {
-  userClientCache.delete(userId);
-  watchedImdbCache.delete(userId);
-  invalidateUserCatalogs(userId);
+  forgetLetterboxdSession(userId);
+  forgetCatalogsOfLetterboxd(userId);
   forgetCatchUpReadingsOf(userId);
   stopCatchUpRunOfLetterboxd(userId);
 }

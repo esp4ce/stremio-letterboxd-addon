@@ -120,6 +120,15 @@ export function refreshCatalog<T>(source: CatalogSource<T>): void {
 }
 
 /**
+ * The loads under way under these keys are no longer what a request for one of them waits on:
+ * each goes on by itself, and the next request starts its own. For the catalogs of a Letterboxd
+ * account the member unlinked: another one linked in its place is never served a load of it.
+ */
+export function abandonCatalogLoads(isAbandoned: (key: string) => boolean): void {
+  for (const key of [...loads.keys()]) if (isAbandoned(key)) loads.delete(key);
+}
+
+/**
  * The full catalog currently being loaded under `key`, or undefined when none is.
  * Resolves to undefined if that load fails.
  */
