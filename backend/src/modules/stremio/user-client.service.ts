@@ -4,7 +4,7 @@ import {
   refreshAccessToken,
   UpstreamError,
 } from '../letterboxd/letterboxd.client.js';
-import { getDecryptedRefreshToken, updateUser, type Member } from '../../db/repositories/user.repository.js';
+import { getDecryptedRefreshToken, holdsLetterboxd, updateUser, type Member } from '../../db/repositories/user.repository.js';
 import { forgetSessionRejection, isSessionRejectionKept, keepSessionRejection } from '../../db/repositories/rejected-session.repository.js';
 import { createCache, userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
 import { throttled } from '../../lib/retry.js';
@@ -39,16 +39,29 @@ export async function createClientForUser(user: Member): Promise<AuthenticatedCl
   }
   cacheMetrics.tokenMisses++;
 
-  // A Board asks for dozens of catalogs at once: they all share one refresh.
-  let refresh = refreshesInFlight.get(user.id);
+  // A Board asks for dozens of catalogs at once: they all share one refresh. Of the same Letterboxd
+  // account only: one linked in place of another never waits on the other's.
+  const key = `${user.id} ${user.letterboxd_id}`;
+  let refresh = refreshesInFlight.get(key);
   if (!refresh) {
-    refresh = refreshClient(user).finally(() => refreshesInFlight.delete(user.id));
-    refreshesInFlight.set(user.id, refresh);
+    refresh = refreshClient(user).finally(() => refreshesInFlight.delete(key));
+    refreshesInFlight.set(key, refresh);
   }
   return throttledClient(await refresh);
 }
 
+/** By account and Letterboxd account. */
 const refreshesInFlight = new Map<string, Promise<AuthenticatedClient>>();
+
+/**
+ * Letterboxd left the account: its session, what was kept against it and the watched films read
+ * with it are dropped from memory. A renewal still under way puts nothing back (see refreshClient).
+ */
+export function forgetLetterboxdSession(userId: string): void {
+  userClientCache.delete(userId);
+  rejectedRefreshes.delete(userId);
+  watchedImdbCache.delete(userId);
+}
 
 // A refresh token upstream rejected stays rejected until the member signs in again, which
 // stores a new one: until then each of their requests would ask again, on the endpoint
@@ -83,10 +96,17 @@ export function isSessionKnownRejected(user: Member): boolean {
   return isKnownRejected(user) || isSessionRejectionKept(user);
 }
 
-/** Trades the member's refresh token for a new client and caches it. */
+/**
+ * Trades the member's refresh token for a new client and caches it. Upstream takes its time: when
+ * it answers, the account may no longer hold that Letterboxd account. Nothing is then stored, in
+ * the database or in memory, neither now nor when the client renews its session by itself later:
+ * the token of an unlinked account is never written back, and its client is never the one the
+ * Letterboxd account linked next is handed.
+ */
 async function refreshClient(user: Member): Promise<AuthenticatedClient> {
   if (isKnownRejected(user)) throw new SessionExpiredError(user.id);
   const refreshToken = getDecryptedRefreshToken(user);
+  const stillHeld = () => holdsLetterboxd(user.id, user.letterboxd_id);
   let tokens;
   try {
     tokens = await callTokenEndpoint('refresh_token', () => refreshAccessToken(refreshToken));
@@ -99,6 +119,7 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
       (err.body as Record<string, unknown>)['error'] === 'invalid_grant'
     ) {
       logger.warn({ userId: user.id }, 'Refresh token invalid — session expired');
+      if (!stillHeld()) throw new SessionExpiredError(user.id);
       rejectedRefreshes.set(user.id, {
         token: user.encrypted_refresh_token,
         until: Date.now() + REJECTED_REFRESH_TTL_MS,
@@ -110,11 +131,12 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
     throw err;
   }
 
+  const held = stillHeld();
   // Upstream took the session: whatever was kept against it is over, also when the token stays the same.
-  forgetSessionRejection(user.id);
+  if (held) forgetSessionRejection(user.id);
 
   // Update stored refresh token if it changed
-  if (tokens.refresh_token !== refreshToken) {
+  if (held && tokens.refresh_token !== refreshToken) {
     updateUser(user.id, {
       refreshToken: tokens.refresh_token,
       tokenExpiresAt: new Date(Date.now() + tokens.expires_in * 1000),
@@ -128,6 +150,7 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
     tokens.refresh_token,
     user.letterboxd_id,
     (newTokens) => {
+      if (!stillHeld()) return;
       updateUser(user.id, {
         refreshToken: newTokens.refresh_token,
         tokenExpiresAt: new Date(Date.now() + newTokens.expires_in * 1000),
@@ -140,7 +163,7 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
     },
   );
 
-  userClientCache.set(user.id, { client, expiresAt });
+  if (held) userClientCache.set(user.id, { client, expiresAt });
   logger.debug({ userId: user.id }, 'Token cache miss — refreshed');
 
   return client;
@@ -193,7 +216,8 @@ export async function getWatchedImdbIds(user: Member): Promise<Set<string>> {
     cursor = watched.cursor;
   } while (cursor && page < 10);
 
-  watchedImdbCache.set(user.id, { ids });
+  // Read for a Letterboxd account the member unlinked meanwhile: given to who asked, kept for nobody.
+  if (holdsLetterboxd(user.id, user.letterboxd_id)) watchedImdbCache.set(user.id, { ids });
   logger.debug({ userId: user.id, count: ids.size }, 'Watched IMDb IDs cached');
   return ids;
 }

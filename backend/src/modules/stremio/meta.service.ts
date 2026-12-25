@@ -1,6 +1,7 @@
 import { AuthenticatedClient, LetterboxdFilm } from '../letterboxd/letterboxd.client.js';
 import type { PublicFilmClient } from '../../lib/app-client.js';
 import { createChildLogger } from '../../lib/logger.js';
+import { holdsLetterboxd, letterboxdIdHeldBy } from '../../db/repositories/user.repository.js';
 import { filmLogsDropped } from '../../lib/catalog-client-setup.js';
 import { Coalescer, communityRatingCache, cinemetaCache, cinemetaRawCache, cinemetaMissCache, filmReviewsCache, filmLookupCache, userRatingCache } from '../../lib/cache.js';
 import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
@@ -383,7 +384,11 @@ export async function getFilmRatingData(
     }
   }
 
-  const coalesceKey = `${userId ?? 'anon'}:${letterboxdFilmId}`;
+  // The Letterboxd account the member's relationship is read of: one linked in place of another
+  // never waits on a reading of the other, and a reading that ends after Letterboxd was unlinked
+  // is kept for nobody.
+  const letterboxdId = userId ? letterboxdIdHeldBy(userId) : null;
+  const coalesceKey = `${userId ?? 'anon'}:${letterboxdId ?? ''}:${letterboxdFilmId}`;
   return ratingCoalescer.run(coalesceKey, async () => {
     // Double-check cache after coalesce
     if (userId && !force) {
@@ -413,8 +418,8 @@ export async function getFilmRatingData(
       communityRatings: rating.communityRatings,
     });
 
-    // Cache if userId provided
-    if (userId) {
+    // Cache if userId provided, and their Letterboxd account is still the one that was read
+    if (userId && letterboxdId !== null && holdsLetterboxd(userId, letterboxdId)) {
       userRatingCache.set(`rating:${userId}:${letterboxdFilmId}`, rating);
     }
 
