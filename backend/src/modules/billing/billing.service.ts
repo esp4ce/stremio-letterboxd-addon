@@ -10,7 +10,7 @@ import {
   getCustomerState,
   type CheckoutOffer,
 } from '../../lib/polar.js';
-import { isSupporter } from '../../lib/entitlement.js';
+import { isFounder, isSupporter } from '../../lib/entitlement.js';
 import { listAbsorbedIds } from '../../db/repositories/account-merge.repository.js';
 import { createCache } from '../../lib/cache.js';
 
@@ -60,8 +60,8 @@ export class FounderUnavailableError extends Error {
   }
 }
 
-/** Where Polar sends the member back to: Stremboxd's settings, Unseen's setup page, the Accounts tab of either, or the Traktboxd site. */
-export type BillingReturn = 'configure' | 'unseen' | 'account' | 'unseen-account' | 'traktboxd';
+/** Where Polar sends the member back to: Stremboxd's settings, Unseen's setup page, the Accounts tab of either, or the Traktboxd site: its home after a checkout, the account tab of the member's page after the portal. */
+export type BillingReturn = 'configure' | 'unseen' | 'account' | 'unseen-account' | 'traktboxd' | 'traktboxd-account';
 
 export async function startCheckout(user: User, offer: CheckoutOffer = 'supporter', returnTo: BillingReturn = 'configure'): Promise<string> {
   if (offer === 'founder') {
@@ -106,6 +106,7 @@ const MIN_POLAR_CALL_INTERVAL_MS = 5 * 1000;
 
 interface EntitlementEntry {
   entitled: boolean;
+  founder: boolean;
   /** False when `entitled` is a degraded fallback (Polar failed), not a genuine answer. */
   trustworthy: boolean;
   /** Last successful Polar answer (0 if never). */
@@ -116,6 +117,8 @@ interface EntitlementEntry {
 
 export interface EntitlementStatus {
   entitled: boolean;
+  /** Whether that access is a Founder's, paid once; a Supporter by subscription only is not one. */
+  founder: boolean;
   /**
    * False means `entitled: false` is not a confirmed "no" from Polar, just a
    * fallback after a failed lookup. Check this before a destructive action
@@ -149,10 +152,10 @@ export function forgetEntitlement(userId: string): void {
  * Supporter access of the account, or of any account merged into it: Polar keeps each one's
  * subscription under its own external id.
  */
-async function isAnySupporter(userId: string): Promise<boolean> {
+async function accessOfAny(userId: string): Promise<{ entitled: boolean; founder: boolean }> {
   const ids = [userId, ...listAbsorbedIds(userId)];
   const states = await Promise.all(ids.map((id) => getCustomerState(id)));
-  return states.some((state) => isSupporter(state));
+  return { entitled: states.some((state) => isSupporter(state)), founder: states.some((state) => isFounder(state)) };
 }
 
 /** Use wherever a negative answer triggers a destructive action; see getEntitlement() for the simple case. */
@@ -160,7 +163,7 @@ export async function getEntitlementStatus(
   userId: string,
   options: { fresh?: boolean } = {}
 ): Promise<EntitlementStatus> {
-  if (!isPolarConfigured) return { entitled: false, trustworthy: true };
+  if (!isPolarConfigured) return { entitled: false, founder: false, trustworthy: true };
 
   const now = Date.now();
   const entry = entitlementCache.get(userId);
@@ -168,7 +171,7 @@ export async function getEntitlementStatus(
     const recentlyAttempted = now - entry.attemptedAt < MIN_POLAR_CALL_INTERVAL_MS;
     const upToDate = now - entry.fetchedAt < (entry.entitled ? ENTITLEMENT_TTL_MS : NOT_ENTITLED_TTL_MS);
     if (recentlyAttempted || (upToDate && !options.fresh)) {
-      return { entitled: entry.entitled, trustworthy: entry.trustworthy };
+      return { entitled: entry.entitled, founder: entry.founder, trustworthy: entry.trustworthy };
     }
   }
 
@@ -189,23 +192,25 @@ async function lookUpEntitlement(
   now: number
 ): Promise<EntitlementStatus> {
   try {
-    const entitled = await isAnySupporter(userId);
-    entitlementCache.set(userId, { entitled, trustworthy: true, fetchedAt: now, attemptedAt: now });
+    const { entitled, founder } = await accessOfAny(userId);
+    entitlementCache.set(userId, { entitled, founder, trustworthy: true, fetchedAt: now, attemptedAt: now });
     if (entitled) keepSupporterSince(userId);
-    return { entitled, trustworthy: true };
+    return { entitled, founder, trustworthy: true };
   } catch (err) {
     const entitled = entry?.entitled ?? false;
+    const founder = entry?.founder ?? false;
     logger.warn(
       { userId, reason: err instanceof Error ? err.message : 'unknown' },
       'Polar customer state lookup failed, using last known entitlement'
     );
     entitlementCache.set(userId, {
       entitled,
+      founder,
       trustworthy: false,
       fetchedAt: entry?.fetchedAt ?? 0,
       attemptedAt: now,
     });
-    return { entitled, trustworthy: false };
+    return { entitled, founder, trustworthy: false };
   }
 }
 
