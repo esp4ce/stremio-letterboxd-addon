@@ -7,6 +7,19 @@ export const UNSEEN_SITE_URL = new URL(process.env.NEXT_PUBLIC_UNSEEN_SITE_URL |
 /** An absolute link to a page of the Unseen site. */
 export const unseenUrl = (path: string) => new URL(path, UNSEEN_SITE_URL).toString();
 
+/** Traktboxd's own site, where a member links Trakt to their Stremboxd Account and manages it. */
+export const TRAKTBOXD_SITE_URL = "https://trakt.stremboxd.com";
+
+/** The member's own corner of the Traktboxd home: where Trakt is linked, and managed once it is. */
+export const TRAKTBOXD_MEMBER_URL = `${TRAKTBOXD_SITE_URL}/#link`;
+
+/**
+ * Whether the page of the account invites a member who has not linked Trakt to link it on the
+ * Traktboxd site. Off until Traktboxd opens to everyone, and turned on by hand then: until then
+ * such a member reads nothing of Trakt on that page. A member who linked Trakt sees it either way.
+ */
+export const TRAKT_INVITATION: boolean = false;
+
 export type ProductId = "stremboxd" | "unseen";
 
 /** The house's two products, in the same order on both sites. Stremboxd's home is this site's. */
