@@ -327,7 +327,7 @@ export function updateUserPreferences(
  * Unlinks Letterboxd from the account, unless it is its last identity: the account keeps its id
  * (its Stremboxd install URL then serves an account without Letterboxd), and its Letterboxd
  * profile and encrypted token are erased. What was read of that Letterboxd account goes in the same
- * write: its Watched Library, where the reading of it stood, and what was kept against its session.
+ * write: its Watched Library, where the reading of it stood, what was kept against its session, and the session upstream gave it.
  * A Letterboxd account linked later starts from nothing. True when unlinked.
  */
 export function detachLetterboxd(userId: string): boolean {
@@ -343,6 +343,7 @@ export function detachLetterboxd(userId: string): boolean {
     db.prepare('DELETE FROM watched_films WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM watched_libraries WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM rejected_sessions WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM kept_sessions WHERE user_id = ?').run(userId);
     // The films whose Rating was written from Trakt were written to this Letterboxd account, and no other.
     db.prepare('DELETE FROM traktboxd_ratings WHERE user_id = ?').run(userId);
     return true;

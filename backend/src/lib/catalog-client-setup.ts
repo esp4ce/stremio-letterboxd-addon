@@ -29,5 +29,5 @@ export function configureCatalogClient(): void {
       else log[level](first as object, msg);
     };
   const logger: Logger = { info: line('info'), debug: line('debug'), warn: line('warn'), error: line('error') };
-  configure({ clientId: catalogConfig.clientId, clientSecret: catalogConfig.clientSecret, userAgent: catalogConfig.userAgent, logger });
+  configure({ clientId: catalogConfig.clientId, clientSecret: catalogConfig.clientSecret, userAgent: catalogConfig.userAgent, network: catalogConfig.network, logger });
 }
