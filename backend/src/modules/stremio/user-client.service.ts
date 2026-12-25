@@ -10,6 +10,7 @@ import { forgetKeptSession, keepSession, keptSessionOf } from '../../db/reposito
 import { createCache, userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
 import { throttled } from '../../lib/retry.js';
 import { callTokenEndpoint } from '../../lib/token-endpoint.js';
+import { isKnownSupporter } from '../billing/billing.service.js';
 import { currentRequestContext } from '../../lib/request-context.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { getImdbId } from './catalog.service.js';
@@ -113,7 +114,7 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
   const stillHeld = () => holdsLetterboxd(user.id, user.letterboxd_id);
   let tokens;
   try {
-    tokens = await callTokenEndpoint('refresh_token', () => refreshAccessToken(refreshToken));
+    tokens = await callTokenEndpoint('refresh_token', () => refreshAccessToken(refreshToken), { priority: isKnownSupporter(user.id) });
   } catch (err) {
     if (
       err instanceof UpstreamError &&
@@ -173,7 +174,7 @@ function clientOfSession(user: Member, session: string, refreshToken: string, ex
     const until = Date.now() + newTokens.expires_in * 1000;
     updateUser(user.id, { refreshToken: newTokens.refresh_token, tokenExpiresAt: new Date(until) });
     hold(newTokens.access_token, until);
-  });
+  }, { priority: () => isKnownSupporter(user.id) });
   if (held) hold(session, expiresAt);
   return client;
 }
