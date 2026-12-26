@@ -145,6 +145,8 @@ export async function traktboxdRoutes(app: FastifyInstance) {
       trakt: trakt && {
         linked: trakt.linked,
         ...(trakt.keyLost && { keyLost: true }),
+        // The name of the Trakt account linked, passed on as the service says it and kept nowhere here.
+        ...(trakt.linked && !trakt.keyLost && trakt.username !== undefined && { username: trakt.username }),
         ...(trakt.follow && { follow: trakt.follow }),
         // Said whenever the service says it: where it is not said, the site offers no switch.
         ...(trakt.ratings !== undefined && { ratings: trakt.ratings }),
