@@ -4,13 +4,13 @@ import {
   refreshAccessToken,
   UpstreamError,
 } from '../letterboxd/letterboxd.client.js';
-import { getDecryptedRefreshToken, holdsLetterboxd, updateUser, type Member } from '../../db/repositories/user.repository.js';
+import { getDecryptedRefreshToken, holdsLetterboxd, updateUser, wasSeenSupporter, type Member } from '../../db/repositories/user.repository.js';
 import { forgetSessionRejection, isSessionRejectionKept, keepSessionRejection } from '../../db/repositories/rejected-session.repository.js';
 import { forgetKeptSession, keepSession, keptSessionOf } from '../../db/repositories/kept-session.repository.js';
 import { createCache, userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
 import { throttled } from '../../lib/retry.js';
 import { callTokenEndpoint } from '../../lib/token-endpoint.js';
-import { isKnownSupporter } from '../billing/billing.service.js';
+import { knownSupporterAccess } from '../billing/billing.service.js';
 import { currentRequestContext } from '../../lib/request-context.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { getImdbId } from './catalog.service.js';
@@ -21,6 +21,13 @@ export class SessionExpiredError extends Error {
     this.name = 'SessionExpiredError';
   }
 }
+
+/**
+ * Whether a renewal for this account is asked with priority. What is held of its access is the
+ * answer; when nothing is held yet, an account once seen as a Supporter is taken as one until its
+ * access is next read: a backend that just started knows of nobody, and has the most to renew.
+ */
+const isSupporterForNow = (userId: string): boolean => knownSupporterAccess(userId) ?? wasSeenSupporter(userId);
 
 const logger = createChildLogger('user-client-service');
 
@@ -114,7 +121,7 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
   const stillHeld = () => holdsLetterboxd(user.id, user.letterboxd_id);
   let tokens;
   try {
-    tokens = await callTokenEndpoint('refresh_token', () => refreshAccessToken(refreshToken), { priority: isKnownSupporter(user.id) });
+    tokens = await callTokenEndpoint('refresh_token', () => refreshAccessToken(refreshToken), { priority: isSupporterForNow(user.id) });
   } catch (err) {
     if (
       err instanceof UpstreamError &&
@@ -174,7 +181,7 @@ function clientOfSession(user: Member, session: string, refreshToken: string, ex
     const until = Date.now() + newTokens.expires_in * 1000;
     updateUser(user.id, { refreshToken: newTokens.refresh_token, tokenExpiresAt: new Date(until) });
     hold(newTokens.access_token, until);
-  }, { priority: () => isKnownSupporter(user.id) });
+  }, { priority: () => isSupporterForNow(user.id) });
   if (held) hold(session, expiresAt);
   return client;
 }

@@ -156,6 +156,11 @@ export function markSupporterSeen(userId: string, at: Date): void {
   getDb().prepare('UPDATE users SET supporter_since = ? WHERE id = ? AND supporter_since IS NULL').run(at.toISOString(), userId);
 }
 
+/** Whether supporter access was ever seen on this account. Says nothing of today: see markSupporterSeen. */
+export function wasSeenSupporter(userId: string): boolean {
+  return getDb().prepare('SELECT 1 FROM users WHERE id = ? AND supporter_since IS NOT NULL').get(userId) !== undefined;
+}
+
 /**
  * Links a Letterboxd account no Stremboxd Account holds yet to this account (born from Stremio or
  * Nuvio): it keeps its id, so its Polar customer and its sessions stay as they are. A viewing
