@@ -247,7 +247,7 @@ export default function Configure() {
 
 // useSearchParams() requires a Suspense boundary above it for the static
 // shell: the actual read never suspends at runtime, this is build-time only.
-const PASSWORD_NOTE = "Used once to sign in. We keep an encrypted token, never your password.";
+const PASSWORD_NOTE = "Used once to sign in. We keep encrypted session tokens, never your password.";
 const PASSWORD_NOTE_SHORT = "Used once to sign in, never stored.";
 
 function subscribeToWidth(onChange: () => void) {
