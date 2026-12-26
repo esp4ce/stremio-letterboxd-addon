@@ -135,8 +135,9 @@ export type TraktboxdCatchUpState = z.infer<typeof catchUpStateSchema>;
 // `follow`: absent for a member who did not link, or whose key was lost.
 // `catchUp`: absent for a member who did not link, and from a service that knows nothing of Catch-Up yet.
 // `ratings`: whether the member turned on the writing of their Trakt ratings; absent for a member who did not link.
+// `username`: the name of the Trakt account linked, for the member's own page; absent when the service does not know it.
 // One this backend cannot read is left out alone: it never takes down what else the member is told.
-const memberStateSchema = z.object({ linked: z.boolean(), keyLost: z.boolean().optional(), follow: followStateSchema.optional(), catchUp: catchUpStateSchema.optional().catch(undefined), ratings: z.boolean().optional().catch(undefined) });
+const memberStateSchema = z.object({ linked: z.boolean(), keyLost: z.boolean().optional(), username: z.string().min(1).max(64).optional().catch(undefined), follow: followStateSchema.optional(), catchUp: catchUpStateSchema.optional().catch(undefined), ratings: z.boolean().optional().catch(undefined) });
 
 /** A member's state in Traktboxd, by their Stremboxd Account. */
 export type TraktboxdMemberState = z.infer<typeof memberStateSchema>;
