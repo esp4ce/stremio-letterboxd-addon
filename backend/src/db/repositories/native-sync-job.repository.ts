@@ -246,6 +246,16 @@ export function dropUnwrittenFollowJobs(userId: string): number {
   return getDb().prepare(`DELETE FROM native_sync_jobs WHERE user_id = ? AND source = 'follow' AND status IN ('pending', 'failed')`).run(userId).changes;
 }
 
+/**
+ * Drops every viewing of a member that is not written, whatever queued it: those still queued, and
+ * those given up. For a member who unlinks Letterboxd: a viewing taken for that Letterboxd account
+ * is written to no other. One being written is left to end, and those written stay until their
+ * day is purged, as does a place held for a Catch-Up, which is kept as written.
+ */
+export function dropUnwrittenJobs(userId: string): number {
+  return getDb().prepare(`DELETE FROM native_sync_jobs WHERE user_id = ? AND status IN ('pending', 'failed')`).run(userId).changes;
+}
+
 export function resetStaleProcessing(): number {
   return getDb().prepare(`UPDATE native_sync_jobs SET status = 'pending' WHERE status = 'processing'`).run().changes;
 }

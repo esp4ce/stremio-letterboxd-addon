@@ -1,6 +1,7 @@
 import { getDb } from '../index.js';
 import { encrypt, decrypt } from '../../lib/crypto.js';
 import { linkIdentity, unlinkIdentityUnlessLast, type IdentityProvider } from './identity.repository.js';
+import { dropUnwrittenJobs } from './native-sync-job.repository.js';
 
 export interface UserPreferences {
   catalogs: { watchlist: boolean; diary: boolean; friends: boolean; popular: boolean; top250: boolean; likedFilms: boolean; recommended: boolean; watched?: boolean };
@@ -157,7 +158,9 @@ export function markSupporterSeen(userId: string, at: Date): void {
 
 /**
  * Links a Letterboxd account no Stremboxd Account holds yet to this account (born from Stremio or
- * Nuvio): it keeps its id, so its Polar customer and its sessions stay as they are.
+ * Nuvio): it keeps its id, so its Polar customer and its sessions stay as they are. A viewing
+ * still unwritten from before, because its write failed as an earlier Letterboxd account was
+ * unlinked, is not written to this one.
  */
 export function attachLetterboxd(userId: string, input: CreateUserInput): Member {
   const db = getDb();
@@ -176,6 +179,7 @@ export function attachLetterboxd(userId: string, input: CreateUserInput): Member
       userId
     );
     linkIdentity(userId, 'letterboxd', input.letterboxdId);
+    dropUnwrittenJobs(userId);
     return findMemberById(userId)!;
   })();
 }
@@ -328,7 +332,8 @@ export function updateUserPreferences(
  * (its Stremboxd install URL then serves an account without Letterboxd), and its Letterboxd
  * profile and encrypted token are erased. What was read of that Letterboxd account goes in the same
  * write: its Watched Library, where the reading of it stood, what was kept against its session, and the session upstream gave it.
- * A Letterboxd account linked later starts from nothing. True when unlinked.
+ * The viewings that waited to be written to it go too: none is written to a Letterboxd account
+ * linked later, which starts from nothing. True when unlinked.
  */
 export function detachLetterboxd(userId: string): boolean {
   const db = getDb();
@@ -344,6 +349,7 @@ export function detachLetterboxd(userId: string): boolean {
     db.prepare('DELETE FROM watched_libraries WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM rejected_sessions WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM kept_sessions WHERE user_id = ?').run(userId);
+    dropUnwrittenJobs(userId);
     // The films whose Rating was written from Trakt were written to this Letterboxd account, and no other.
     db.prepare('DELETE FROM traktboxd_ratings WHERE user_id = ?').run(userId);
     return true;
