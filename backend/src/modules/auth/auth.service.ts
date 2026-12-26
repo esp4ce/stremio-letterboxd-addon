@@ -157,7 +157,8 @@ export interface LetterboxdSignIn {
  * Throws AuthenticationError with the member-facing code. Writes nothing.
  */
 export async function authenticateLetterboxd(username: string, password: string, totp?: string): Promise<LetterboxdSignIn> {
-  logger.info({ username, has2fa: !!totp }, 'Login attempt');
+  // What the member typed as their identifier is never logged: many type their e-mail address.
+  logger.info({ has2fa: !!totp }, 'Login attempt');
 
   let tokens;
   try {
@@ -171,7 +172,7 @@ export async function authenticateLetterboxd(username: string, password: string,
     }
     if (error instanceof UpstreamError) {
       if (error.status === 401 || error.status === 400) {
-        logger.warn({ username }, 'Invalid credentials');
+        logger.warn('Invalid credentials');
         throw new AuthenticationError(
           'Invalid username or password',
           'INVALID_CREDENTIALS'
@@ -183,7 +184,7 @@ export async function authenticateLetterboxd(username: string, password: string,
       logger.warn({ code: failure.code, retryAfterSeconds: failure.retryAfterSeconds }, 'Authentication unavailable upstream');
       throw failure;
     }
-    logger.error({ err: error, username }, 'Authentication failed');
+    logger.error({ err: error }, 'Authentication failed');
     throw new AuthenticationError(
       'Authentication service unavailable',
       'SERVICE_ERROR'
@@ -197,7 +198,7 @@ export async function authenticateLetterboxd(username: string, password: string,
   } catch (error) {
     const failure = upstreamFailure(error);
     if (failure) throw failure;
-    logger.error({ err: error, username }, 'Failed to fetch user profile');
+    logger.error({ err: error }, 'Failed to fetch user profile');
     throw new AuthenticationError(
       'Failed to fetch user profile',
       'PROFILE_ERROR'
@@ -274,7 +275,7 @@ export async function loginUser(
       ...(l.description ? { description: l.description } : {}),
     }));
   } catch (error) {
-    logger.warn({ err: error, username }, 'Failed to fetch user lists during login');
+    logger.warn({ err: error, letterboxdId: letterboxdUser.member.id }, 'Failed to fetch user lists during login');
   }
 
   const preferences = getUserPreferences(user);
@@ -282,7 +283,7 @@ export async function loginUser(
   const manifestUrl = installUrlOf(user.id, { mayIssue: onSite && !entitled });
 
   logger.info(
-    { username, letterboxdId: letterboxdUser.member.id },
+    { letterboxdId: letterboxdUser.member.id },
     'Login successful'
   );
 
