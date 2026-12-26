@@ -1,4 +1,6 @@
 import {
+  catchUpWriteStillQueued,
+  dropCatchUpRatings,
   findCatchUpRun,
   findNextCatchUpRunDue,
   finishCatchUpRun,
@@ -19,7 +21,8 @@ import {
 } from '../../db/repositories/traktboxd-catch-up.repository.js';
 import { getDb } from '../../db/index.js';
 import { findTraktIdentityOfUser } from '../../db/repositories/identity.repository.js';
-import { followStillReaches, holdViewingForCatchUp, releaseViewingHeldForCatchUp, viewingInQueue } from '../../db/repositories/native-sync-job.repository.js';
+import { diaryEntryOnItsWay, followStillReaches, holdViewingForCatchUp, releaseViewingHeldForCatchUp, viewingInQueue } from '../../db/repositories/native-sync-job.repository.js';
+import { clearTraktRatingSent, findTraktRating, noteCatchUpRatingSent, noteCatchUpRatingWritten, queueTraktRatings } from '../../db/repositories/traktboxd-rating.repository.js';
 import { findMemberById, type Member } from '../../db/repositories/user.repository.js';
 import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
@@ -35,13 +38,16 @@ import { catchUpIsOpen, catchUpReopenedAt, forgetCatchUpOpening } from './catch-
 import { catchUpReadingServed, catchUpReadingServes, forgetCatchUpReadingsOf } from './catch-up-reading.js';
 import { countCatchUp } from './traktboxd-counts.js';
 import { letterboxdWriteNotWorthTrying } from './letterboxd-session.js';
+import { decideRating, stars } from './rating-decision.js';
+import { mirror as mirrorRating } from './rating-writer.js';
 
 const logger = createChildLogger('traktboxd-catch-up-run');
 
 /**
  * A Catch-Up run: the plan a member approved on the Traktboxd site, held here in a queue and
  * written by the background worker on the turns it shares with the Full Loads, so that it never
- * passes ahead of a member's requests. The queue is the only place its films are held, a write
+ * passes ahead of a member's requests. Its Ratings, when it holds some, come after its last Diary
+ * Entry and Watch Flag, and are writes of the run like the others. The queue is the only place its films are held, a write
  * leaves it as it is dealt with, and what stays of a run once it has ended is its tally.
  */
 
@@ -56,8 +62,10 @@ export type CatchUpRunTold =
       /** How many writes the plan held, of each kind. */
       diaryEntries: number;
       watchFlags: number;
-      written: { diaryEntries: number; watchFlags: number };
-      /** Already there when their turn came. */
+      /** Told of a plan that held Ratings, and of no other. */
+      ratings?: number;
+      written: { diaryEntries: number; watchFlags: number; ratings?: number };
+      /** Already there when their turn came; for a Rating, also one left as the member's own, or to a rating set later on Trakt. */
       skipped: number;
       /** Could not be written, for a reason of the film's own. */
       failed: number;
@@ -75,7 +83,7 @@ export type CatchUpRunTold =
  * - `letterboxd-unavailable`: upstream failed, or could not be reached;
  * - `letterboxd-session`: the member has to sign in to Letterboxd again;
  * - `supporter-unconfirmed`: billing could not say whether they are a Supporter;
- * - `viewing-queued`: Follow or Native Sync has the viewing of its next write queued, and has yet to write it;
+ * - `viewing-queued`: Follow or Native Sync has the viewing of its next write queued, and has yet to write it; or, for a Rating, a Diary Entry of its film;
  * - `repeated-failures`: its last writes failed one after another, as they do when the trouble is not the films'.
  */
 export type CatchUpWait = 'peak' | 'letterboxd-unavailable' | 'letterboxd-session' | 'supporter-unconfirmed' | 'viewing-queued' | 'repeated-failures';
@@ -88,7 +96,8 @@ function told(run: CatchUpRun): CatchUpRunTold {
     ...(run.endedAt !== null && { endedAt: run.endedAt }),
     diaryEntries: run.diaryEntries,
     watchFlags: run.watchFlags,
-    written: { diaryEntries: run.writtenDiaryEntries, watchFlags: run.writtenWatchFlags },
+    ...(run.ratings > 0 && { ratings: run.ratings }),
+    written: { diaryEntries: run.writtenDiaryEntries, watchFlags: run.writtenWatchFlags, ...(run.ratings > 0 && { ratings: run.writtenRatings }) },
     skipped: run.skipped,
     failed: run.failed,
     dropped: run.dropped,
@@ -388,6 +397,78 @@ async function writeWatchFlag(client: MemberClient, user: Member, run: CatchUpRu
   return 'written';
 }
 
+/**
+ * Writes one Rating of the plan, decided at that moment as a rating Follow hands over is: never
+ * over a Rating of the member's own, never where they removed one written from Trakt. 'queued'
+ * when a Diary Entry of the film has yet to be written by Follow or Native Sync: setting a Rating
+ * marks the film watched, and that entry would then be taken for a Rewatch.
+ */
+async function writePlannedRating(client: MemberClient, user: Member, run: CatchUpRun, queued: QueuedWrite): Promise<WriteOutcome | 'queued'> {
+  const wanted = queued.rating ?? 0;
+  const ratedAt = queued.ratedAt ?? '';
+  const sentBefore = queued.writingSince !== null;
+  if (diaryEntryOnItsWay(user.id, queued.imdbId)) return 'queued';
+  const filmId = await filmOf(client, queued);
+  // The film was looked up: the run may have been stopped meanwhile.
+  if (!stillGoing(run)) throw new RunNoLongerGoing();
+  const held = (await client.getFilmRelationship(filmId)).rating;
+
+  // From here to the moment it is sent, nothing waits: what is kept of the film's Rating cannot
+  // change in between.
+  if (diaryEntryOnItsWay(user.id, queued.imdbId)) return 'queued';
+  const known = findTraktRating(user.id, queued.imdbId);
+  const decision = decideRating(held, { written: known?.written ?? null, writing: sentBefore ? (known?.writing ?? null) : null }, wanted);
+  // An earlier try of this very write sent its value and never heard back: found there, it was written.
+  if (decision.landed !== null) {
+    mirrorRating(user, filmId, decision.landed);
+    if (!catchUpWriteStillQueued(run, queued.position)) throw new RunNoLongerGoing();
+    noteCatchUpRatingWritten(user.id, queued.imdbId, decision.landed, ratedAt);
+    return 'written';
+  }
+  // Sent before and not found: nothing of it is in doubt any more.
+  if (sentBefore) clearTraktRatingSent(user.id, queued.imdbId);
+  if (known !== null && known.wanted !== null) {
+    // Follow handed a rating over for this film, which waits behind this one: the later of the
+    // two is left to that list, which writes it by the same rule.
+    queueTraktRatings(user.id, [{ imdbId: queued.imdbId, rating: wanted, ratedAt }], new Date().toISOString());
+    return 'skipped';
+  }
+  // A rating set later on Trakt was written since the preview: this one is no longer the member's.
+  if (known !== null && known.written !== null && known.writtenRatedAt !== null && known.writtenRatedAt > ratedAt) return 'skipped';
+  if (decision.outcome === 'left') return 'skipped';
+
+  // The mark and the value in doubt, both or neither; and nothing of a run that was stopped, or of
+  // a Rating dropped from it, is sent.
+  const going = getDb().transaction(() => {
+    if (!markCatchUpWriteSent(run, queued.position, new Date().toISOString())) return false;
+    noteCatchUpRatingSent(user.id, queued.imdbId, wanted);
+    return true;
+  })();
+  if (!going) throw new RunNoLongerGoing();
+  try {
+    await client.updateFilmRelationship(filmId, { rating: stars(wanted) });
+  } catch (err) {
+    if (certainlyNotMade(err)) {
+      getDb().transaction(() => {
+        markCatchUpWriteSent(run, queued.position, null);
+        clearTraktRatingSent(user.id, queued.imdbId);
+      })();
+    }
+    throw err;
+  }
+  // What is shown of the film follows what Letterboxd now holds, whatever became of the run.
+  mirrorRating(user, filmId, wanted);
+  // The member may have turned the writing of their ratings off while it was on its way: the list
+  // they had deleted then keeps nothing of it.
+  const kept = getDb().transaction(() => {
+    if (!catchUpWriteStillQueued(run, queued.position)) return false;
+    noteCatchUpRatingWritten(user.id, queued.imdbId, wanted, ratedAt);
+    return true;
+  })();
+  if (!kept) throw new RunNoLongerGoing();
+  return 'written';
+}
+
 /** What the backend holds of the member follows a write made upstream, as after any other write of theirs. */
 function mirrorWatched(userId: string, filmId: string): void {
   applyWatchFlag(userId, filmId, { watched: true });
@@ -457,6 +538,8 @@ function stop(run: CatchUpRun, endedFor: CatchUpStop | CatchUpWait): boolean {
   return true;
 }
 
+const WRITTEN_COUNT = { diary: 'diaryEntries', watch_flag: 'watchFlags', rating: 'ratings' } as const;
+
 /** The work under way for a member's run, a write or a page of their diary: a stop they ask for waits for it. */
 const working = new Map<string, Promise<unknown>>();
 /** The members whose stop is waiting for that work: nothing else of their run is started meanwhile. */
@@ -519,7 +602,7 @@ function ended(userId: string, line: string, reason?: string): void {
   forgetCatchUpReadingsOf(userId);
   invalidateUserCatalogs(userId);
   const run = findCatchUpRun(userId);
-  if (run) logger.info({ diaryEntries: run.writtenDiaryEntries, watchFlags: run.writtenWatchFlags, skipped: run.skipped, failed: run.failed, dropped: run.dropped, ...(reason !== undefined && { reason }) }, line);
+  if (run) logger.info({ diaryEntries: run.writtenDiaryEntries, watchFlags: run.writtenWatchFlags, ...(run.ratings > 0 && { ratings: run.writtenRatings }), skipped: run.skipped, failed: run.failed, dropped: run.dropped, ...(reason !== undefined && { reason }) }, line);
 }
 
 /**
@@ -540,6 +623,20 @@ export function stopCatchUpRunOfLetterboxd(userId: string): void {
 export function abandonCatchUpRunWithoutTrakt(userId: string): void {
   const run = findCatchUpRun(userId);
   if (run?.status === 'running') stop(run, 'trakt-link-removed');
+}
+
+/**
+ * The member turned the writing of their Trakt ratings off: the Ratings left in their run, if one
+ * is going, are dropped and counted, and its Diary Entries and Watch Flags go on. One that is on
+ * its way at that very moment may still land on Letterboxd; nothing is kept of it.
+ */
+export function dropCatchUpRatingsOf(userId: string): void {
+  const { dropped, finished } = dropCatchUpRatings(userId, new Date().toISOString());
+  if (dropped > 0) countCatchUp('ratingsDropped', dropped);
+  if (finished) {
+    countCatchUp('runsFinished');
+    ended(userId, 'Catch-Up run finished');
+  }
 }
 
 /** Has a run that waits for the member's Letterboxd session be tried now: they just signed in again. */
@@ -604,6 +701,7 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
         // Their session may have been renewed: the run may have been stopped meanwhile. From here
         // to the first read of this write nothing waits.
         if (!stillGoing(run)) throw new RunNoLongerGoing();
+        if (queued.kind === 'rating') return writePlannedRating(client, approvedFor, run, queued);
         return queued.kind === 'diary' ? writeDiaryEntry(client, approvedFor, run, queued) : writeWatchFlag(client, approvedFor, run, queued);
       }),
     );
@@ -630,7 +728,7 @@ async function workOn(run: CatchUpRun): Promise<boolean> {
   releaseCatchUpRun(run);
   if (outcome === 'read') return true;
   const settled = settleCatchUpWrite(run, queued, outcome, new Date().toISOString());
-  countCatchUp(outcome === 'written' ? (queued.kind === 'diary' ? 'diaryEntries' : 'watchFlags') : outcome);
+  countCatchUp(outcome === 'written' ? WRITTEN_COUNT[queued.kind] : outcome);
   if (settled.finished) {
     countCatchUp('runsFinished');
     ended(user.id, 'Catch-Up run finished');

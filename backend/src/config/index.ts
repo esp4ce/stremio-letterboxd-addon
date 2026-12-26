@@ -20,6 +20,7 @@ export const catalogConfig = {
   clientId: config.CATALOG_CLIENT_ID,
   clientSecret: config.CATALOG_CLIENT_SECRET,
   userAgent: config.CATALOG_USER_AGENT,
+  network: config.UPSTREAM_NETWORK,
 } as const;
 
 export const jwtConfig = {

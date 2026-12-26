@@ -19,8 +19,9 @@ export function createAuthenticatedClient(
   refreshToken: string,
   memberId: string,
   onTokenRefresh?: (newTokens: TokenResponse) => void,
+  options: { priority?: () => boolean } = {},
 ): AuthenticatedClient {
   return createUnpacedClient(accessToken, refreshToken, memberId, onTokenRefresh, (token) =>
-    callTokenEndpoint('refresh_token', () => refreshAccessToken(token)),
+    callTokenEndpoint('refresh_token', () => refreshAccessToken(token), { priority: options.priority?.() }),
   );
 }

@@ -14,8 +14,10 @@ import {
   type NativeSyncJob,
 } from '../../db/repositories/native-sync-job.repository.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
-import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
-import { resolveFilmForWrite, ResolverUnavailableError } from './film-resolver.js';
+import { createClientForUser } from '../stremio/user-client.service.js';
+import { resolveFilmForWrite } from './film-resolver.js';
+import { classify, ENTITLEMENT_GIVE_UP_MS, ENTITLEMENT_RETRY_MS, RETRY_DELAYS_MS, RetryableError, SESSION_GIVE_UP_MS, SESSION_RETRY_MS, TerminalError, WAITING_FOR_SESSION } from './write-failures.js';
+import { processNextRating } from '../traktboxd/rating-writer.js';
 import { UpstreamError } from '../letterboxd/letterboxd.client.js';
 import { invalidateUserCatalogs, userRatingCache } from '../../lib/cache.js';
 import { trackEvent } from '../../lib/metrics.js';
@@ -30,39 +32,7 @@ const logger = createChildLogger('native-sync-worker');
 export const TICK_MS = 2000;
 const STOP_WAIT_MS = 10_000;
 const PURGE_EVERY_MS = 60 * 60 * 1000;
-export const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000];
-const ENTITLEMENT_RETRY_MS = 30 * 60 * 1000;
-const ENTITLEMENT_GIVE_UP_MS = 24 * 60 * 60 * 1000;
-/** How often a Follow viewing that waits for the member to sign in to Letterboxd again is tried. */
-const SESSION_RETRY_MS = 60 * 60 * 1000;
-/** What a Follow viewing waits with while the member's Letterboxd session is expired. */
-export const WAITING_FOR_SESSION = 'session_expired';
-/** How long it waits, from the moment it was queued; past that it is given up, and the viewing is left to a Catch-Up. */
-export const SESSION_GIVE_UP_MS = 30 * 24 * 60 * 60 * 1000;
-
-class TerminalError extends Error {
-  constructor(readonly reason: string) {
-    super(reason);
-  }
-}
-class RetryableError extends Error {
-  constructor(readonly reason: string) {
-    super(reason);
-  }
-}
-
-function classify(err: unknown): TerminalError | RetryableError {
-  if (err instanceof TerminalError || err instanceof RetryableError) return err;
-  if (err instanceof SessionExpiredError) return new TerminalError('token_revoked');
-  if (err instanceof ResolverUnavailableError) return new RetryableError('resolver_unavailable');
-  if (err instanceof UpstreamError) {
-    if (err.status === 401) return new TerminalError('token_revoked');
-    if (err.status === 403) return new TerminalError('forbidden');
-    // Any other client error will fail the same way again; film_not_found is decided at resolution only.
-    if (err.status >= 400 && err.status < 500 && err.status !== 429) return new TerminalError('rejected');
-  }
-  return new RetryableError('upstream_error');
-}
+export { RETRY_DELAYS_MS, WAITING_FOR_SESSION, SESSION_GIVE_UP_MS };
 
 async function runJob(job: NativeSyncJob): Promise<'done' | 'dropped'> {
   const user = findMemberById(job.userId);
@@ -206,7 +176,9 @@ export function startNativeSyncWorker(): (timeoutMs?: number) => Promise<void> {
   let inflight: Promise<unknown> | null = null;
   const tick = setInterval(() => {
     if (inflight) return;
+    // A Trakt rating is written only when no job is due: one write upstream at a time, jobs first.
     inflight = processNextJob()
+      .then((did) => (did === 'idle' ? processNextRating() : did))
       .catch((err) => logger.error({ reason: err instanceof Error ? err.name : 'unknown' }, 'Native sync tick crashed'))
       .finally(() => {
         inflight = null;

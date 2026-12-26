@@ -6,14 +6,15 @@ import { errorHandler } from '../../middleware/error-handler.js';
 import { isMember, recordTimeZoneIfNone, type User } from '../../db/repositories/user.repository.js';
 import { isValidTimeZone } from '../native-sync/job-rules.js';
 import { getEntitlementStatus } from '../billing/billing.service.js';
-import { approveCatchUp, askCatchUpPreview, CATCH_UP_CHOICES, changeFollow, completeTraktLink, readCatchUp, readTraktboxdMemberState, startTraktLink, TraktboxdUnavailableError, turnCatchUpDay, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
+import { approveCatchUp, askCatchUpPreview, CATCH_UP_CHOICES, changeFollow, completeTraktLink, readCatchUp, readTraktboxdMemberState, startTraktLink, switchTraktRatings, TraktboxdUnavailableError, turnCatchUpDay, unlinkTrakt, type KnownOfMember, type TraktLinkRefusal } from './traktboxd-client.js';
 import { dropCatchUpReading } from './catch-up-reading.js';
-import { abandonCatchUpRunWithoutTrakt, catchUpRunGoing, catchUpRunState, stopCatchUpRunForMember, wakeCatchUpRunWaitingForSession } from './catch-up-run.js';
+import { abandonCatchUpRunWithoutTrakt, catchUpRunGoing, dropCatchUpRatingsOf, catchUpRunState, stopCatchUpRunForMember, wakeCatchUpRunWaitingForSession } from './catch-up-run.js';
 import { findTraktIdentityOfUser, unlinkTraktIdentity } from '../../db/repositories/identity.repository.js';
 import { letterboxdSessionExpired } from './letterboxd-session.js';
 import { traktKeyIdsOf } from './trakt-unlinks-due.js';
 import { dropUnwrittenFollowJobs, findFollowJobsWaiting, wakeFollowJobsWaiting } from '../../db/repositories/native-sync-job.repository.js';
 import { WAITING_FOR_SESSION } from '../native-sync/native-sync.worker.js';
+import { forgetTraktRatings, wakeTraktRatingsWaiting } from '../../db/repositories/traktboxd-rating.repository.js';
 
 /**
  * What is known here of the member, said to the service with each question about their Follow.
@@ -58,6 +59,9 @@ const dayBodySchema = z.object({ previewId: z.string().min(1).max(64), date: z.s
 
 /** The preview the member approves, by its id, and the choice it was for when their page knows it. */
 const approvalBodySchema = z.object({ previewId: z.string().min(1).max(64), choice: z.enum(['watch-flags', 'diary-entries']).optional() });
+
+/** Whether the member wants their Trakt ratings written as Ratings. */
+const ratingsBodySchema = z.object({ on: z.boolean() }).strict();
 
 /** The Catch-Up the member stops, by the id of the preview they approved. */
 const stopBodySchema = z.object({ runId: z.string().min(1).max(64) });
@@ -128,6 +132,7 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     // instead, and wait again if the session turns out to be expired still.
     const sessionExpired = isMember(user) && letterboxdSessionExpired(user);
     if (!sessionExpired) wakeFollowJobsWaiting(user.id, WAITING_FOR_SESSION, new Date());
+    if (!sessionExpired) wakeTraktRatingsWaiting(user.id, WAITING_FOR_SESSION, new Date());
     // So is a Catch-Up of theirs that waits for the same: it does not wait for its hourly look.
     if (!sessionExpired) wakeCatchUpRunWaitingForSession(user.id);
     const waiting = sessionExpired ? findFollowJobsWaiting(user.id, WAITING_FOR_SESSION) : null;
@@ -141,6 +146,8 @@ export async function traktboxdRoutes(app: FastifyInstance) {
         linked: trakt.linked,
         ...(trakt.keyLost && { keyLost: true }),
         ...(trakt.follow && { follow: trakt.follow }),
+        // Said whenever the service says it: where it is not said, the site offers no switch.
+        ...(trakt.ratings !== undefined && { ratings: trakt.ratings }),
         ...(canUnlink && { canUnlink: true }),
         ...(trakt.catchUp && { catchUp: trakt.catchUp }),
         ...stoppable(user.id, trakt.catchUp),
@@ -199,6 +206,8 @@ export async function traktboxdRoutes(app: FastifyInstance) {
     abandonCatchUpRunWithoutTrakt(user.id);
     // Unlinking stops Follow: what it handed over and is not written yet is not written afterwards.
     dropUnwrittenFollowJobs(user.id);
+    // So are the Trakt ratings that wait, and the list of the films whose Rating was written from Trakt goes with them.
+    forgetTraktRatings(user.id);
     // And what was being read of their Letterboxd for a Catch-Up preview is kept for nobody.
     dropCatchUpReading(user.id);
     return { unlinked: true };
@@ -214,6 +223,29 @@ export async function traktboxdRoutes(app: FastifyInstance) {
       return { follow: answer.follow };
     });
   }
+
+  /**
+   * The member turns the writing of their Trakt ratings on or off: the service does it, and says
+   * where the switch then stands. Off deletes what is kept here for it: the Ratings left in a
+   * Catch-Up of theirs being written, the ratings that wait to be
+   * written, and the list of the films whose Rating was written from Trakt. The service first: a
+   * list is never deleted for a switch that stayed on.
+   */
+  app.post('/traktboxd/ratings', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const user = await memberOf(request, reply);
+    if (!user) return reply;
+    const body = ratingsBodySchema.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'Invalid body', code: 'INVALID_BODY' });
+    const answer = await switchTraktRatings(user.id, body.data.on);
+    if (answer.status === 'refused') return reply.status(409).send(NOT_LINKED);
+    if (!answer.ratings) {
+      // The Ratings left in a Catch-Up of theirs being written are dropped first, so that none is
+      // written into a list just deleted.
+      dropCatchUpRatingsOf(user.id);
+      forgetTraktRatings(user.id);
+    }
+    return { ratings: answer.ratings };
+  });
 
   /**
    * The member made their choice for a Catch-Up and asks for a preview: the service prepares it,

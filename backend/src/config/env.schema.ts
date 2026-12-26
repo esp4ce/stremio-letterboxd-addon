@@ -14,6 +14,8 @@ export const envSchema = z.object({
   CATALOG_CLIENT_ID: z.string().min(1),
   CATALOG_CLIENT_SECRET: z.string().min(1),
   CATALOG_USER_AGENT: z.string().default('StremioAddon/1.0.0'),
+  // Opaque network setting of the upstream client package, passed to it as it is. Unset: nothing changes.
+  UPSTREAM_NETWORK: z.string().optional(),
 
   ENCRYPTION_KEY: z
     .string()
