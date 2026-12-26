@@ -136,11 +136,12 @@ export function clearEntitlementCache(): void {
 }
 
 /**
- * Whether the account is known to be a Supporter, from what is already held here: Polar is never
- * asked, and an account nothing is known of is not one. For a choice that cannot wait.
+ * What is already held here of the account's Supporter access: Polar is never asked. Undefined
+ * when nothing is held (the process just started, or no page asked yet). For a choice that
+ * cannot wait.
  */
-export function isKnownSupporter(userId: string): boolean {
-  return entitlementCache.get(userId)?.entitled === true;
+export function knownSupporterAccess(userId: string): boolean | undefined {
+  return entitlementCache.get(userId)?.entitled;
 }
 
 /** Drops what is known of one account's access, after its Polar customers changed (account merge). */

@@ -28,7 +28,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "Is my password stored?",
-        a: "Never. It's used once to get a session token. Only an encrypted token is kept.",
+        a: "Never. It's used once to open a session. Only the session's tokens are kept, encrypted.",
       },
       {
         q: "Does it work on mobile?",
