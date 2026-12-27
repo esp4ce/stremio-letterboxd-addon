@@ -1,25 +1,9 @@
 import { authHeaders } from "./session-token";
-import { track, type AnalyticsEvents } from "./analytics";
+import { track } from "./analytics";
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "https://api.stremboxd.com";
 
 export type CheckoutOffer = "supporter" | "founder";
-
-export type SupporterReason = AnalyticsEvents["supporter_reason_answered"]["reason"];
-
-/** Never throws: the answer is optional, losing it must not surface to the user. */
-export async function sendSupporterReason(reason: SupporterReason): Promise<void> {
-  try {
-    await fetch(`${BACKEND_URL}/billing/reason`, {
-      method: "POST",
-      credentials: "include",
-      headers: { ...authHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ reason }),
-    });
-  } catch {
-    // swallow: best effort
-  }
-}
 
 export interface Offer {
   founderAvailable: boolean;

@@ -20,7 +20,7 @@ import { suggestMetadataLanguage, suggestMetadataLanguageFrom, type MetadataLang
 import { readSession as readNuvioSession, syncAddon as syncNuvioAddon } from "../../lib/nuvio-sync";
 import { track } from "../../lib/analytics";
 import { authHeaders, getInMemorySessionToken, setInMemorySessionToken } from "../../lib/session-token";
-import { sendSupporterReason, type CheckoutOffer, type SupporterReason } from "../../lib/billing";
+import type { CheckoutOffer } from "../../lib/billing";
 import { browserTimeZone, withBrowserTimeZone, withNativeSync } from "../../lib/native-sync";
 import { clearPurchasedOffer, peekCheckoutIntent, readPurchasedOffer } from "../../lib/supporter-storage";
 import { retryWhileRateLimited } from "../../lib/login-retry";
@@ -32,13 +32,6 @@ const TOAST_DURATION = 3000;
 // Subscriptions usually confirm within seconds; a Founder grant can land slower.
 const CHECKOUT_POLL_DEADLINE_MS: Record<CheckoutOffer, number> = { supporter: 20_000, founder: 60_000 };
 
-const SUPPORTER_REASONS: Array<{ value: SupporterReason; label: string }> = [
-  { value: "auto_log", label: "Auto-log to Diary" },
-  { value: "auto_sync", label: "Auto-sync" },
-  { value: "stay_signed_in", label: "Staying signed in" },
-  { value: "support_project", label: "Supporting the project" },
-  { value: "other", label: "Something else" },
-];
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001";
 const SESSION_RESTORE_TIMEOUT_MS = 8_000;
 
@@ -272,7 +265,6 @@ function ConfigureInner() {
   // Set once the poll confirms entitlement: shows the one-time thank-you screen.
   const [checkoutWelcome, setCheckoutWelcome] = useState<CheckoutOffer | null>(null);
   const [autoLogState, setAutoLogState] = useState<"idle" | "saving" | "done" | "error">("idle");
-  const [reasonAnswered, setReasonAnswered] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const { toasts, show: showToast, dismiss: dismissToast, clear: clearToasts } = useToasts();
   const [copied, setCopied] = useState(false);
@@ -846,12 +838,6 @@ function ConfigureInner() {
     }
   };
 
-  const handleReason = (reason: SupporterReason) => {
-    setReasonAnswered(true);
-    track("supporter_reason_answered", { reason });
-    void sendSupporterReason(reason);
-  };
-
   const handleSavePreferences = async () => {
     if (!result || !preferences) return;
 
@@ -1292,30 +1278,6 @@ function ConfigureInner() {
               )}
             </div>
           )}
-
-          <div className="mt-6 border-t border-line pt-5">
-            {reasonAnswered ? (
-              <p className="text-sm text-muted">Thanks.</p>
-            ) : (
-              <>
-                <p className="text-sm text-muted">
-                  What made you decide? <span className="text-dim">(optional)</span>
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {SUPPORTER_REASONS.map((reason) => (
-                    <button
-                      key={reason.value}
-                      type="button"
-                      onClick={() => handleReason(reason.value)}
-                      className="rounded-control border border-line-strong px-3 py-2 text-[14px] text-muted transition-colors hover:border-control hover:text-foreground"
-                    >
-                      {reason.label}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
 
           {checkoutWelcome === "founder" && (
             <p className="mt-4 text-[14px] text-dim">
