@@ -119,7 +119,7 @@ export function AccountSection({ account, notify, onDeleted }: { account: Stremb
           Your account
         </h3>
         <p className="mt-1 text-[14px] text-dim">
-          One account for <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>. Sign in to manage it.
+          One account for <span translate="no">Stremboxd</span>, <span translate="no">Unseen</span> and <span translate="no">Traktboxd</span>. Sign in to manage it.
         </p>
         <div className="mt-4">
           <LetterboxdSignIn stremboxdUsername={account.stremboxdUsername} linking={false} onSession={account.onSession} notify={notify} />

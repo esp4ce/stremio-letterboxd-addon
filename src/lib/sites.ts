@@ -8,27 +8,31 @@ export const UNSEEN_SITE_URL = new URL(process.env.NEXT_PUBLIC_UNSEEN_SITE_URL |
 export const unseenUrl = (path: string) => new URL(path, UNSEEN_SITE_URL).toString();
 
 /** Traktboxd's own site, where a member links Trakt to their Stremboxd Account and manages it. */
-export const TRAKTBOXD_SITE_URL = "https://trakt.stremboxd.com";
+export const TRAKTBOXD_SITE_URL = new URL(process.env.NEXT_PUBLIC_TRAKTBOXD_SITE_URL || "https://trakt.stremboxd.com").origin;
 
-/** The member's own corner of the Traktboxd home: where Trakt is linked, and managed once it is. */
-export const TRAKTBOXD_MEMBER_URL = `${TRAKTBOXD_SITE_URL}/#link`;
+/** An absolute link to a page of the Traktboxd site. */
+export const traktboxdUrl = (path: string) => new URL(path, TRAKTBOXD_SITE_URL).toString();
+
+/** The member's own page of the Traktboxd site: where Trakt is linked, and managed once it is. */
+export const TRAKTBOXD_MEMBER_URL = traktboxdUrl("/configure");
 
 /**
  * Whether the page of the account invites a member who has not linked Trakt to link it on the
- * Traktboxd site. Off until Traktboxd opens to everyone, and turned on by hand then: until then
- * such a member reads nothing of Trakt on that page. A member who linked Trakt sees it either way.
+ * Traktboxd site. On since Trakt let anyone link, on 2026-12-27. Off, such a member has no Trakt
+ * row on that page. A member who linked Trakt sees it either way.
  */
-export const TRAKT_INVITATION: boolean = false;
+export const TRAKT_INVITATION: boolean = true;
 
-export type ProductId = "stremboxd" | "unseen";
+export type ProductId = "stremboxd" | "unseen" | "traktboxd";
 
-/** The house's two products, in the same order on both sites. Stremboxd's home is this site's. */
+/** The house's three products, in the same order on every site. Stremboxd's home is this site's. */
 const PRODUCTS: readonly { id: ProductId; name: string; description: string; home: string }[] = [
   { id: "stremboxd", name: "Stremboxd", description: "Your Letterboxd in Stremio and Nuvio", home: "/" },
   { id: "unseen", name: "Unseen", description: "Hide what you've seen, Letterboxd ratings on every catalog", home: unseenUrl("/") },
+  { id: "traktboxd", name: "Traktboxd", description: "Your Trakt plays, written to your Letterboxd diary", home: traktboxdUrl("/") },
 ];
 
-/** The header's product switcher: the current product links to this site's home, the other to its own site. */
+/** The header's product switcher: the current product links to this site's home, the others to their own sites. */
 export function productLinks(current: ProductId) {
   return PRODUCTS.map(({ id, name, description, home }) => ({
     id,
@@ -39,5 +43,5 @@ export function productLinks(current: ProductId) {
   }));
 }
 
-/** The switcher's last line: one Supporter plan covers both products, linked to this site's Supporter pane. */
-export const SWITCHER_SUPPORTER = { text: "One Supporter plan covers both", label: "See Supporter", href: "/#supporter" } as const;
+/** The switcher's last line: one Supporter access covers the three products, linked to this site's Supporter pane. */
+export const SWITCHER_SUPPORTER = { text: "One Supporter access covers all three", label: "See Supporter", href: "/#supporter" } as const;

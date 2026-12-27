@@ -1,7 +1,7 @@
 import { answerText, type FAQSection } from "./faq";
 import { OFFERS } from "./offers";
 import { REDDIT_URL, REPO_URL, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "./seo";
-import { unseenUrl } from "./sites";
+import { traktboxdUrl, unseenUrl } from "./sites";
 
 /** A price as plain text: the site writes it with non-breaking spaces. */
 const plain = (text: string) => text.replaceAll("\u00a0", " ");
@@ -20,7 +20,7 @@ export function stremboxdLlmsTxt(sections: FAQSection[], full: boolean): string 
     "",
     "Stremboxd is an addon for Stremio and Nuvio that brings a Letterboxd account into them: watchlist, diary, friends activity, lists and ratings on posters. It is unofficial and source-available, not affiliated with or endorsed by Letterboxd.",
     "",
-    `Free to use. ${plain(`Supporter: ${supporter.price} ${supporter.period}, ${supporter.detail}`)}. ${plain(`Founder: ${founder.price} ${founder.period}`)}. One Supporter plan covers Stremboxd and Unseen.`,
+    `Free to use. ${plain(`Supporter: ${supporter.price} ${supporter.period}, ${supporter.detail}`)}. ${plain(`Founder: ${founder.price} ${founder.period}`)}. One Supporter plan covers Stremboxd, Unseen and Traktboxd.`,
     "",
     "## Pages",
     "",
@@ -32,6 +32,7 @@ export function stremboxdLlmsTxt(sections: FAQSection[], full: boolean): string 
     "## Related",
     "",
     `- [Unseen](${unseenUrl("/")}): hide watched movies and series from every catalog of every addon, on Stremio and Nuvio`,
+    `- [Traktboxd](${traktboxdUrl("/")}): the films you watch on Trakt, in your Letterboxd diary`,
     `- [Stremboxd on GitHub](${REPO_URL}): source and issues`,
     `- [r/stremboxd](${REDDIT_URL}): news and help`,
     "",
