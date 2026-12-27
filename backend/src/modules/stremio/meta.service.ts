@@ -10,6 +10,7 @@ import { serverConfig } from '../../config/index.js';
 import { signAction } from '../../lib/action-sign.js';
 import { assertAllowedUrl, CINEMETA_ALLOWED_HOSTS } from '../../lib/url-allowlist.js';
 import { createCircuitBreaker } from '../../lib/circuit-breaker.js';
+import { NoFreeSlotError } from '../../lib/retry.js';
 import { cinemetaOutcomeOfError, startCinemetaCall } from './cinemeta-calls.js';
 import type { StreamActions } from './stream-actions.js';
 
@@ -235,6 +236,8 @@ async function findFilmBySearch(
     logger.info({ filmId: firstResult.id, filmName: firstResult.name }, 'Using first search result');
     return firstResult;
   } catch (error) {
+    // The search was not made: that says nothing about the film.
+    if (error instanceof NoFreeSlotError) throw error;
     logger.error({ err: error, name, year }, 'Error searching for film');
     return null;
   }
@@ -282,6 +285,9 @@ export async function findFilmByImdb(
         filmLookupCache.set(imdbId, { letterboxdFilmId: cachedId, film: slimFilm(film) });
         return result;
       } catch (error) {
+        // The read was not made: the id is as good as before, and every other call would wait
+        // for the same missing slot.
+        if (error instanceof NoFreeSlotError) throw error;
         logger.warn({ err: error, imdbId, letterboxdFilmId: cachedId }, 'Cached Letterboxd ID invalid, trying external lookup');
       }
     }
@@ -307,6 +313,9 @@ export async function findFilmByImdb(
           );
         }
       } catch (error) {
+        // The lookup was not made: the endpoint did not fail, and the search would wait for
+        // the same missing slot.
+        if (error instanceof NoFreeSlotError) throw error;
         logger.debug({ error, imdbId }, 'External ID lookup failed');
         externalIdLookupBreaker.recordFailure();
       }
