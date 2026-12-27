@@ -1,4 +1,4 @@
-import { unseenUrl, type ProductId } from "./sites";
+import { traktboxdUrl, unseenUrl, type ProductId } from "./sites";
 
 /**
  * Public prices, shown on the site and in its structured data. Billing itself is handled by the
@@ -12,7 +12,7 @@ export const OFFERS = {
     price: "9,99\u00a0€",
     period: "/ year",
     detail: "or 3\u00a0€ / month, billed every 2 months",
-    info: "One subscription for Stremboxd, Unseen and Traktboxd. On Stremboxd: auto-sync, auto-log to Diary, a persistent session, your Letterboxd status in Stremio, the Watched catalog and titles in your language. On Unseen: hide what you’ve seen in every catalog of every addon, and Add Letterboxd. On Traktboxd: a Catch-Up written to your diary, and Follow, when they are open.",
+    info: "One subscription for Stremboxd, Unseen and Traktboxd. On Stremboxd: auto-sync, auto-log to Diary, a persistent session, your Letterboxd status in Stremio, the Watched catalog and titles in your language. On Unseen: hide what you’ve seen in every catalog of every addon, and Add Letterboxd. On Traktboxd: a Catch-Up written to your diary, and Follow.",
   },
   founder: {
     amount: "59",
@@ -38,7 +38,7 @@ export interface ComparisonGroup {
   rows: ComparisonRow[];
 }
 
-/** The other product, included in the same plan: one box under the comparison, linked to its site. */
+/** Another product, included in the same plan: one box under the comparison, linked to its site. */
 export interface IncludedProduct {
   product: ProductId;
   title: string;
@@ -90,19 +90,28 @@ const STREMBOXD_ROWS: ComparisonRow[] = [
 ];
 
 /**
- * What the Supporter offer says on Stremboxd: Stremboxd's features compared, then one box for
- * Unseen, included in the plan. Unseen's own site shows the same plans and prices. The same access
- * covers Traktboxd, which the offer names and does not lead to yet.
+ * What the Supporter offer says on Stremboxd: Stremboxd's features compared, then one box for each
+ * of the other two, Unseen and Traktboxd, included in the plan. Their own sites show the same plans
+ * and prices.
  */
-export const SUPPORTER_OFFER: { lead: string; groups: ComparisonGroup[]; included: IncludedProduct; footnote: string } = {
+export const SUPPORTER_OFFER: { lead: string; groups: ComparisonGroup[]; included: IncludedProduct[]; footnote: string } = {
   lead: "One subscription for Stremboxd, Unseen and Traktboxd. What is free today stays free.",
   groups: [{ product: "stremboxd", name: "Stremboxd", rows: STREMBOXD_ROWS }],
-  included: {
-    product: "unseen",
-    title: "Unseen Supporter is included",
-    body: "Hide what you’ve seen and get Letterboxd ratings in every catalog of every addon, not only Stremboxd’s.",
-    label: "See Unseen",
-    href: unseenUrl("/"),
-  },
+  included: [
+    {
+      product: "unseen",
+      title: "Unseen Supporter is included",
+      body: "Hide what you’ve seen and get Letterboxd ratings in every catalog of every addon, not only Stremboxd’s.",
+      label: "See Unseen",
+      href: unseenUrl("/"),
+    },
+    {
+      product: "traktboxd",
+      title: "Traktboxd Supporter is included",
+      body: "New films you watch on Trakt go to your Letterboxd diary, and past ones too if you want.",
+      label: "See Traktboxd",
+      href: traktboxdUrl("/"),
+    },
+  ],
   footnote: "More supporter features are on the way, included at no extra cost.",
 };

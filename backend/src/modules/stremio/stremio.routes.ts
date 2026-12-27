@@ -10,8 +10,6 @@ import {
   FilmRelationshipUpdate,
   type FilmRelationship,
   getList as rawGetList,
-  getMember as rawGetMember,
-  UpstreamError,
   type UserList,
 } from '../letterboxd/letterboxd.client.js';
 import {
@@ -33,7 +31,6 @@ import { servePersonalAddress } from './personal-address.js';
 import { createChildLogger } from '../../lib/logger.js';
 import {
   listNameCache,
-  memberDisplayNameCache,
   contributorNameCache,
   contributorCacheKey,
   invalidateUserCatalogs,
@@ -55,8 +52,8 @@ import { verifyAction } from '../../lib/action-sign.js';
 // ─── Sub-modules ──────────────────────────────────────────────────────────────
 
 import { handleCatalogRequest, fetchUserLists } from './catalog/catalog-fetcher.service.js';
-import { handlePublicCatalogRequest, resolveMemberId, fetchPopularCatalogPublic, fetchTop250CatalogPublic, CATALOG_PAGE_SIZE } from './catalog/public-catalog-fetcher.service.js';
-import { parseCombinedFilter, filterUnreleasedFilms, sliceReleased } from './catalog/catalog-filter.js';
+import { handlePublicCatalogRequest, resolveMemberId, resolveMemberDisplayName, fetchPopularCatalogPublic, fetchTop250CatalogPublic, CATALOG_PAGE_SIZE } from './catalog/public-catalog-fetcher.service.js';
+import { parseCombinedFilter, filterUnreleasedFilms, sliceReleased, extraSegmentOf } from './catalog/catalog-filter.js';
 import { sortUpstreamServes } from './catalog/upstream-sorts.js';
 import { getFullPublicCatalogFromCache } from './catalog/catalog-cache-keys.js';
 import { sendHtml, buildErrorPage, buildActionSuccessPage, buildRatingPage, buildRedirectPage, CONFIGURE_PAGE_URL } from './action/action-html.js';
@@ -103,6 +100,8 @@ function withCatalogCache<T extends { metas: unknown[] }>(reply: FastifyReply, r
 }
 
 const IMDB_REGEX = /^tt\d{1,10}$/;
+/** What the rating page asks for: 0.5 to 5 in half steps, or the removal of the rating. */
+const RATE_SUBMIT_REGEX = /^(remove|0\.5|[1-4](\.[05])?|5(\.0)?)$/;
 
 const actionParamsSchema = {
   type: 'object' as const,
@@ -141,26 +140,6 @@ async function resolveListNames(listIds: string[]): Promise<Map<string, string>>
     }),
   );
   return names;
-}
-
-/**
- * The name a public manifest shows for a member, remembered for an hour. A member
- * upstream does not know is remembered too; any other failure is not, and is asked
- * again on the next manifest. Without a name, the username as written is shown.
- */
-async function resolveMemberDisplayName(username: string): Promise<string> {
-  const cacheKey = username.toLowerCase();
-  const cached = memberDisplayNameCache.get(cacheKey);
-  if (cached !== undefined) return cached.name ?? username;
-  try {
-    const member = await callWithAppToken((token) => rawGetMember(token, username));
-    const name = member.displayName || member.username;
-    memberDisplayNameCache.set(cacheKey, { name });
-    return name;
-  } catch (err) {
-    if (err instanceof UpstreamError && err.status === 404) memberDisplayNameCache.set(cacheKey, { name: null });
-    return username;
-  }
 }
 
 /** Resolve friendly names for sort-variant lists that aren't in the fetched or external list sets. */
@@ -292,7 +271,7 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
     async (request: FastifyRequest<{ Params: { extra: string } }>, reply) => {
       reply.header('Access-Control-Allow-Origin', '*');
       reply.header('Content-Type', 'application/json');
-      const { skip, sort, isShuffle, isReleasedOnly, includeGenre, decade } = parseCombinedFilter(request.params.extra);
+      const { skip, sort, isShuffle, isReleasedOnly, includeGenre, decade } = parseCombinedFilter(extraSegmentOf(request.url) ?? request.params.extra);
       const effectiveSort = isShuffle ? 'Shuffle' : sortUpstreamServes('letterboxd-popular', sort);
       const { metas } = await fetchPopularCatalogPublic(skip, true, effectiveSort, includeGenre, decade);
       if (!isReleasedOnly) return withCatalogCache(reply, { metas }, GLOBAL_CATALOG_MAX_AGE);
@@ -316,7 +295,7 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
     async (request: FastifyRequest<{ Params: { extra: string } }>, reply) => {
       reply.header('Access-Control-Allow-Origin', '*');
       reply.header('Content-Type', 'application/json');
-      const { skip, sort, isShuffle, isReleasedOnly, includeGenre, decade } = parseCombinedFilter(request.params.extra);
+      const { skip, sort, isShuffle, isReleasedOnly, includeGenre, decade } = parseCombinedFilter(extraSegmentOf(request.url) ?? request.params.extra);
       const effectiveSort = isShuffle ? 'Shuffle' : sortUpstreamServes('letterboxd-top250', sort);
       const { metas } = await fetchTop250CatalogPublic(skip, true, effectiveSort, includeGenre, decade);
       if (!isReleasedOnly) return withCatalogCache(reply, { metas }, GLOBAL_CATALOG_MAX_AGE);
@@ -420,7 +399,7 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
       const memberId = cfg.u ? await resolveMemberId(cfg.u) : null;
       return withCatalogCache(
         reply,
-        await handlePublicCatalogRequest(cfg, request.params.id, request.params.extra, memberId),
+        await handlePublicCatalogRequest(cfg, request.params.id, extraSegmentOf(request.url) ?? request.params.extra, memberId),
         CONFIG_CATALOG_MAX_AGE,
       );
     },
@@ -583,7 +562,8 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
       request: FastifyRequest<{ Params: { userId: string; type: string; id: string; extra: string } }>,
       reply,
     ) => {
-      const { userId, type, id, extra } = request.params;
+      const { userId, type, id } = request.params;
+      const extra = extraSegmentOf(request.url) ?? request.params.extra;
       reply.header('Access-Control-Allow-Origin', '*');
       reply.header('Content-Type', 'application/json');
       try {
@@ -903,7 +883,7 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
     async (
       request: FastifyRequest<{
         Params: { userId: string; filmId: string };
-        Querystring: { rating: string; imdb?: string; tok?: string };
+        Querystring: { rating?: string | string[]; imdb?: string; tok?: string };
       }>,
       reply,
     ) => {
@@ -923,8 +903,14 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
         return sendHtml(reply, buildErrorPage('User not found'), 404);
       }
 
+      // Upstream reads a rating that is not a number as "no rating": anything but what the
+      // rating page asks for is refused here, before the member session is even opened.
+      if (typeof ratingStr !== 'string' || !RATE_SUBMIT_REGEX.test(ratingStr)) {
+        return sendHtml(reply, buildErrorPage('Invalid request'), 400);
+      }
+
       const isRemove = ratingStr === 'remove';
-      const rating = isRemove ? null : parseFloat(ratingStr);
+      const rating = isRemove ? null : Number(ratingStr);
 
       logger.info({ userId, filmId, rating, isRemove, imdbId }, 'Rating submit request');
       trackEvent('action_rate', userId, { filmId, rating, isRemove, ...(imdbId && { imdbId }) });

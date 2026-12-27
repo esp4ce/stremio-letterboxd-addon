@@ -1,5 +1,5 @@
 import { ADDON_CATALOG_URL, CONTACT_EMAIL, REDDIT_URL, REPO_URL } from "../../lib/seo";
-import { unseenUrl } from "../../lib/sites";
+import { traktboxdUrl, unseenUrl } from "../../lib/sites";
 
 const LINKS = [
   { href: REPO_URL, label: "GitHub" },
@@ -20,9 +20,12 @@ export default function Footer() {
           </p>
         </div>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2">
-          {/* Stremboxd's sister site, in the same tab like the rest of Stremboxd. */}
+          {/* Stremboxd's sister sites, in the same tab like the rest of Stremboxd. */}
           <a href={unseenUrl("/")} className="py-1 transition-colors hover:text-foreground">
             <span translate="no">Unseen</span>
+          </a>
+          <a href={traktboxdUrl("/")} className="py-1 transition-colors hover:text-foreground">
+            <span translate="no">Traktboxd</span>
           </a>
           {LINKS.map((link) => (
             <a

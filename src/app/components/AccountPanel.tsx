@@ -36,7 +36,7 @@ export function letterboxdOf(session: UnseenSession): { username: string | null 
 type Confirming = { kind: "unlink"; provider: Provider } | { kind: "delete" } | null;
 
 /**
- * The Stremboxd Account, one for Stremboxd and Unseen, as rows: Stremio and Nuvio linked or a way to
+ * The Stremboxd Account, one for Stremboxd, Unseen and Traktboxd, as rows: Stremio and Nuvio linked or a way to
  * link them (`onLink`, its code shown by the page), Letterboxd linked or a way to link it, unlinking
  * (never the last way in), supporter access with the subscription portal, deletion and signing out.
  * Trakt has a row of its own when the account holds it, or when the site invites its members to
@@ -141,8 +141,8 @@ export function AccountPanel({
         </button>
       </div>
       <p className="mt-1 text-[14px] text-dim">
-        One account for <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>. Sign in with any account linked
-        here.
+        One account for <span translate="no">Stremboxd</span>, <span translate="no">Unseen</span> and <span translate="no">Traktboxd</span>. Sign in with
+        any account linked here.
       </p>
 
       <ul className="mt-4 space-y-2">
@@ -174,7 +174,7 @@ export function AccountPanel({
           <div className="min-w-0">
             <p className="text-[16px] font-medium text-foreground">{session.supporter ? "Supporter" : "Free"}</p>
             <p className="mt-0.5 text-[14px] text-dim">
-              {session.supporter ? "Covers Stremboxd and Unseen." : "Supporter access covers Stremboxd and Unseen."}
+              {session.supporter ? "Covers Stremboxd, Unseen and Traktboxd." : "Supporter access covers Stremboxd, Unseen and Traktboxd."}
             </p>
           </div>
           {session.supporter ? (

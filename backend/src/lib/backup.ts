@@ -18,9 +18,11 @@ import {
   statSync,
 } from 'node:fs';
 import { statfs } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { Worker } from 'node:worker_threads';
 import { createGzip } from 'node:zlib';
 import type { Env } from '../config/env.schema.js';
 import { createChildLogger } from './logger.js';
@@ -111,17 +113,53 @@ function stamp(d: Date): string {
   return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 }
 
-function defaultIntegrityCheck(path: string): string {
-  const copy = new Database(path);
-  try {
-    const rows = copy.pragma('integrity_check') as Array<{ integrity_check: string }>;
-    const result = rows.map((r) => r.integrity_check).join(';');
-    // Make the snapshot a single self-contained file (no WAL sidecars).
-    copy.pragma('journal_mode = DELETE');
-    return result;
-  } finally {
-    copy.close();
-  }
+// Run in a worker thread: `integrity_check` reads the whole copy in one synchronous call, which on
+// the main thread stops every request for as long as it lasts (tens of seconds on a large database).
+const INTEGRITY_WORKER = `
+const { parentPort, workerData } = require('node:worker_threads');
+const Database = require(workerData.sqlite);
+const copy = new Database(workerData.path);
+try {
+  const rows = copy.pragma('integrity_check');
+  const result = rows.map((r) => r.integrity_check).join(';');
+  // Make the snapshot a single self-contained file (no WAL sidecars).
+  copy.pragma('journal_mode = DELETE');
+  parentPort.postMessage(result);
+} finally {
+  copy.close();
+}
+`;
+
+/**
+ * Result of `PRAGMA integrity_check` on a raw copy ('ok' when sound), computed off the main
+ * thread. Rejects when the check could not run; the reason never carries the check output.
+ */
+export function checkSnapshotIntegrity(path: string): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const worker = new Worker(INTEGRITY_WORKER, {
+      eval: true,
+      workerData: { path, sqlite: createRequire(import.meta.url).resolve('better-sqlite3') },
+    });
+    let answered = false;
+    worker.once('message', (result: string) => {
+      answered = true;
+      resolve(result);
+    });
+    worker.once('error', (error: unknown) => {
+      answered = true;
+      const code = (error as { code?: unknown } | null)?.code;
+      reject(
+        new Error(
+          typeof code === 'string'
+            ? `Snapshot integrity check could not run (${code})`
+            : 'Snapshot integrity check could not run',
+        ),
+      );
+    });
+    worker.once('exit', () => {
+      if (!answered) reject(new Error('Snapshot integrity check could not run'));
+    });
+  });
 }
 
 /** Removes leftover .tmp snapshots (crash mid-backup). Returns removed count. */
@@ -150,14 +188,14 @@ export function requiredFreeBytes(dbBytes: number): number {
 /**
  * Consistent snapshot through the SQLite online backup API (async, yields to the
  * event loop between page batches). Never a raw file copy: WAL content is included.
- * The raw copy is integrity-checked, then gzip-streamed to `.db.gz`; the raw copy is
+ * The raw copy is integrity-checked in a worker thread, then gzip-streamed to `.db.gz`; the raw copy is
  * always deleted afterwards. The final name only appears once everything succeeded.
  */
 export async function takeSnapshot(
   db: Database.Database,
   dir: string,
   now: Date = new Date(),
-  integrityCheck: (path: string) => string = defaultIntegrityCheck,
+  integrityCheck: (path: string) => string | Promise<string> = checkSnapshotIntegrity,
 ): Promise<string> {
   mkdirSync(dir, { recursive: true });
   const finalPath = join(dir, `${FILE_PREFIX}${stamp(now)}.db.gz`);
@@ -166,7 +204,7 @@ export async function takeSnapshot(
 
   try {
     await db.backup(rawTmp);
-    if (integrityCheck(rawTmp) !== 'ok') {
+    if ((await integrityCheck(rawTmp)) !== 'ok') {
       // Never include the check output: it can quote database content.
       throw new Error('Snapshot integrity check failed');
     }

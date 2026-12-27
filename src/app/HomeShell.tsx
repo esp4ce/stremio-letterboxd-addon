@@ -95,7 +95,7 @@ export default function HomeShell() {
               <a href="/#supporter" className="grid h-full gap-1 px-4 py-4 transition-colors hover:bg-raised sm:px-5">
                 <span className="text-[16px] font-medium">One subscription</span>
                 <span className="text-[14px] text-dim">
-                  For <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>
+                  For <span translate="no">Stremboxd</span>, <span translate="no">Unseen</span> and <span translate="no">Traktboxd</span>
                 </span>
               </a>
             </li>

@@ -107,7 +107,8 @@ export function useSupporterCheckout(notify: CheckoutNotice) {
 /**
  * The Free / Supporter comparison and the two offers, with the whole checkout
  * flow: offer lookup, Polar overlay, login hand-off (401) and resume after login.
- * One subscription for Stremboxd and Unseen: Stremboxd's features compared, then one box for Unseen.
+ * One subscription for Stremboxd, Unseen and Traktboxd: Stremboxd's features compared, then one box
+ * for each of the other two.
  */
 export default function SupporterOffer() {
   const content = SUPPORTER_OFFER;
@@ -163,7 +164,7 @@ export default function SupporterOffer() {
       <div className="lg:flex lg:items-end lg:justify-between lg:gap-8">
         <div>
           <h2 className="text-[28px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[40px] lg:text-[32px] tall:text-[40px]">
-            Support <span translate="no">Stremboxd</span> and <span translate="no">Unseen</span>.
+            Support <span translate="no">Stremboxd</span>, <span translate="no">Unseen</span> and <span translate="no">Traktboxd</span>.
           </h2>
           <p className="mt-3 text-[16px] leading-relaxed text-muted lg:mt-1 lg:whitespace-nowrap lg:leading-normal tall:mt-3 tall:leading-relaxed"><Brands text={content.lead} /></p>
         </div>
@@ -201,7 +202,12 @@ export default function SupporterOffer() {
             </Fragment>
           ))}
         </ul>
-        <IncludedProductBox included={content.included} />
+        {/* Side by side on a computer, so the second box takes no height from the comparison. */}
+        <div className="mt-4 grid gap-3 lg:mt-3 lg:grid-cols-2 tall:mt-5">
+          {content.included.map((included) => (
+            <IncludedProductBox key={included.product} included={included} />
+          ))}
+        </div>
         {content.footnote && <p className="mt-3 text-[14px] text-dim lg:hidden">{content.footnote}</p>}
       </div>
 
@@ -242,10 +248,10 @@ export default function SupporterOffer() {
   );
 }
 
-/** The other product, included in the same plan: its mark, one sentence and a link to its site. */
+/** Another product, included in the same plan: its mark, one sentence and a link to its site. */
 function IncludedProductBox({ included }: { included: IncludedProduct }) {
   return (
-    <div className="mt-4 flex flex-col gap-4 rounded-card border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between lg:mt-3 lg:px-6 lg:py-4 tall:mt-5 tall:py-5">
+    <div className="flex flex-col gap-4 rounded-card border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between lg:px-5 lg:py-3 tall:py-5">
       <div className="flex items-center gap-4">
         <ProductMark product={included.product} size={32} />
         <div className="min-w-0">
