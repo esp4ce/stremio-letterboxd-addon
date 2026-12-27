@@ -10,8 +10,6 @@ import {
   FilmRelationshipUpdate,
   type FilmRelationship,
   getList as rawGetList,
-  getMember as rawGetMember,
-  UpstreamError,
   type UserList,
 } from '../letterboxd/letterboxd.client.js';
 import {
@@ -33,7 +31,6 @@ import { servePersonalAddress } from './personal-address.js';
 import { createChildLogger } from '../../lib/logger.js';
 import {
   listNameCache,
-  memberDisplayNameCache,
   contributorNameCache,
   contributorCacheKey,
   invalidateUserCatalogs,
@@ -55,7 +52,7 @@ import { verifyAction } from '../../lib/action-sign.js';
 // ─── Sub-modules ──────────────────────────────────────────────────────────────
 
 import { handleCatalogRequest, fetchUserLists } from './catalog/catalog-fetcher.service.js';
-import { handlePublicCatalogRequest, resolveMemberId, fetchPopularCatalogPublic, fetchTop250CatalogPublic, CATALOG_PAGE_SIZE } from './catalog/public-catalog-fetcher.service.js';
+import { handlePublicCatalogRequest, resolveMemberId, resolveMemberDisplayName, fetchPopularCatalogPublic, fetchTop250CatalogPublic, CATALOG_PAGE_SIZE } from './catalog/public-catalog-fetcher.service.js';
 import { parseCombinedFilter, filterUnreleasedFilms, sliceReleased } from './catalog/catalog-filter.js';
 import { sortUpstreamServes } from './catalog/upstream-sorts.js';
 import { getFullPublicCatalogFromCache } from './catalog/catalog-cache-keys.js';
@@ -141,26 +138,6 @@ async function resolveListNames(listIds: string[]): Promise<Map<string, string>>
     }),
   );
   return names;
-}
-
-/**
- * The name a public manifest shows for a member, remembered for an hour. A member
- * upstream does not know is remembered too; any other failure is not, and is asked
- * again on the next manifest. Without a name, the username as written is shown.
- */
-async function resolveMemberDisplayName(username: string): Promise<string> {
-  const cacheKey = username.toLowerCase();
-  const cached = memberDisplayNameCache.get(cacheKey);
-  if (cached !== undefined) return cached.name ?? username;
-  try {
-    const member = await callWithAppToken((token) => rawGetMember(token, username));
-    const name = member.displayName || member.username;
-    memberDisplayNameCache.set(cacheKey, { name });
-    return name;
-  } catch (err) {
-    if (err instanceof UpstreamError && err.status === 404) memberDisplayNameCache.set(cacheKey, { name: null });
-    return username;
-  }
 }
 
 /** Resolve friendly names for sort-variant lists that aren't in the fetched or external list sets. */
