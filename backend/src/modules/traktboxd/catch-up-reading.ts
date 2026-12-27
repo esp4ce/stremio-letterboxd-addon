@@ -53,8 +53,8 @@ interface Reading {
   unproven: string[];
   /** A film Letterboxd is known to have, asked for last when such films are left. */
   proof?: string;
-  /** Upstream refused a read for one of its ids: the films left are looked up one a read. */
-  oneByOne: boolean;
+  /** Upstream refused a read for one of its ids, which it does not name: how many of the next films are looked up one a read, those of that read. */
+  oneByOne: number;
   /** Not before this moment: upstream is left alone for a while after a read that failed. */
   retryAt: number;
   startedAt: number;
@@ -93,7 +93,7 @@ export function startCatchUpReading(member: Member, imdbIds: string[], ratings?:
   // A film rated on Trakt and never played there is asked about like the others.
   const rated = ratings ? new Map(ratings.map((one) => [one.imdbId, one.rating])) : null;
   const asked = new Set([...imdbIds, ...(rated?.keys() ?? [])]);
-  const reading: Reading = { id: randomUUID(), userId, letterboxdId: member.letterboxd_id, asked, films: new Map(), ratings: rated, phase: 'diary', cursor: undefined, toLookUp: [], absent: [], unproven: [], oneByOne: false, retryAt: 0, startedAt: Date.now(), failedReads: 0 };
+  const reading: Reading = { id: randomUUID(), userId, letterboxdId: member.letterboxd_id, asked, films: new Map(), ratings: rated, phase: 'diary', cursor: undefined, toLookUp: [], absent: [], unproven: [], oneByOne: 0, retryAt: 0, startedAt: Date.now(), failedReads: 0 };
   readings.set(userId, reading);
   return reading.id;
 }
@@ -251,21 +251,24 @@ const knownFilm = (reading: Reading): string | null => reading.films.keys().next
  */
 async function lookUpFilm(reading: Reading, client: MemberClient): Promise<void> {
   if (reading.toLookUp.length > 0) {
-    const known = reading.oneByOne ? null : knownFilm(reading);
-    const batch = reading.toLookUp.slice(0, reading.oneByOne ? 1 : MAX_EXTERNAL_IDS_PER_LOOKUP - (known === null ? 0 : 1));
+    const alone = reading.oneByOne > 0;
+    const known = alone ? null : knownFilm(reading);
+    const batch = reading.toLookUp.slice(0, alone ? 1 : MAX_EXTERNAL_IDS_PER_LOOKUP - (known === null ? 0 : 1));
     let found: Map<string, { id: string }>;
-    if (reading.oneByOne) {
+    if (alone) {
       // One film a read: an id upstream does not take as an IMDb id then names no film, and fails no other.
       const imdbId = batch[0]!;
       const film = await client.getFilmByExternalId(imdbId, 'imdb');
       found = new Map(film ? [[imdbId, film]] : []);
+      reading.oneByOne--;
     } else {
       try {
         found = await client.getFilmsByExternalIds(known === null ? batch : [...batch, known], 'imdb');
       } catch (err) {
-        if (!(err instanceof UpstreamError && err.status === 400)) throw err;
-        // Refused for one of its ids, which upstream does not name: the films left go one a read.
-        reading.oneByOne = true;
+        if (!(err instanceof UpstreamError && err.status === 400 && (err.body as { code?: unknown } | null)?.code === 'invalid')) throw err;
+        // Refused for one of its ids, seen for an id too short to be an IMDb id: the films of this
+        // read go one a read, and the reading takes whole reads up again after them.
+        reading.oneByOne = batch.length;
         return;
       }
     }
@@ -282,7 +285,7 @@ async function lookUpFilm(reading: Reading, client: MemberClient): Promise<void>
       }
     }
     reading.toLookUp.splice(0, batch.length);
-    if (reading.oneByOne) reading.unproven.push(...missing);
+    if (alone) reading.unproven.push(...missing);
     else if (found.size > 0) reading.absent.push(...missing);
     else if (known !== null) return fail(reading, 'letterboxd-unavailable');
     else reading.unproven.push(...missing);
