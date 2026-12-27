@@ -6,6 +6,7 @@ import TransitionLink from "../components/TransitionLink";
 import PasswordInput from "../components/PasswordInput";
 import Footer from "../components/Footer";
 import SiteHeader from "../components/SiteHeader";
+import { CheckoutThanks } from "../components/CheckoutThanks";
 import { ToastStack, useToasts } from "../components/Toasts";
 import { OtpInput } from "./components/OtpInput";
 import { ConfigureSteps } from "./components/ConfigureSteps";
@@ -29,6 +30,8 @@ import { signInstallConfig } from "../../lib/install-url";
 import { unseenUrl } from "../../lib/sites";
 
 const TOAST_DURATION = 3000;
+// Long enough to read the thank-you and reach its button; the cross closes it sooner.
+const CHECKOUT_THANKS_DURATION = 30_000;
 // Subscriptions usually confirm within seconds; a Founder grant can land slower.
 const CHECKOUT_POLL_DEADLINE_MS: Record<CheckoutOffer, number> = { supporter: 20_000, founder: 60_000 };
 
@@ -262,9 +265,6 @@ function ConfigureInner() {
   const [checkoutNeedsLogin, setCheckoutNeedsLogin] = useState(false);
   // Founder poll ran out: payment went through, the grant is just slow.
   const [checkoutSlow, setCheckoutSlow] = useState(false);
-  // Set once the poll confirms entitlement: shows the one-time thank-you screen.
-  const [checkoutWelcome, setCheckoutWelcome] = useState<CheckoutOffer | null>(null);
-  const [autoLogState, setAutoLogState] = useState<"idle" | "saving" | "done" | "error">("idle");
   const [isLoading, setIsLoading] = useState(false);
   const { toasts, show: showToast, dismiss: dismissToast, clear: clearToasts } = useToasts();
   const [copied, setCopied] = useState(false);
@@ -639,9 +639,17 @@ function ConfigureInner() {
                 applyLoginResult(data);
                 track("checkout_confirmed", { entitled: true });
                 clearPurchasedOffer();
-                // A reload must not replay the thank-you screen.
+                // A reload must not replay the thank-you toast.
                 window.history.replaceState(null, "", window.location.pathname);
-                setCheckoutWelcome(boughtOffer);
+                showToast(
+                  <CheckoutThanks
+                    founder={boughtOffer === "founder"}
+                    autoLogOn={data.preferences?.nativeSync === true}
+                    onEnableAutoLog={enableAutoLogFromCheckout}
+                  />,
+                  "success",
+                  CHECKOUT_THANKS_DURATION,
+                );
                 setConfirmingCheckout(false);
               }
               return;
@@ -665,7 +673,7 @@ function ConfigureInner() {
       }
       if (cancelled) return;
       // The offer is kept on purpose: a later reload of ?checkout=success polls
-      // again with the right deadline and thank-you screen.
+      // again with the right deadline and thank-you toast.
       if (boughtOffer === "founder") {
         // Paid, grant still on its way: say so calmly rather than drop the user
         // on an unpaid-looking settings page.
@@ -823,18 +831,25 @@ function ConfigureInner() {
     if (!response.ok) throw new Error("Failed to save preferences");
   };
 
-  // Explicit opt-in from the thank-you screen: nothing is enabled without this click.
-  const handleEnableAutoLog = async () => {
-    if (!preferences) return;
-    const next = withNativeSync(preferences, true, browserTimeZone());
-    setAutoLogState("saving");
+  // The thank-you toast outlives the render it was shown in: its button reads the settings as they are
+  // when it is clicked, not as they were when the checkout was confirmed.
+  const preferencesRef = useRef(preferences);
+  useEffect(() => {
+    preferencesRef.current = preferences;
+  }, [preferences]);
+
+  // Explicit opt-in from the thank-you toast: nothing is enabled without this click.
+  const enableAutoLogFromCheckout = async (): Promise<boolean> => {
+    const current = preferencesRef.current;
+    if (!current) return false;
+    const next = withNativeSync(current, true, browserTimeZone());
     try {
       await postPreferences(next);
       setPreferences(next);
-      setAutoLogState("done");
       track("native_sync_enabled_from_checkout");
+      return true;
     } catch {
-      setAutoLogState("error");
+      return false;
     }
   };
 
@@ -1238,58 +1253,6 @@ function ConfigureInner() {
     return (
       <Frame step={1}>
         <LoginSkeleton />
-      </Frame>
-    );
-  }
-
-  // One-time thank-you right after a confirmed checkout. Leaving it drops it for good.
-  if (checkoutWelcome && result && preferences) {
-    const autoLogAlreadyOn = preferences.nativeSync === true && autoLogState !== "done";
-    return (
-      <Frame width="max-w-md">
-        <div className="surface animate-fade-in p-6 sm:p-8">
-          <h1 className="text-[28px] font-medium tracking-[-0.03em]">
-            {checkoutWelcome === "founder" ? "You\u2019re a Founder." : "You\u2019re a Supporter."}
-          </h1>
-          <p className="mt-2 text-[16px] text-muted">Thank you. Your support pays the hosting.</p>
-
-          {!autoLogAlreadyOn && (
-            <div className="mt-6">
-              {autoLogState === "done" ? (
-                <p className="rounded-control border border-line px-4 py-3 text-sm text-muted" role="status">
-                  Auto-log to Diary is on.
-                </p>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleEnableAutoLog}
-                    disabled={autoLogState === "saving"}
-                    className="btn btn-primary w-full"
-                  >
-                    {autoLogState === "saving" ? "Turning on…" : "Turn on Auto-log to Diary"}
-                  </button>
-                  <p className="mt-2 text-[14px] text-dim">
-                    {autoLogState === "error"
-                      ? "Couldn\u2019t turn it on right now. Try again, or later from your settings."
-                      : "Films you finish in Stremio land in your diary, dated."}
-                  </p>
-                </>
-              )}
-            </div>
-          )}
-
-          {checkoutWelcome === "founder" && (
-            <p className="mt-4 text-[14px] text-dim">
-              If you also have a subscription, it keeps renewing until you cancel it from the portal.
-            </p>
-          )}
-
-          <button type="button" onClick={() => setCheckoutWelcome(null)} className="btn btn-ghost mt-6 w-full">
-            Continue to settings
-          </button>
-        </div>
-        {renderErrorToastStack()}
       </Frame>
     );
   }
