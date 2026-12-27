@@ -1,4 +1,6 @@
+import { createHmac } from 'node:crypto';
 import type Database from 'better-sqlite3';
+import { jwtConfig } from '../config/index.js';
 import { getDb } from '../db/index.js';
 import { recordAddonUse } from './member-activity.js';
 import { capture } from './posthog.js';
@@ -105,6 +107,15 @@ export const ADDON_USE_EVENTS: ReadonlySet<EventType> = new Set<EventType>([
   'diary_entry_updated',
 ]);
 
+/**
+ * How a member is named to the analytics service. The member id is also the member's first install
+ * address (lib/install-url.ts): whoever holds it reads that member's catalogs, so it stays here.
+ * A keyed digest names the same member the same way every time, and leads back to no address.
+ */
+function analyticsIdOf(userId: string): string {
+  return createHmac('sha256', jwtConfig.secret).update(`analytics:${userId}`).digest('hex').slice(0, 32);
+}
+
 export function trackEvent(event: EventType, userId?: string, metadata?: Record<string, unknown>, anonymousId?: string): void {
   try {
     if (userId && ADDON_USE_EVENTS.has(event)) recordAddonUse(userId);
@@ -116,7 +127,7 @@ export function trackEvent(event: EventType, userId?: string, metadata?: Record<
     db.prepare(
       'INSERT INTO events (event, user_id, metadata, anonymous_id) VALUES (?, ?, ?, ?)'
     ).run(event, userId ?? null, metadata ? JSON.stringify(metadata) : null, anonymousId ?? null);
-    capture(event, userId ?? anonymousId, metadata);
+    capture(event, userId ? analyticsIdOf(userId) : anonymousId, metadata);
   } catch {
     // Silently fail — metrics should never break the app
   }
