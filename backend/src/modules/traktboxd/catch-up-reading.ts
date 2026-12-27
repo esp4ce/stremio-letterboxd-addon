@@ -6,7 +6,7 @@ import { withoutClientLogs } from '../../lib/catalog-client-setup.js';
 import { NoFreeSlotError, optionalUpstream } from '../../lib/retry.js';
 import { getImdbId } from '../stremio/catalog.service.js';
 import { createClientForUser, SessionExpiredError } from '../stremio/user-client.service.js';
-import { UpstreamError } from '../letterboxd/letterboxd.client.js';
+import { MAX_EXTERNAL_IDS_PER_LOOKUP, UpstreamError } from '../letterboxd/letterboxd.client.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { writtenTraktRatings } from '../../db/repositories/traktboxd-rating.repository.js';
 import { decideRating } from './rating-decision.js';
@@ -34,8 +34,9 @@ interface Reading {
    */
   ratings: Map<string, number> | null;
   /**
-   * What is being read: the member's diary, then the films they flagged watched, then, one by one,
-   * the films asked about that neither named, to tell those Letterboxd does not have.
+   * What is being read: the member's diary, then the films they flagged watched, then, as many as
+   * one read takes at a time, the films asked about that neither named, to tell those Letterboxd
+   * does not have.
    */
   phase: 'diary' | 'watched' | 'films' | 'done' | 'failed';
   /** Why the reading failed, once it has. */
@@ -48,8 +49,12 @@ interface Reading {
   /** A film asked about that the backend already knows Letterboxd has, and one a lookup of this reading found: either may serve as proof. */
   knownHere?: string;
   found?: string;
-  /** A film Letterboxd is known to have, asked for last when a lookup answered "no film". */
+  /** The films a read answered "no film" for while it found none and carried none to prove it: not believed yet. */
+  unproven: string[];
+  /** A film Letterboxd is known to have, asked for last when such films are left. */
   proof?: string;
+  /** Upstream refused a read for one of its ids: the films left are looked up one a read. */
+  oneByOne: boolean;
   /** Not before this moment: upstream is left alone for a while after a read that failed. */
   retryAt: number;
   startedAt: number;
@@ -88,7 +93,7 @@ export function startCatchUpReading(member: Member, imdbIds: string[], ratings?:
   // A film rated on Trakt and never played there is asked about like the others.
   const rated = ratings ? new Map(ratings.map((one) => [one.imdbId, one.rating])) : null;
   const asked = new Set([...imdbIds, ...(rated?.keys() ?? [])]);
-  const reading: Reading = { id: randomUUID(), userId, letterboxdId: member.letterboxd_id, asked, films: new Map(), ratings: rated, phase: 'diary', cursor: undefined, toLookUp: [], absent: [], retryAt: 0, startedAt: Date.now(), failedReads: 0 };
+  const reading: Reading = { id: randomUUID(), userId, letterboxdId: member.letterboxd_id, asked, films: new Map(), ratings: rated, phase: 'diary', cursor: undefined, toLookUp: [], absent: [], unproven: [], oneByOne: false, retryAt: 0, startedAt: Date.now(), failedReads: 0 };
   readings.set(userId, reading);
   return reading.id;
 }
@@ -231,36 +236,71 @@ async function readWatchedPage(reading: Reading, client: MemberClient, user: Mem
   reading.phase = reading.toLookUp.length > 0 ? 'films' : 'done';
 }
 
-/** One film looked up by its IMDb id. Nothing is stored of the member: that Letterboxd has the film is all that is kept. */
+/** A film Letterboxd is known to have: one the member's own pages named, one a lookup of this reading found, or one the backend knows from before, asked about or not. */
+const knownFilm = (reading: Reading): string | null => reading.films.keys().next().value ?? reading.found ?? reading.knownHere ?? findAnyMappedImdbId();
+
+/**
+ * One read for the films still to look up by their IMDb ids: as many as upstream takes in one, less
+ * the place of a film Letterboxd is known to have, asked for with them. Nothing is stored of the
+ * member: that Letterboxd has a film is all that is kept.
+ *
+ * Upstream's lookup has been seen to answer "no film" for every film. So its "no" is believed only
+ * of a read that found a film at that very moment, the known one or any other; a read that found
+ * none while it carried a known film fails the reading. With none to carry, its "no" is held back
+ * until a known film, asked for last, is found: with none to ask for, no "no" can be believed.
+ */
 async function lookUpFilm(reading: Reading, client: MemberClient): Promise<void> {
-  const imdbId = reading.toLookUp[0];
-  if (imdbId !== undefined) {
-    const film = await client.getFilmByExternalId(imdbId, 'imdb');
-    if (film === null) reading.absent.push(imdbId);
-    else {
-      reading.found ??= imdbId;
-      // Which film this is on Letterboxd is catalog knowledge, nobody's: kept as after any other
-      // lookup, so that a reading asked again does not pay for it twice. Nothing else is stored.
-      rememberLetterboxdId(imdbId, film.id);
+  if (reading.toLookUp.length > 0) {
+    const known = reading.oneByOne ? null : knownFilm(reading);
+    const batch = reading.toLookUp.slice(0, reading.oneByOne ? 1 : MAX_EXTERNAL_IDS_PER_LOOKUP - (known === null ? 0 : 1));
+    let found: Map<string, { id: string }>;
+    if (reading.oneByOne) {
+      // One film a read: an id upstream does not take as an IMDb id then names no film, and fails no other.
+      const imdbId = batch[0]!;
+      const film = await client.getFilmByExternalId(imdbId, 'imdb');
+      found = new Map(film ? [[imdbId, film]] : []);
+    } else {
+      try {
+        found = await client.getFilmsByExternalIds(known === null ? batch : [...batch, known], 'imdb');
+      } catch (err) {
+        if (!(err instanceof UpstreamError && err.status === 400)) throw err;
+        // Refused for one of its ids, which upstream does not name: the films left go one a read.
+        reading.oneByOne = true;
+        return;
+      }
     }
-    reading.toLookUp.shift();
+    const missing: string[] = [];
+    for (const imdbId of batch) {
+      const film = found.get(imdbId);
+      if (!film) missing.push(imdbId);
+      else {
+        reading.found ??= imdbId;
+        // Which film this is on Letterboxd is catalog knowledge, nobody's: kept as after any other
+        // lookup, so that a reading asked again does not pay for it twice. Nothing else is stored,
+        // and nothing of the known film asked for with them, which may be one of the member's own.
+        rememberLetterboxdId(imdbId, film.id);
+      }
+    }
+    reading.toLookUp.splice(0, batch.length);
+    if (reading.oneByOne) reading.unproven.push(...missing);
+    else if (found.size > 0) reading.absent.push(...missing);
+    else if (known !== null) return fail(reading, 'letterboxd-unavailable');
+    else reading.unproven.push(...missing);
     if (reading.toLookUp.length > 0) return;
-    if (reading.absent.length === 0) {
+    if (reading.unproven.length === 0) {
       reading.phase = 'done';
       return;
     }
-    // Upstream's lookup has been seen to answer "no film" for every film. Before any of its "no"
-    // is believed, a film Letterboxd is known to have is asked for the same way: one the member's
-    // own pages named, one a lookup of this reading found, or one the backend knows from before,
-    // asked about or not. With none to ask for, no "no" can be believed.
-    const proof = reading.films.keys().next().value ?? reading.found ?? reading.knownHere ?? findAnyMappedImdbId();
+    const proof = knownFilm(reading);
     if (proof === null) fail(reading, 'letterboxd-unavailable');
     else reading.proof = proof;
     return;
   }
   if (reading.proof === undefined) return;
-  if ((await client.getFilmByExternalId(reading.proof, 'imdb')) === null) fail(reading, 'letterboxd-unavailable');
-  else reading.phase = 'done';
+  if ((await client.getFilmByExternalId(reading.proof, 'imdb')) === null) return fail(reading, 'letterboxd-unavailable');
+  reading.absent.push(...reading.unproven);
+  reading.unproven = [];
+  reading.phase = 'done';
 }
 
 /** Ends a reading with nothing to give: what it had read is dropped. */
@@ -272,6 +312,7 @@ function fail(reading: Reading, failure: CatchUpReadingFailure): void {
   reading.asked.clear();
   reading.toLookUp = [];
   reading.absent = [];
+  reading.unproven = [];
   // Why, and nothing of the member.
   logger.info({ failure }, 'Catch-Up reading failed');
 }
