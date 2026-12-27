@@ -1,16 +1,12 @@
 import { callTokenEndpoint } from '../../lib/token-endpoint.js';
 import { siteOnly } from '../../middleware/site-only.middleware.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { resolveFilmQuerySchema, filmRatingQuerySchema } from './letterboxd.schemas.js';
 import {
-  resolveFilm,
-  getFilmRating,
   parseLetterboxdListUrl,
   resolveExternalList,
   resolveListById,
 } from './letterboxd.service.js';
 import { parseShortLink, NOT_A_LIST_SHORT_LINK } from '../../lib/list-id.js';
-import { verifyUserToken } from '../../lib/jwt.js';
 import { sessionMiddleware } from '../../middleware/auth.middleware.js';
 import {
   findMemberById,
@@ -25,22 +21,6 @@ import { sendUpstreamFailure } from '../auth/auth.service.js';
 import { createChildLogger } from '../../lib/logger.js';
 
 const logger = createChildLogger('letterboxd-routes');
-
-async function getClientFromToken(userToken: string) {
-  const payload = await verifyUserToken(userToken);
-  if (!payload) {
-    return null;
-  }
-
-  const user = findMemberById(payload.sub);
-  // A token is only good while it was issued after the user's revocation
-  // cut-off — see sessionMiddleware, which enforces the same check.
-  if (!user || (payload.iat ?? 0) <= user.session_epoch) {
-    return null;
-  }
-
-  return getClientForUserId(payload.sub);
-}
 
 async function getClientForUserId(userId: string) {
   const user = findMemberById(userId);
@@ -74,123 +54,6 @@ async function getClientForUserId(userId: string) {
 export async function letterboxdRoutes(app: FastifyInstance) {
   // Every route here is called by the sites alone.
   app.addHook('preValidation', siteOnly);
-
-  app.get(
-    '/v1/resolve-film',
-    {
-      schema: {
-        querystring: {
-          type: 'object',
-          properties: {
-            title: { type: 'string' },
-            year: { type: 'number' },
-            imdbId: { type: 'string' },
-            tmdbId: { type: 'string' },
-          },
-        },
-      },
-    },
-    async (
-      request: FastifyRequest<{
-        Querystring: {
-          title?: string;
-          year?: number;
-          imdbId?: string;
-          tmdbId?: string;
-        };
-        Headers: { authorization?: string };
-      }>,
-      reply
-    ) => {
-      const authHeader = request.headers.authorization;
-      if (!authHeader?.startsWith('Bearer ')) {
-        return reply.status(401).send({ error: 'Missing authorization header' });
-      }
-
-      const userToken = authHeader.slice(7);
-      try {
-        const result = await getClientFromToken(userToken);
-
-        if (!result) {
-          return reply.status(401).send({ error: 'Invalid or expired token' });
-        }
-
-        const query = resolveFilmQuerySchema.safeParse(request.query);
-        if (!query.success) {
-          return reply.status(400).send({ error: query.error.issues });
-        }
-
-        if (!query.data.title && !query.data.imdbId && !query.data.tmdbId) {
-          return reply
-            .status(400)
-            .send({ error: 'At least one of title, imdbId, or tmdbId is required' });
-        }
-
-        const film = await resolveFilm(result.client, query.data);
-
-        if (!film) {
-          return reply.status(404).send({ error: 'Film not found' });
-        }
-
-        return film;
-      } catch (error) {
-        if (sendUpstreamFailure(reply, error)) return reply;
-        throw error;
-      }
-    }
-  );
-
-  app.get(
-    '/v1/film-rating',
-    {
-      schema: {
-        querystring: {
-          type: 'object',
-          properties: {
-            filmId: { type: 'string' },
-          },
-          required: ['filmId'],
-        },
-      },
-    },
-    async (
-      request: FastifyRequest<{
-        Querystring: { filmId: string };
-        Headers: { authorization?: string };
-      }>,
-      reply
-    ) => {
-      const authHeader = request.headers.authorization;
-      if (!authHeader?.startsWith('Bearer ')) {
-        return reply.status(401).send({ error: 'Missing authorization header' });
-      }
-
-      const userToken = authHeader.slice(7);
-      try {
-        const result = await getClientFromToken(userToken);
-
-        if (!result) {
-          return reply.status(401).send({ error: 'Invalid or expired token' });
-        }
-
-        const query = filmRatingQuerySchema.safeParse(request.query);
-        if (!query.success) {
-          return reply.status(400).send({ error: query.error.issues });
-        }
-
-        const rating = await getFilmRating(
-          result.client,
-          query.data.filmId,
-          result.user.letterboxd_id
-        );
-
-        return rating;
-      } catch (error) {
-        if (sendUpstreamFailure(reply, error)) return reply;
-        throw error;
-      }
-    }
-  );
 
   app.post(
     '/letterboxd/resolve-list',
