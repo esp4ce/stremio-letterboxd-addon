@@ -10,6 +10,7 @@ import { serverConfig } from '../../config/index.js';
 import { signAction } from '../../lib/action-sign.js';
 import { assertAllowedUrl, CINEMETA_ALLOWED_HOSTS } from '../../lib/url-allowlist.js';
 import { createCircuitBreaker } from '../../lib/circuit-breaker.js';
+import { NoFreeSlotError } from '../../lib/retry.js';
 import { cinemetaOutcomeOfError, startCinemetaCall } from './cinemeta-calls.js';
 import type { StreamActions } from './stream-actions.js';
 
@@ -37,6 +38,16 @@ export const externalIdLookupBreaker = createCircuitBreaker({
   threshold: EXTERNAL_ID_FAILURE_THRESHOLD,
   cooldownMs: EXTERNAL_ID_BREAKER_COOLDOWN_MS,
 });
+
+/** The only ids a film lookup takes: an episode (`tt…:1:3`) or another catalogue's id is no film. */
+const FILM_IMDB_ID = /^tt\d+$/;
+
+function warnExternalIdLookupsSkipped(lastFailure: string): void {
+  logger.warn(
+    { threshold: EXTERNAL_ID_FAILURE_THRESHOLD, cooldownMs: EXTERNAL_ID_BREAKER_COOLDOWN_MS, lastFailure },
+    'External ID lookups keep failing — skipping them until the cooldown elapses',
+  );
+}
 
 // ============================================================================
 // Cinemeta limits
@@ -235,6 +246,8 @@ async function findFilmBySearch(
     logger.info({ filmId: firstResult.id, filmName: firstResult.name }, 'Using first search result');
     return firstResult;
   } catch (error) {
+    // The search was not made: that says nothing about the film.
+    if (error instanceof NoFreeSlotError) throw error;
     logger.error({ err: error, name, year }, 'Error searching for film');
     return null;
   }
@@ -258,6 +271,9 @@ export async function findFilmByImdb(
   client: PublicFilmClient,
   imdbId: string
 ): Promise<FilmLookupResult | null> {
+  // An episode or another catalogue's id is no film: nothing upstream to ask.
+  if (!FILM_IMDB_ID.test(imdbId)) return null;
+
   // Check full result cache first (0 API calls on hit)
   const fullCached = filmLookupCache.get(imdbId);
   if (fullCached) {
@@ -282,6 +298,9 @@ export async function findFilmByImdb(
         filmLookupCache.set(imdbId, { letterboxdFilmId: cachedId, film: slimFilm(film) });
         return result;
       } catch (error) {
+        // The read was not made: the id is as good as before, and every other call would wait
+        // for the same missing slot.
+        if (error instanceof NoFreeSlotError) throw error;
         logger.warn({ err: error, imdbId, letterboxdFilmId: cachedId }, 'Cached Letterboxd ID invalid, trying external lookup');
       }
     }
@@ -300,15 +319,13 @@ export async function findFilmByImdb(
           logger.debug({ imdbId, letterboxdFilmId: film.id }, 'Resolved film via external ID');
           return { letterboxdFilmId: film.id, film };
         }
-        if (externalIdLookupBreaker.recordFailure()) {
-          logger.warn(
-            { threshold: EXTERNAL_ID_FAILURE_THRESHOLD, cooldownMs: EXTERNAL_ID_BREAKER_COOLDOWN_MS },
-            'External ID lookups keep failing — skipping them until the cooldown elapses',
-          );
-        }
+        if (externalIdLookupBreaker.recordFailure()) warnExternalIdLookupsSkipped('not found');
       } catch (error) {
+        // The lookup was not made: the endpoint did not fail, and the search would wait for
+        // the same missing slot.
+        if (error instanceof NoFreeSlotError) throw error;
         logger.debug({ error, imdbId }, 'External ID lookup failed');
-        externalIdLookupBreaker.recordFailure();
+        if (externalIdLookupBreaker.recordFailure()) warnExternalIdLookupsSkipped((error as Error)?.name ?? 'error');
       }
     }
 
