@@ -109,10 +109,19 @@ const RETURN_PATHS = {
 } as const;
 export type PolarReturn = keyof typeof RETURN_PATHS;
 
+/** The site a billing request comes from: where a checkout is opened, where a reason is given. */
+export type BillingSite = 'stremboxd' | 'unseen' | 'traktboxd';
+
 /** The site of that page: Unseen's pages and Traktboxd's are on their own addresses, the others on Stremboxd's. */
+export function billingSiteOf(returnTo: PolarReturn): BillingSite {
+  if (returnTo === 'traktboxd' || returnTo === 'traktboxd-account') return 'traktboxd';
+  return returnTo === 'unseen' || returnTo === 'unseen-account' ? 'unseen' : 'stremboxd';
+}
+
 function siteOf(polar: ResolvedPolarConfig, returnTo: PolarReturn): URL {
-  if (returnTo === 'traktboxd' || returnTo === 'traktboxd-account') return new URL(polar.traktboxdSiteUrl);
-  return new URL(returnTo === 'unseen' || returnTo === 'unseen-account' ? polar.unseenSiteUrl : polar.frontendUrl);
+  const site = billingSiteOf(returnTo);
+  if (site === 'traktboxd') return new URL(polar.traktboxdSiteUrl);
+  return new URL(site === 'unseen' ? polar.unseenSiteUrl : polar.frontendUrl);
 }
 
 /** The address of that page, with `extra` added to its own query. */
@@ -135,6 +144,8 @@ export async function createCheckout(params: { userId: string; email?: string; o
     success_url: returnUrl(polar, returnTo, { checkout: 'success' }),
     // The page that embeds the checkout: Polar only talks to that origin.
     embed_origin: site.origin,
+    // Copied by Polar to the order and the subscription: which site each one was paid on.
+    metadata: { site: billingSiteOf(returnTo) },
   });
 
   if (!response.ok) {

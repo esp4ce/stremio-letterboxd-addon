@@ -1,9 +1,10 @@
 import { callTokenEndpoint } from '../../lib/token-endpoint.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { refreshAccessToken, getCurrentUser } from '../letterboxd/letterboxd.client.js';
-import { getDecryptedRefreshToken, markSupporterSeen, updateUser, type User } from '../../db/repositories/user.repository.js';
+import { getDecryptedRefreshToken, markCheckoutOpened, markSupporterSeen, updateUser, type User } from '../../db/repositories/user.repository.js';
 import { isFounderConfigured, isPolarConfigured } from '../../config/index.js';
 import {
+  billingSiteOf,
   countFounderSeatsSold,
   createCheckout,
   createPortalUrl,
@@ -71,7 +72,25 @@ export async function startCheckout(user: User, offer: CheckoutOffer = 'supporte
     if ((await countFounderSeatsSold()) >= FOUNDER_SEATS) throw new FounderUnavailableError('sold_out');
   }
   const email = await fetchEmailBestEffort(user);
-  return createCheckout({ userId: user.id, email, offer, returnTo });
+  const url = await createCheckout({ userId: user.id, email, offer, returnTo });
+  keepCheckoutSite(user.id, returnTo);
+  return url;
+}
+
+/**
+ * Keeps which site the checkout was opened on: the one the account became a Supporter on, once
+ * its access is seen (keepSupporterSince). Like trackEvent, a metric never breaks a checkout.
+ *
+ * Read straight on the database:
+ *   SELECT COALESCE(supporter_site, 'unknown') AS site, COUNT(*) AS supporters
+ *   FROM users WHERE supporter_since IS NOT NULL GROUP BY site;
+ */
+function keepCheckoutSite(userId: string, returnTo: BillingReturn): void {
+  try {
+    markCheckoutOpened(userId, billingSiteOf(returnTo));
+  } catch {
+    // The measure misses this one; the checkout opens.
+  }
 }
 
 // ─── Portal ────────────────────────────────────────────────────────────────
@@ -217,7 +236,8 @@ async function lookUpEntitlement(
 
 /**
  * Keeps when the account was first seen a Supporter, for Unseen's conversion at D+30
- * (getUnseenConversion). Like trackEvent, a metric never breaks supporter access.
+ * (getUnseenConversion), and the site it paid on (keepCheckoutSite). Like trackEvent, a metric
+ * never breaks supporter access.
  */
 function keepSupporterSince(userId: string): void {
   try {

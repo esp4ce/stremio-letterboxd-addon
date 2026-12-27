@@ -151,9 +151,19 @@ export function markCreatedOnUnseen(userId: string): void {
   getDb().prepare("UPDATE users SET created_via = 'unseen' WHERE id = ?").run(userId);
 }
 
-/** Keeps the first time supporter access was seen on this account; later calls change nothing. */
+/** Keeps the site of the checkout just opened for this account: 'stremboxd', 'unseen' or 'traktboxd'. */
+export function markCheckoutOpened(userId: string, site: string): void {
+  getDb().prepare('UPDATE users SET last_checkout_site = ? WHERE id = ?').run(site, userId);
+}
+
+/**
+ * Keeps the first time supporter access was seen on this account, and the site of the last
+ * checkout opened for it until then (unknown when none was kept); later calls change nothing.
+ */
 export function markSupporterSeen(userId: string, at: Date): void {
-  getDb().prepare('UPDATE users SET supporter_since = ? WHERE id = ? AND supporter_since IS NULL').run(at.toISOString(), userId);
+  getDb()
+    .prepare('UPDATE users SET supporter_since = ?, supporter_site = last_checkout_site WHERE id = ? AND supporter_since IS NULL')
+    .run(at.toISOString(), userId);
 }
 
 /** Whether supporter access was ever seen on this account. Says nothing of today: see markSupporterSeen. */
