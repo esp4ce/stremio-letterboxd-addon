@@ -31,6 +31,7 @@ import {
   publicContributorCache,
   likedFilmsCache,
   memberIdCache,
+  memberDisplayNameCache,
   listNameCache,
   listNotPublicCache,
   isStale,
@@ -72,16 +73,44 @@ const TOP_250_LIST_ID = '8HjM';
 
 // ─── Member ID resolution ─────────────────────────────────────────────────────
 
-export async function resolveMemberId(username: string): Promise<string | null> {
-  const cacheKey = `member:${username.toLowerCase()}`;
-  const cached = memberIdCache.get(cacheKey);
-  if (cached) return cached;
-
+/**
+ * A member looked up by username. Upstream reads a member by id alone, so a username
+ * goes through the member search, whose answer carries both the id and the name: both
+ * are remembered, and whichever is asked next costs no call.
+ */
+async function findMemberByUsername(username: string): Promise<{ id: string; name: string } | null> {
   const member = await callWithAppToken((token) => rawSearchMemberByUsername(token, username));
   if (!member) return null;
 
-  memberIdCache.set(cacheKey, member.id);
-  return member.id;
+  const name = member.displayName || member.username;
+  memberIdCache.set(`member:${username.toLowerCase()}`, member.id);
+  memberDisplayNameCache.set(username.toLowerCase(), { name });
+  return { id: member.id, name };
+}
+
+export async function resolveMemberId(username: string): Promise<string | null> {
+  const cached = memberIdCache.get(`member:${username.toLowerCase()}`);
+  if (cached) return cached;
+
+  return (await findMemberByUsername(username))?.id ?? null;
+}
+
+/**
+ * The name a public manifest shows for a member, remembered for an hour. A member
+ * the search does not find is remembered too; a failure is not, and is asked again
+ * on the next manifest. Without a name, the username as written is shown.
+ */
+export async function resolveMemberDisplayName(username: string): Promise<string> {
+  const cacheKey = username.toLowerCase();
+  const cached = memberDisplayNameCache.get(cacheKey);
+  if (cached !== undefined) return cached.name ?? username;
+  try {
+    const member = await findMemberByUsername(username);
+    if (!member) memberDisplayNameCache.set(cacheKey, { name: null });
+    return member?.name ?? username;
+  } catch {
+    return username;
+  }
 }
 
 // ─── Shared loading ───────────────────────────────────────────────────────────
