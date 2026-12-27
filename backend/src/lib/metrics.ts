@@ -594,28 +594,51 @@ export const EVENT_RETENTION_DAYS = 14;
 // project: never purged, whatever their age.
 const PERMANENT_EVENTS = ['install', 'login', 'supporter_reason'] as const satisfies readonly EventType[];
 
+// A batch is synchronous (better-sqlite3): nothing else is served while it runs. Small batches and
+// a wait after each one that deleted leave most of the time to the requests.
+const EVENT_PURGE_BATCH_SIZE = 250;
+const EVENT_PURGE_PAUSE_MS = 50;
+
 /**
- * Delete events older than the retention window in bounded batches, yielding
- * to the event loop between batches so the purge never freezes the API.
+ * Delete events older than the retention window. The table is walked once in rowid order, a batch
+ * of rows at a time, up to the first event still inside the window: the events never purged are
+ * each read once a run, not once a batch, and no batch reads or deletes more than `batchSize` rows.
  */
 export async function purgeOldEventsInBatches(
   daysToKeep: number = EVENT_RETENTION_DAYS,
-  batchSize: number = 2000,
+  batchSize: number = EVENT_PURGE_BATCH_SIZE,
+  pauseMs: number = EVENT_PURGE_PAUSE_MS,
 ): Promise<number> {
   const db = getDb();
   const cutoffDate = sinceDate(daysToKeep);
   const keepPlaceholders = PERMANENT_EVENTS.map(() => '?').join(', ');
+
+  // Events are written in the order of their dates, so every one to purge sits before this one.
+  const firstKept = db
+    .prepare('SELECT rowid FROM events WHERE created_at >= ? ORDER BY created_at, rowid LIMIT 1')
+    .pluck()
+    .get(cutoffDate) as number | undefined;
+  const end = firstKept ?? Number.MAX_SAFE_INTEGER;
+
+  const lastRowOfBatch = db
+    .prepare('SELECT rowid FROM events WHERE rowid > ? AND rowid < ? ORDER BY rowid LIMIT 1 OFFSET ?')
+    .pluck();
   const deleteBatch = db.prepare(
-    `DELETE FROM events WHERE rowid IN (
-       SELECT rowid FROM events WHERE created_at < ? AND event NOT IN (${keepPlaceholders}) LIMIT ?
-     )`,
+    `DELETE FROM events
+     WHERE rowid > ? AND rowid <= ? AND created_at < ? AND event NOT IN (${keepPlaceholders})`,
   );
 
   let total = 0;
+  let after = 0;
   for (;;) {
-    const { changes } = deleteBatch.run(cutoffDate, ...PERMANENT_EVENTS, batchSize);
+    const last = lastRowOfBatch.get(after, end, batchSize - 1) as number | undefined;
+    const { changes } = deleteBatch.run(after, last ?? end - 1, cutoffDate, ...PERMANENT_EVENTS);
     total += changes;
-    if (changes < batchSize) return total;
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (last === undefined) return total;
+    after = last;
+    await new Promise<void>((resolve) => {
+      if (changes > 0 && pauseMs > 0) setTimeout(resolve, pauseMs);
+      else setImmediate(resolve);
+    });
   }
 }
