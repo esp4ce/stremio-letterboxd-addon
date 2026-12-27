@@ -6,10 +6,10 @@ import ProductMark from "./ProductMark";
 import { SWITCHER_SUPPORTER, productLinks, type ProductId } from "../../lib/sites";
 
 /**
- * The header's app switcher: a grid button opening the house's two products, always in the same
- * order, each with its mark and one line on what it does. The current one says so, the other
- * leads to its own site. The panel ends on the Supporter plan both share.
- * Same component on Stremboxd and Unseen, copied, not shared.
+ * The header's app switcher: a grid button opening the house's three products, always in the same
+ * order, each with its mark and one line on what it does. The current one says so, the others
+ * lead to their own sites. The panel ends on the Supporter plan the three share.
+ * Same component on Stremboxd, Unseen and Traktboxd, copied, not shared.
  */
 export default function ProductSwitcher({ current }: { current: ProductId }) {
   const [open, setOpen] = useState(false);

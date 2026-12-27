@@ -2,7 +2,7 @@ import TransitionLink from "../components/TransitionLink";
 import type { FAQSection } from "../../lib/faq";
 import { OFFERS } from "../../lib/offers";
 import { ADDON_CATALOG_URL, CONTACT_EMAIL, ISSUES_URL } from "../../lib/seo";
-import { unseenUrl } from "../../lib/sites";
+import { traktboxdUrl, unseenUrl } from "../../lib/sites";
 
 const LINK = "text-foreground underline underline-offset-2 hover:text-foreground";
 
@@ -13,6 +13,10 @@ const STREMBOXD_PERKS =
 /** What Supporter adds to Unseen, as Unseen's own FAQ and offer say it. */
 const UNSEEN_PERKS =
   "hiding what you've seen in every catalog of every addon, where free covers Stremboxd's catalogs plus 3 others, and Add Letterboxd, which hides what you've marked watched on Letterboxd too";
+
+/** What Supporter adds to Traktboxd, as Traktboxd's own FAQ and offer say it. */
+const TRAKTBOXD_PERKS =
+  "each new film you watch on Trakt added to your Letterboxd diary on its own, and your past Trakt history written there once you've approved its preview, where free covers linking Trakt and that preview";
 
 export const SECTIONS: FAQSection[] = [
   {
@@ -133,6 +137,22 @@ export const SECTIONS: FAQSection[] = [
         a: "Yes. Get your addon address on the configure page, then install it in any app that supports Stremio addons.",
       },
       {
+        q: "I use Trakt. Can my films go to Letterboxd?",
+        a: (
+          <>
+            Yes, with{" "}
+            <a href={traktboxdUrl("/")} className={LINK}>
+              Traktboxd
+            </a>
+            . Link your Trakt account there and it shows you what your Trakt history would add to your Letterboxd diary,
+            before anything is written. That preview is free. Having it written, then having each new film you watch on
+            Trakt added on its own, is for Supporters.
+          </>
+        ),
+        aText:
+          "Yes, with Traktboxd (trakt.stremboxd.com). Link your Trakt account there and it shows you what your Trakt history would add to your Letterboxd diary, before anything is written. That preview is free. Having it written, then having each new film you watch on Trakt added on its own, is for Supporters.",
+      },
+      {
         q: "Can another app sign me in to Stremboxd or create my addon for me?",
         a: "No. Only stremboxd.com gives out addon addresses, and only stremboxd.com and Unseen sign you in. If any other app asks for your Letterboxd password to set up Stremboxd, don't enter it.",
       },
@@ -153,48 +173,52 @@ export const SECTIONS: FAQSection[] = [
         q: "What does Supporter include?",
         a: (
           <>
-            One subscription for Stremboxd and{" "}
+            One subscription for Stremboxd,{" "}
             <a href={unseenUrl("/")} className={LINK}>
               Unseen
+            </a>{" "}
+            and{" "}
+            <a href={traktboxdUrl("/")} className={LINK}>
+              Traktboxd
             </a>
-            . On Stremboxd: {STREMBOXD_PERKS}. On Unseen: {UNSEEN_PERKS}. Everything else stays free.{" "}
+            . On Stremboxd: {STREMBOXD_PERKS}. On Unseen: {UNSEEN_PERKS}. On Traktboxd: {TRAKTBOXD_PERKS}. Everything else stays free.{" "}
             <TransitionLink href="/#supporter" className={LINK}>
               See the Supporter offer
             </TransitionLink>
             .
           </>
         ),
-        aText: `One subscription for Stremboxd and Unseen (unseen.stremboxd.com). On Stremboxd: ${STREMBOXD_PERKS}. On Unseen: ${UNSEEN_PERKS}. Everything else stays free. See the Supporter offer at stremboxd.com/#supporter.`,
+        aText: `One subscription for Stremboxd, Unseen and Traktboxd (unseen.stremboxd.com and trakt.stremboxd.com). On Stremboxd: ${STREMBOXD_PERKS}. On Unseen: ${UNSEEN_PERKS}. On Traktboxd: ${TRAKTBOXD_PERKS}. Everything else stays free. See the Supporter offer at stremboxd.com/#supporter.`,
       },
       {
-        q: "Are Stremboxd and Unseen the same subscription?",
+        q: "Are Stremboxd, Unseen and Traktboxd the same subscription?",
         a: (
           <>
-            Yes, one subscription covers both.{" "}
+            Yes, one subscription covers all three.{" "}
             <a href={unseenUrl("/")} className={LINK}>
               Unseen
             </a>{" "}
             is free to start: it hides what you&apos;ve seen in every Stremboxd catalog, plus 3 catalogs of your other addons.
-            Supporter takes it to every catalog of every addon. If you&apos;re already a Supporter or a Founder, Unseen is
-            included: sign in to{" "}
-            <a href={unseenUrl("/configure")} className={LINK}>
-              Unseen
+            Supporter takes it to every catalog of every addon.{" "}
+            <a href={traktboxdUrl("/")} className={LINK}>
+              Traktboxd
             </a>{" "}
-            with the same Letterboxd account.
+            adds the films you watch on Trakt to your Letterboxd diary: linking Trakt and seeing what it would add are free, and having it written is for Supporters.
+            If you&apos;re already a Supporter or a Founder, both are included: just sign in with the same Letterboxd account.
           </>
         ),
         aText:
-          "Yes, one subscription covers both. Unseen (unseen.stremboxd.com) is free to start: it hides what you've seen in every Stremboxd catalog, plus 3 catalogs of your other addons. Supporter takes it to every catalog of every addon. If you're already a Supporter or a Founder, Unseen is included: sign in to Unseen with the same Letterboxd account, at unseen.stremboxd.com/configure.",
+          "Yes, one subscription covers all three. Unseen (unseen.stremboxd.com) is free to start: it hides what you've seen in every Stremboxd catalog, plus 3 catalogs of your other addons. Supporter takes it to every catalog of every addon. Traktboxd (trakt.stremboxd.com) adds the films you watch on Trakt to your Letterboxd diary: linking Trakt and seeing what it would add are free, and having it written is for Supporters. If you're already a Supporter or a Founder, both are included: just sign in with the same Letterboxd account.",
       },
       {
         q: "How much does Supporter cost?",
-        a: `${OFFERS.supporter.price} ${OFFERS.supporter.period} ${OFFERS.supporter.detail}, one subscription for Stremboxd and Unseen. Founder is ${OFFERS.founder.price} ${OFFERS.founder.period}, for as long as Stremboxd runs, while seats last.`,
+        a: `${OFFERS.supporter.price} ${OFFERS.supporter.period} ${OFFERS.supporter.detail}, one subscription for Stremboxd, Unseen and Traktboxd. Founder is ${OFFERS.founder.price} ${OFFERS.founder.period}, for as long as Stremboxd runs, while seats last.`,
       },
       {
         q: "What is a Founder?",
         a: (
           <>
-            A one-time payment of {OFFERS.founder.price} for every Supporter feature, on Stremboxd and Unseen, for the lifetime of the
+            A one-time payment of {OFFERS.founder.price} for every Supporter feature, on Stremboxd, Unseen and Traktboxd, for the lifetime of the
             service. Only 20 Founder seats exist; once they are gone, the offer closes for good.
             Stremboxd depends on access to Letterboxd and Stremio, so if it shuts down, Founder access ends with it. If
             you already have a subscription, it keeps renewing until you cancel it from the portal.{" "}
@@ -208,7 +232,7 @@ export const SECTIONS: FAQSection[] = [
           </>
         ),
         aText:
-          `A one-time payment of ${OFFERS.founder.price} for every Supporter feature, on Stremboxd and Unseen, for the lifetime of the service. Only 20 Founder seats exist; once they are gone, the offer closes for good. Stremboxd depends on access to Letterboxd and Stremio, so if it shuts down, Founder access ends with it. If you already have a subscription, it keeps renewing until you cancel it from the portal. See the Founder offer at stremboxd.com/pricing.`,
+          `A one-time payment of ${OFFERS.founder.price} for every Supporter feature, on Stremboxd, Unseen and Traktboxd, for the lifetime of the service. Only 20 Founder seats exist; once they are gone, the offer closes for good. Stremboxd depends on access to Letterboxd and Stremio, so if it shuts down, Founder access ends with it. If you already have a subscription, it keeps renewing until you cancel it from the portal. See the Founder offer at stremboxd.com/pricing.`,
       },
       {
         q: "Do I need an account to subscribe?",
@@ -225,11 +249,15 @@ export const SECTIONS: FAQSection[] = [
             <a href={unseenUrl("/configure")} className={LINK}>
               Unseen
             </a>{" "}
-            with the same Letterboxd account and it covers Unseen too.
+            or{" "}
+            <a href={traktboxdUrl("/configure")} className={LINK}>
+              Traktboxd
+            </a>{" "}
+            with the same Letterboxd account and it covers them too.
           </>
         ),
         aText:
-          "Yes. Log in with your Letterboxd password on the configure page first. The subscription is tied to the account you're logged in with: sign in to Unseen with the same Letterboxd account, at unseen.stremboxd.com/configure, and it covers Unseen too.",
+          "Yes. Log in with your Letterboxd password on the configure page first. The subscription is tied to the account you're logged in with: sign in to Unseen or Traktboxd with the same Letterboxd account, at unseen.stremboxd.com/configure or trakt.stremboxd.com/configure, and it covers them too.",
       },
       {
         q: "When do the features activate?",
@@ -327,7 +355,7 @@ export const SECTIONS: FAQSection[] = [
       },
       {
         q: "Is it free?",
-        a: "The addon is free and source-available: catalogs, lists, ratings and actions cost nothing. Unseen is free too: it hides what you've seen in every Stremboxd catalog, plus 3 catalogs of your other addons. Supporter adds the rest, one subscription for Stremboxd and Unseen.",
+        a: "The addon is free and source-available: catalogs, lists, ratings and actions cost nothing. Unseen is free too: it hides what you've seen in every Stremboxd catalog, plus 3 catalogs of your other addons. Supporter adds the rest, one subscription for Stremboxd, Unseen and Traktboxd.",
       },
     ],
   },
