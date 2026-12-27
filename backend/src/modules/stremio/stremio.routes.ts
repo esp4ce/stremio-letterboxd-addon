@@ -43,7 +43,7 @@ import { generateAnonId } from '../../lib/anonymous-id.js';
 import { appClient, callWithAppToken } from '../../lib/app-client.js';
 import { type PublicConfig } from '../../lib/config-encoding.js';
 import { admitConfig, type ConfigAdmission } from '../../lib/config-admission.js';
-import { catalogRouteConfig } from '../../middleware/rate-limit.js';
+import { catalogRouteConfig, posterRouteConfig } from '../../middleware/rate-limit.js';
 import { serverConfig, polarConfig } from '../../config/index.js';
 import { getEntitlement } from '../billing/billing.service.js';
 import { resolveStreamActions, hasStreamAction, isDiaryUndecided } from './stream-actions.js';
@@ -216,7 +216,7 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
 
   app.get(
     '/poster',
-    { config: { rateLimit: false } },
+    posterRouteConfig,
     async (
       request: FastifyRequest<{ Querystring: { url?: string; rating?: string; by?: string } }>,
       reply,

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { unseenPosterConfig } from '../../config/index.js';
+import { posterRouteConfig } from '../../middleware/rate-limit.js';
 import { createChildLogger } from '../../lib/logger.js';
 import { generateRatedPoster, isAllowedPosterUrl } from '../stremio/poster.service.js';
 import { posterRatings as sharedPosterRatings, type PosterRating, type PosterRatings } from './poster-ratings.js';
@@ -42,9 +43,10 @@ export async function unseenPosterRoutes(app: FastifyInstance, options: UnseenPo
 
   app.get(
     '/unseen/poster',
-    // Every poster of a catalog page comes at once, as for /poster: the image work is bounded
-    // by the poster fetch slots and the poster cache, the rating reads by their own queue.
-    { config: { rateLimit: false } },
+    // Every poster of a catalog page comes at once, as for /poster, and has the same
+    // budget: the image work is bounded by the poster fetch slots and the poster cache, the
+    // rating reads by their own queue.
+    posterRouteConfig,
     async (request: FastifyRequest<{ Querystring: { url?: string; imdb?: string } }>, reply) => {
       const { url, imdb } = request.query;
       if (typeof url !== 'string' || !isAllowedPosterUrl(url)) return reply.status(400).send({ error: 'Invalid poster URL' });

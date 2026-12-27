@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { signJwtToken } from '../../lib/jwt.js';
@@ -47,18 +48,26 @@ const loginSchema = z.object({
   password: z.string(),
 });
 
+const digest = (value: string) => createHash('sha256').update(value).digest();
+
+/** Compared by digest, so the time taken says nothing of how much of a guess was right, or of its length. */
+function samePassword(sent: string, expected: string): boolean {
+  return timingSafeEqual(digest(sent), digest(expected));
+}
+
 export async function dashboardRoutes(app: FastifyInstance) {
-  // Public auth endpoint
+  // Public auth endpoint. One password and nothing else guards the dashboard, so guesses are
+  // counted apart from the rest: 5 per client per 15 minutes, right or wrong.
   app.post<{
     Body: z.infer<typeof loginSchema>;
-  }>('/api/dashboard/auth', async (request, reply) => {
+  }>('/api/dashboard/auth', { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (request, reply) => {
     const body = loginSchema.safeParse(request.body);
 
     if (!body.success) {
       return reply.status(400).send({ error: 'Invalid request body' });
     }
 
-    if (body.data.password !== config.DASHBOARD_PASSWORD) {
+    if (!samePassword(body.data.password, config.DASHBOARD_PASSWORD)) {
       return reply.status(401).send({ error: 'Invalid password' });
     }
 
