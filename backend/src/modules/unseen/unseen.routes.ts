@@ -101,6 +101,14 @@ function sendRelayUnavailable(reply: FastifyReply) {
   return reply.status(503).header('Retry-After', '30').send({ error: 'Unseen is unavailable, try again shortly', code: 'RELAY_UNAVAILABLE' });
 }
 
+/**
+ * Linking asks the relay for nothing a member chose: a refusal there (a body it does not take, a
+ * caller it does not know) is no more theirs to mend than a relay that does not answer.
+ */
+function isRelayFailure(error: unknown): boolean {
+  return error instanceof RelayRejectedError || error instanceof RelayUnavailableError;
+}
+
 const catalogType = z.string().min(1).max(64);
 const catalogId = z.string().min(1).max(256);
 /** A member's addon, Stremio or Nuvio, by the opaque key the relay gave it (never its install URL). */
@@ -463,7 +471,7 @@ export async function unseenRoutes(app: FastifyInstance) {
         const ticket = await signJwtToken({ purpose: LINK_TICKET_PURPOSE, code: linkCode.code }, LINK_TICKET_TTL);
         return { ...linkCode, ticket };
       } catch (error) {
-        if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
+        if (isRelayFailure(error)) return sendRelayUnavailable(reply);
         throw error;
       }
     },
@@ -485,7 +493,7 @@ export async function unseenRoutes(app: FastifyInstance) {
         return { status: 'linked', token: await startUnseenSession(reply, user) };
       } catch (error) {
         if (error instanceof AccountLinkError) return sendAccountLinkError(reply, error);
-        if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
+        if (isRelayFailure(error)) return sendRelayUnavailable(reply);
         throw error;
       }
     },
@@ -500,7 +508,7 @@ export async function unseenRoutes(app: FastifyInstance) {
         const ticket = await signJwtToken({ purpose: NUVIO_TICKET_PURPOSE, deviceCode, nonce }, LINK_TICKET_TTL);
         return { ...shown, ticket };
       } catch (error) {
-        if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
+        if (isRelayFailure(error)) return sendRelayUnavailable(reply);
         throw error;
       }
     },
@@ -521,7 +529,7 @@ export async function unseenRoutes(app: FastifyInstance) {
         return { status: 'linked', token: await startUnseenSession(reply, user) };
       } catch (error) {
         if (error instanceof AccountLinkError) return sendAccountLinkError(reply, error);
-        if (error instanceof RelayUnavailableError) return sendRelayUnavailable(reply);
+        if (isRelayFailure(error)) return sendRelayUnavailable(reply);
         throw error;
       }
     },
