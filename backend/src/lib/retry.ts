@@ -58,6 +58,11 @@ export function optionalUpstream<T>(fn: () => Promise<T>): Promise<T> {
 
 const isOptional = () => optionalContext.getStore() === true;
 
+/** Whether the calls made from here are optional (see optionalUpstream). */
+export function inOptionalUpstream(): boolean {
+  return isOptional();
+}
+
 // ── Semaphore ────────────────────────────────────────────────────────
 
 /** An optional call found every slot taken by calls a member waits for: it was not made, and nothing failed. */

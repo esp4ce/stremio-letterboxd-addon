@@ -3,6 +3,7 @@ import { UpstreamError } from '../letterboxd/letterboxd.client.js';
 import { filmLookupCache } from '../../lib/cache.js';
 import { knownLetterboxdId, rememberLetterboxdId } from '../../lib/film-id-map.js';
 import { createChildLogger } from '../../lib/logger.js';
+import { NoFreeSlotError } from '../../lib/retry.js';
 import { cinemetaHasNoSuchFilm, externalIdLookupBreaker, getFullFilmInfoFromCinemeta } from '../stremio/meta.service.js';
 import { getImdbId } from '../stremio/catalog.service.js';
 
@@ -77,6 +78,8 @@ export async function resolveFilmForWrite(
     try {
       external = await client.getFilmByExternalId(imdbId, 'imdb');
     } catch (err) {
+      // Dropped for lack of a slot: the lookup was not made, so the endpoint did not fail.
+      if (err instanceof NoFreeSlotError) throw err;
       externalIdLookupBreaker.recordFailure();
       if (!(err instanceof UpstreamError && err.status === 404)) throw err;
     }

@@ -10,7 +10,7 @@ import { serverConfig } from '../../config/index.js';
 import { signAction } from '../../lib/action-sign.js';
 import { assertAllowedUrl, CINEMETA_ALLOWED_HOSTS } from '../../lib/url-allowlist.js';
 import { createCircuitBreaker } from '../../lib/circuit-breaker.js';
-import { NoFreeSlotError } from '../../lib/retry.js';
+import { inOptionalUpstream, NoFreeSlotError } from '../../lib/retry.js';
 import { cinemetaOutcomeOfError, startCinemetaCall } from './cinemeta-calls.js';
 import type { StreamActions } from './stream-actions.js';
 
@@ -281,77 +281,86 @@ export async function findFilmByImdb(
     return { letterboxdFilmId: fullCached.letterboxdFilmId, film: fullCached.film as LetterboxdFilm };
   }
 
-  return filmLookupCoalescer.run(imdbId, async () => {
-    // Double-check after coalesce
-    const rechecked = filmLookupCache.get(imdbId);
-    if (rechecked) {
-      return { letterboxdFilmId: rechecked.letterboxdFilmId, film: rechecked.film as LetterboxdFilm };
-    }
+  try {
+    return await filmLookupCoalescer.run(imdbId, () => lookUpFilmByImdb(client, imdbId));
+  } catch (error) {
+    // A needed request had joined an optional one's lookup, which was dropped for lack of a
+    // slot: its own calls are never dropped, so it looks the film up itself.
+    if (error instanceof NoFreeSlotError && !inOptionalUpstream()) return lookUpFilmByImdb(client, imdbId);
+    throw error;
+  }
+}
 
-    // Check ID-only cache (populated from catalog transforms)
-    const cachedId = knownLetterboxdId(imdbId);
-    if (cachedId) {
-      logger.debug({ imdbId, letterboxdFilmId: cachedId }, 'IMDb→Letterboxd cache hit');
-      try {
-        const film = await client.getFilmByLid(cachedId);
-        const result: FilmLookupResult = { letterboxdFilmId: cachedId, film };
-        filmLookupCache.set(imdbId, { letterboxdFilmId: cachedId, film: slimFilm(film) });
-        return result;
-      } catch (error) {
-        // The read was not made: the id is as good as before, and every other call would wait
-        // for the same missing slot.
-        if (error instanceof NoFreeSlotError) throw error;
-        logger.warn({ err: error, imdbId, letterboxdFilmId: cachedId }, 'Cached Letterboxd ID invalid, trying external lookup');
+async function lookUpFilmByImdb(client: PublicFilmClient, imdbId: string): Promise<FilmLookupResult | null> {
+  // Double-check after coalesce
+  const rechecked = filmLookupCache.get(imdbId);
+  if (rechecked) {
+    return { letterboxdFilmId: rechecked.letterboxdFilmId, film: rechecked.film as LetterboxdFilm };
+  }
+
+  // Check ID-only cache (populated from catalog transforms)
+  const cachedId = knownLetterboxdId(imdbId);
+  if (cachedId) {
+    logger.debug({ imdbId, letterboxdFilmId: cachedId }, 'IMDb→Letterboxd cache hit');
+    try {
+      const film = await client.getFilmByLid(cachedId);
+      const result: FilmLookupResult = { letterboxdFilmId: cachedId, film };
+      filmLookupCache.set(imdbId, { letterboxdFilmId: cachedId, film: slimFilm(film) });
+      return result;
+    } catch (error) {
+      // The read was not made: the id is as good as before, and every other call would wait
+      // for the same missing slot.
+      if (error instanceof NoFreeSlotError) throw error;
+      logger.warn({ err: error, imdbId, letterboxdFilmId: cachedId }, 'Cached Letterboxd ID invalid, trying external lookup');
+    }
+  }
+
+  // Try the external ID endpoint first: one call, exact mapping. It is skipped while the
+  // breaker is open, because a failing lookup still spends the shared upstream budget and
+  // the search path below has to run anyway.
+  if (!externalIdLookupBreaker.isOpen()) {
+    try {
+      const film = await client.getFilmByExternalId(imdbId, 'imdb');
+
+      if (film) {
+        externalIdLookupBreaker.recordSuccess();
+        rememberLetterboxdId(imdbId, film.id);
+        filmLookupCache.set(imdbId, { letterboxdFilmId: film.id, film: slimFilm(film) });
+        logger.debug({ imdbId, letterboxdFilmId: film.id }, 'Resolved film via external ID');
+        return { letterboxdFilmId: film.id, film };
       }
+      if (externalIdLookupBreaker.recordFailure()) warnExternalIdLookupsSkipped('not found');
+    } catch (error) {
+      // The lookup was not made: the endpoint did not fail, and the search would wait for
+      // the same missing slot.
+      if (error instanceof NoFreeSlotError) throw error;
+      logger.debug({ error, imdbId }, 'External ID lookup failed');
+      if (externalIdLookupBreaker.recordFailure()) warnExternalIdLookupsSkipped((error as Error)?.name ?? 'error');
     }
+  }
 
-    // Try the external ID endpoint first: one call, exact mapping. It is skipped while the
-    // breaker is open, because a failing lookup still spends the shared upstream budget and
-    // the search path below has to run anyway.
-    if (!externalIdLookupBreaker.isOpen()) {
-      try {
-        const film = await client.getFilmByExternalId(imdbId, 'imdb');
+  // Fallback: Get info from Cinemeta and search by name + year
+  logger.debug({ imdbId }, 'Trying Cinemeta + search fallback');
 
-        if (film) {
-          externalIdLookupBreaker.recordSuccess();
-          rememberLetterboxdId(imdbId, film.id);
-          filmLookupCache.set(imdbId, { letterboxdFilmId: film.id, film: slimFilm(film) });
-          logger.debug({ imdbId, letterboxdFilmId: film.id }, 'Resolved film via external ID');
-          return { letterboxdFilmId: film.id, film };
-        }
-        if (externalIdLookupBreaker.recordFailure()) warnExternalIdLookupsSkipped('not found');
-      } catch (error) {
-        // The lookup was not made: the endpoint did not fail, and the search would wait for
-        // the same missing slot.
-        if (error instanceof NoFreeSlotError) throw error;
-        logger.debug({ error, imdbId }, 'External ID lookup failed');
-        if (externalIdLookupBreaker.recordFailure()) warnExternalIdLookupsSkipped((error as Error)?.name ?? 'error');
-      }
-    }
+  const cinemetaData = await getFullFilmInfoFromCinemeta(imdbId);
+  if (!cinemetaData) {
+    logger.debug({ imdbId }, 'Cannot find film: Cinemeta lookup failed');
+    return null;
+  }
 
-    // Fallback: Get info from Cinemeta and search by name + year
-    logger.debug({ imdbId }, 'Trying Cinemeta + search fallback');
+  // Search Letterboxd with the name and year from Cinemeta
+  const film = await findFilmBySearch(client, cinemetaData.name, cinemetaData.year);
+  if (!film) {
+    logger.debug({ imdbId, name: cinemetaData.name }, 'Cannot find film: Letterboxd search returned no results');
+    return null;
+  }
 
-    const cinemetaData = await getFullFilmInfoFromCinemeta(imdbId);
-    if (!cinemetaData) {
-      logger.debug({ imdbId }, 'Cannot find film: Cinemeta lookup failed');
-      return null;
-    }
+  // Cache the mapping for future lookups
+  rememberLetterboxdId(imdbId, film.id);
+  filmLookupCache.set(imdbId, { letterboxdFilmId: film.id, film: slimFilm(film) });
+  logger.info({ imdbId, letterboxdFilmId: film.id, filmName: film.name }, 'Found Letterboxd film via search fallback');
 
-    // Search Letterboxd with the name and year from Cinemeta
-    const film = await findFilmBySearch(client, cinemetaData.name, cinemetaData.year);
-    if (!film) {
-      logger.debug({ imdbId, name: cinemetaData.name }, 'Cannot find film: Letterboxd search returned no results');
-      return null;
-    }
-
-    // Cache the mapping for future lookups
-    rememberLetterboxdId(imdbId, film.id);
-    filmLookupCache.set(imdbId, { letterboxdFilmId: film.id, film: slimFilm(film) });
-    logger.info({ imdbId, letterboxdFilmId: film.id, filmName: film.name }, 'Found Letterboxd film via search fallback');
-
-    return { letterboxdFilmId: film.id, film, cinemetaData };
-  });
+  return { letterboxdFilmId: film.id, film, cinemetaData };
 }
 
 // ============================================================================
