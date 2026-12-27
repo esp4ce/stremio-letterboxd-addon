@@ -17,17 +17,53 @@ export interface ParsedCombinedFilter {
 // ─── Extra params parser ──────────────────────────────────────────────────────
 
 /**
- * Parse Stremio extra params like "skip=20" or "genre=Action"
+ * The extra segment of a catalog address as the client wrote it, still encoded: the last segment
+ * of the path, without `.json`. The route's own `extra` param is already decoded, which loses
+ * what told a `&` or a `%` the member typed from one that separates or encodes.
+ */
+export function extraSegmentOf(url: string): string | undefined {
+  const path = url.split('?', 1)[0]!;
+  const segment = path.slice(path.lastIndexOf('/') + 1);
+  return segment.endsWith('.json') ? segment.slice(0, -'.json'.length) : undefined;
+}
+
+/** A value decoded once; one that is not valid encoding is kept as it came. */
+function decodeOnce(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** A value whose every `%` is an encoded `%` followed by two hex digits: `the%2520thing`. */
+const ENCODED_TWICE = /^(?:[^%]|%25[0-9A-Fa-f]{2})*%25[0-9A-Fa-f]{2}(?:[^%]|%25[0-9A-Fa-f]{2})*$/;
+
+/**
+ * A value as the member typed it. Some clients encode a value twice, and were read all along:
+ * a value that can only be read as encoded twice is decoded twice. Any other is decoded once,
+ * which keeps a `%` the member typed. Left ambiguous, and read as encoded twice: a typed `%`
+ * followed by two hex digits in a value with nothing else to encode (`50%ab`).
+ */
+function decodeValue(value: string): string {
+  const once = decodeOnce(value);
+  return ENCODED_TWICE.test(value) ? decodeOnce(once) : once;
+}
+
+/**
+ * Parse Stremio extra params like "skip=20" or "genre=Action", from the segment as the client
+ * wrote it (see extraSegmentOf): split first, then each value decoded (see decodeValue). A client
+ * that encoded the whole segment, separators included, is read after one decoding of the whole.
  */
 export function parseExtra(extra?: string): Record<string, string> {
   if (!extra) return {};
+  const wholeEncoded = !extra.includes('=');
   const params: Record<string, string> = {};
-  const parts = extra.split('&');
-  for (const part of parts) {
-    const [key, value] = part.split('=');
-    if (key && value !== undefined) {
-      params[key] = decodeURIComponent(value);
-    }
+  for (const part of (wholeEncoded ? decodeOnce(extra) : extra).split('&')) {
+    const separator = part.indexOf('=');
+    if (separator <= 0) continue;
+    const value = part.slice(separator + 1);
+    params[part.slice(0, separator)] = wholeEncoded ? value : decodeValue(value);
   }
   return params;
 }

@@ -53,7 +53,7 @@ import { verifyAction } from '../../lib/action-sign.js';
 
 import { handleCatalogRequest, fetchUserLists } from './catalog/catalog-fetcher.service.js';
 import { handlePublicCatalogRequest, resolveMemberId, resolveMemberDisplayName, fetchPopularCatalogPublic, fetchTop250CatalogPublic, CATALOG_PAGE_SIZE } from './catalog/public-catalog-fetcher.service.js';
-import { parseCombinedFilter, filterUnreleasedFilms, sliceReleased } from './catalog/catalog-filter.js';
+import { parseCombinedFilter, filterUnreleasedFilms, sliceReleased, extraSegmentOf } from './catalog/catalog-filter.js';
 import { sortUpstreamServes } from './catalog/upstream-sorts.js';
 import { getFullPublicCatalogFromCache } from './catalog/catalog-cache-keys.js';
 import { sendHtml, buildErrorPage, buildActionSuccessPage, buildRatingPage, buildRedirectPage, CONFIGURE_PAGE_URL } from './action/action-html.js';
@@ -271,7 +271,7 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
     async (request: FastifyRequest<{ Params: { extra: string } }>, reply) => {
       reply.header('Access-Control-Allow-Origin', '*');
       reply.header('Content-Type', 'application/json');
-      const { skip, sort, isShuffle, isReleasedOnly, includeGenre, decade } = parseCombinedFilter(request.params.extra);
+      const { skip, sort, isShuffle, isReleasedOnly, includeGenre, decade } = parseCombinedFilter(extraSegmentOf(request.url) ?? request.params.extra);
       const effectiveSort = isShuffle ? 'Shuffle' : sortUpstreamServes('letterboxd-popular', sort);
       const { metas } = await fetchPopularCatalogPublic(skip, true, effectiveSort, includeGenre, decade);
       if (!isReleasedOnly) return withCatalogCache(reply, { metas }, GLOBAL_CATALOG_MAX_AGE);
@@ -295,7 +295,7 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
     async (request: FastifyRequest<{ Params: { extra: string } }>, reply) => {
       reply.header('Access-Control-Allow-Origin', '*');
       reply.header('Content-Type', 'application/json');
-      const { skip, sort, isShuffle, isReleasedOnly, includeGenre, decade } = parseCombinedFilter(request.params.extra);
+      const { skip, sort, isShuffle, isReleasedOnly, includeGenre, decade } = parseCombinedFilter(extraSegmentOf(request.url) ?? request.params.extra);
       const effectiveSort = isShuffle ? 'Shuffle' : sortUpstreamServes('letterboxd-top250', sort);
       const { metas } = await fetchTop250CatalogPublic(skip, true, effectiveSort, includeGenre, decade);
       if (!isReleasedOnly) return withCatalogCache(reply, { metas }, GLOBAL_CATALOG_MAX_AGE);
@@ -399,7 +399,7 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
       const memberId = cfg.u ? await resolveMemberId(cfg.u) : null;
       return withCatalogCache(
         reply,
-        await handlePublicCatalogRequest(cfg, request.params.id, request.params.extra, memberId),
+        await handlePublicCatalogRequest(cfg, request.params.id, extraSegmentOf(request.url) ?? request.params.extra, memberId),
         CONFIG_CATALOG_MAX_AGE,
       );
     },
@@ -562,7 +562,8 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
       request: FastifyRequest<{ Params: { userId: string; type: string; id: string; extra: string } }>,
       reply,
     ) => {
-      const { userId, type, id, extra } = request.params;
+      const { userId, type, id } = request.params;
+      const extra = extraSegmentOf(request.url) ?? request.params.extra;
       reply.header('Access-Control-Allow-Origin', '*');
       reply.header('Content-Type', 'application/json');
       try {
