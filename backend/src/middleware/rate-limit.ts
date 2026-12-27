@@ -12,6 +12,17 @@ export const catalogRouteConfig = {
   config: { rateLimit: { max: 300, timeWindow: '1 minute' } },
 };
 
+/**
+ * The budget of each poster route, per client. A catalog page asks for all its posters at once, so
+ * it is far above the global one: the highest burst seen from a real client is 696 posters in 60
+ * seconds (edge logs, 20 to 27 Dec 2026), and this leaves room for two such clients behind one
+ * address. It stops one address from asking for image work without end; the work itself stays
+ * bounded by the poster fetch slots and the poster cache.
+ */
+export const posterRouteConfig = {
+  config: { rateLimit: { max: 1500, timeWindow: '1 minute' } },
+};
+
 /** The first four groups of an IPv6 address, written out in full: its /64. */
 function ipv6Network(address: string): string {
   const [head = '', tail] = address.split('::');
