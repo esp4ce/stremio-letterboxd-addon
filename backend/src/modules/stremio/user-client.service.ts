@@ -1,10 +1,10 @@
 import {
   AuthenticatedClient,
   createAuthenticatedClient,
+  isRejectedGrant,
   refreshAccessToken,
-  UpstreamError,
 } from '../letterboxd/letterboxd.client.js';
-import { getDecryptedRefreshToken, holdsLetterboxd, updateUser, wasSeenSupporter, type Member } from '../../db/repositories/user.repository.js';
+import { findMemberById, getDecryptedRefreshToken, holdsLetterboxd, updateUser, wasSeenSupporter, type Member } from '../../db/repositories/user.repository.js';
 import { forgetSessionRejection, isSessionRejectionKept, keepSessionRejection } from '../../db/repositories/rejected-session.repository.js';
 import { forgetKeptSession, keepSession, keptSessionOf } from '../../db/repositories/kept-session.repository.js';
 import { createCache, userClientCache, watchedImdbCache, cacheMetrics } from '../../lib/cache.js';
@@ -123,23 +123,9 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
   try {
     tokens = await callTokenEndpoint('refresh_token', () => refreshAccessToken(refreshToken), { priority: isSupporterForNow(user.id) });
   } catch (err) {
-    if (
-      err instanceof UpstreamError &&
-      (err.status === 400 || err.status === 401) &&
-      typeof err.body === 'object' &&
-      err.body !== null &&
-      (err.body as Record<string, unknown>)['error'] === 'invalid_grant'
-    ) {
+    if (isRejectedGrant(err)) {
       logger.warn({ userId: user.id }, 'Refresh token invalid — session expired');
-      if (!stillHeld()) throw new SessionExpiredError(user.id);
-      // The session that token was given has run out, or it would have been used: nothing of it is kept.
-      forgetKeptSession(user.id);
-      rejectedRefreshes.set(user.id, {
-        token: user.encrypted_refresh_token,
-        until: Date.now() + REJECTED_REFRESH_TTL_MS,
-      });
-      // The only place a rejection is kept: of the token that was sent, not of one stored since.
-      if (user.encrypted_refresh_token !== null) keepSessionRejection(user.id, user.encrypted_refresh_token);
+      if (stillHeld()) noteRejection(user.id, user.encrypted_refresh_token);
       throw new SessionExpiredError(user.id);
     }
     throw err;
@@ -147,7 +133,10 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
 
   const held = stillHeld();
   // Upstream took the session: whatever was kept against it is over, also when the token stays the same.
-  if (held) forgetSessionRejection(user.id);
+  if (held) {
+    forgetSessionRejection(user.id);
+    rejectedRefreshes.delete(user.id);
+  }
 
   // Update stored refresh token if it changed
   if (held && tokens.refresh_token !== refreshToken) {
@@ -161,6 +150,34 @@ async function refreshClient(user: Member): Promise<AuthenticatedClient> {
   logger.debug({ userId: user.id }, 'Token cache miss — refreshed');
 
   return client;
+}
+
+/**
+ * Upstream rejected this stored token: the session it was given is over, so nothing of it is kept,
+ * and no renewal is asked with it for an hour. The only place a rejection is kept: of the token
+ * that was sent, not of one stored since.
+ */
+function noteRejection(userId: string, encryptedToken: string | null): void {
+  forgetKeptSession(userId);
+  rejectedRefreshes.set(userId, { token: encryptedToken, until: Date.now() + REJECTED_REFRESH_TTL_MS });
+  if (encryptedToken !== null) keepSessionRejection(userId, encryptedToken);
+}
+
+/**
+ * Upstream ended a session while its client was held: a call was answered 401, and the renewal the
+ * client asked for by itself was rejected. The client is held no longer, so the member's next
+ * request goes through createClientForUser again. The session is expired only if the rejected
+ * token is the one the account still holds. A member who signed in again meanwhile has another:
+ * nothing is noted against them, the call fails as upstream failed it (null), and their next
+ * request is renewed with the new token.
+ */
+function sessionEndedInUse(user: Member, client: AuthenticatedClient, sentToken: string): SessionExpiredError | null {
+  if (userClientCache.get(user.id)?.client === client) userClientCache.delete(user.id);
+  const now = findMemberById(user.id);
+  if (now?.letterboxd_id !== user.letterboxd_id || now.encrypted_refresh_token === null || getDecryptedRefreshToken(now) !== sentToken) return null;
+  logger.warn({ userId: user.id }, 'Refresh token invalid — session ended while in use');
+  noteRejection(user.id, now.encrypted_refresh_token);
+  return new SessionExpiredError(user.id);
 }
 
 /** A session this close to its end is not used: it is renewed instead. */
@@ -181,7 +198,7 @@ function clientOfSession(user: Member, session: string, refreshToken: string, ex
     const until = Date.now() + newTokens.expires_in * 1000;
     updateUser(user.id, { refreshToken: newTokens.refresh_token, tokenExpiresAt: new Date(until) });
     hold(newTokens.access_token, until);
-  }, { priority: () => isSupporterForNow(user.id) });
+  }, { priority: () => isSupporterForNow(user.id), rejected: (sentToken) => sessionEndedInUse(user, client, sentToken) });
   if (held) hold(session, expiresAt);
   return client;
 }
