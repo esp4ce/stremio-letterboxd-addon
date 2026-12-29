@@ -123,6 +123,16 @@ class Semaphore {
     return max;
   }
 
+  /** Calls holding a slot at this moment. */
+  get inFlight(): number {
+    return this.active;
+  }
+
+  /** Calls waiting for a slot at this moment. */
+  get waiting(): number {
+    return this.queue.length + this.optionalQueue.length;
+  }
+
   /** No call holds a slot, and none waits for one. */
   get idle(): boolean {
     return this.active === 0 && this.queue.length === 0 && this.optionalQueue.length === 0;
@@ -211,16 +221,32 @@ const TIMINGS_LOG_INTERVAL_MS = 60_000;
 /** Calls made for a request, and calls made by background work, which shares the same slots. */
 const period = { request: newUpstreamTimings(), background: newUpstreamTimings() };
 
-export type UpstreamTimingsLine = UpstreamTimings & { source: 'request' | 'background'; maxQueued: number };
+export type UpstreamTimingsLine = UpstreamTimings & {
+  /** `none`: no call started or ended in the period, yet some were in flight or waiting. */
+  source: 'request' | 'background' | 'none';
+  /** The most calls seen waiting for a slot at once in the period. */
+  maxQueued: number;
+  /** Calls holding a slot, and calls waiting for one, at the moment of reading. */
+  inFlight: number;
+  waiting: number;
+};
 
-/** What upstream calls cost since this was last asked, one entry per source that called. Numbers only. */
+/**
+ * What upstream calls cost since this was last asked, one entry per source that called. Numbers
+ * only. A call still running adds its time to the period it ends in.
+ */
 export function takeUpstreamTimings(): UpstreamTimingsLine[] {
-  const maxQueued = semaphore.takeMaxQueued();
+  const gauges = { maxQueued: semaphore.takeMaxQueued(), inFlight: semaphore.inFlight, waiting: semaphore.waiting };
   const lines: UpstreamTimingsLine[] = [];
   for (const source of ['request', 'background'] as const) {
     const tally = period[source];
-    if (tally.calls > 0 || tally.dropped > 0) lines.push({ source, ...tally, maxQueued });
-    period[source] = newUpstreamTimings();
+    if (Object.values(tally).some((value) => value > 0)) lines.push({ source, ...tally, ...gauges });
+    // Emptied in place: calls in flight hold this tally and still have their time to add.
+    Object.assign(tally, newUpstreamTimings());
+  }
+  // Every slot held through the whole period: nothing started or ended, and that is worth a line.
+  if (lines.length === 0 && Object.values(gauges).some((value) => value > 0)) {
+    lines.push({ source: 'none', ...newUpstreamTimings(), ...gauges });
   }
   return lines;
 }
@@ -231,7 +257,7 @@ export function logUpstreamTimings(): void {
 
 let timingsLog: ReturnType<typeof setInterval> | null = null;
 
-/** Logs the period's upstream timings every minute, and nothing in a minute without a call. */
+/** Logs the period's upstream timings every minute, and nothing in a minute when upstream was left alone. */
 export function startUpstreamTimingsLog(): void {
   if (timingsLog) return;
   timingsLog = setInterval(logUpstreamTimings, TIMINGS_LOG_INTERVAL_MS);
