@@ -28,12 +28,16 @@ export interface CatalogMenu<T> {
  * A catalog's menu, from the sort variant options, those saved on it and the member's preferences
  * (null in public mode, which has no account to tell seen films by).
  */
-export function catalogMenu<T extends { key: string }>(
+export function catalogMenu<T extends { key: string; listsOnly?: boolean }>(
   catalogId: string,
   { options, saved, sortable, prefs }: { options: T[]; saved: string[]; sortable: boolean; prefs: UserPreferences | null },
 ): CatalogMenu<T> {
   return {
-    variants: sortable ? options.filter((o) => o.key !== NOT_WATCHED || saved.includes(NOT_WATCHED)) : [],
+    variants: sortable
+      ? options.filter(
+          (o) => (o.key !== NOT_WATCHED || saved.includes(NOT_WATCHED)) && (!o.listsOnly || catalogId.startsWith("letterboxd-list-")),
+        )
+      : [],
     hideSeen: prefs && offersHideSeen(catalogId) ? prefs.hideSeen?.[catalogId] === true : null,
   };
 }

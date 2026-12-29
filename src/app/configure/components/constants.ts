@@ -11,7 +11,9 @@ export const ALL_BASE_DEFS: BaseCatalogDef[] = [
   { id: "letterboxd-top250", key: "top250", label: "Top 500 Narrative Features", description: "Official Top 500 by Dave" },
 ];
 
-export const SORT_VARIANT_OPTIONS: Array<{ key: string; label: string; description: string }> = [
+export const SORT_VARIANT_OPTIONS: Array<{ key: string; label: string; description: string; listsOnly?: boolean }> = [
+  // A film added to a list goes to its end: the other catalogs do without.
+  { key: 'recently-added', label: 'Recently Added', description: 'Last film added first', listsOnly: true },
   { key: 'shuffle', label: 'Shuffle', description: 'Random order each time' },
   // Replaced by Hide seen: listed only where a member still has it saved (see lib/hide-seen.ts).
   { key: 'not-watched', label: 'Not Watched', description: 'Hide films you\'ve seen' },
