@@ -595,6 +595,8 @@ export async function stremioRoutes(app: FastifyInstance, options: StremioRoutes
       if (type !== 'movie') return { streams: [] };
 
       const imdbId = id.replace(/\.json$/, '');
+      // Apps also ask this route for episodes and for other catalogues' ids: no film upstream to look up.
+      if (!IMDB_REGEX.test(imdbId)) return { streams: [] };
       try {
         trackEvent('stream', userId, { imdbId });
         const preferences = getUserPreferences(user);
