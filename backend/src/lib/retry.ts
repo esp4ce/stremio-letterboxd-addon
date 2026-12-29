@@ -1,6 +1,7 @@
 import { UpstreamError } from '../modules/letterboxd/letterboxd.client.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createChildLogger } from './logger.js';
+import { currentRequestContext, newUpstreamTimings, type UpstreamTimings } from './request-context.js';
 
 const logger = createChildLogger('throttle');
 
@@ -20,7 +21,7 @@ const OPTIONAL_SLOT_WAIT_MS = 1_500;
  * retry a moment later usually goes through. Pausing every call on a 429 instead
  * turned that partial limit into an outage.
  */
-export async function withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
+export async function withRateLimitRetry<T>(fn: () => Promise<T>, onRetry?: () => void): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
@@ -28,6 +29,7 @@ export async function withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
       if (err instanceof UpstreamError && err.status === 429 && attempt < MAX_RETRIES) {
         const delay = RETRY_BASE_DELAY * Math.pow(2, attempt);
         logger.warn({ attempt, delay }, 'Rate limited (429), retrying');
+        onRetry?.();
         await new Promise((r) => setTimeout(r, delay));
         continue;
       }
@@ -73,6 +75,8 @@ class Semaphore {
   private active = 0;
   private readonly queue: Array<() => void> = [];
   private readonly optionalQueue: Array<() => void> = [];
+  /** The most calls seen waiting for a slot at once since it was last read. */
+  private maxQueued = 0;
 
   constructor(private readonly max: number) {}
 
@@ -81,6 +85,7 @@ class Semaphore {
       this.active++;
       return Promise.resolve();
     }
+    this.maxQueued = Math.max(this.maxQueued, this.queue.length + this.optionalQueue.length + 1);
     if (!optional) {
       return new Promise((resolve) => {
         this.queue.push(() => {
@@ -110,6 +115,22 @@ class Semaphore {
     this.active--;
     const next = this.queue.shift() ?? this.optionalQueue.shift();
     if (next) next();
+  }
+
+  takeMaxQueued(): number {
+    const max = this.maxQueued;
+    this.maxQueued = 0;
+    return max;
+  }
+
+  /** Calls holding a slot at this moment. */
+  get inFlight(): number {
+    return this.active;
+  }
+
+  /** Calls waiting for a slot at this moment. */
+  get waiting(): number {
+    return this.queue.length + this.optionalQueue.length;
   }
 
   /** No call holds a slot, and none waits for one. */
@@ -147,13 +168,100 @@ const semaphore = new Semaphore(MAX_CONCURRENT);
  */
 export async function throttled<T>(fn: () => Promise<T>): Promise<T> {
   const optional = isOptional();
-  await semaphore.acquire(optional);
+  // Read before the first await: the tallies of the request that asked, and of the period.
+  const request = currentRequestContext()?.upstream;
+  const tallies = request ? [request, period.request] : [period.background];
+  const asked = performance.now();
+  const noteWait = () => {
+    const waited = Math.round(performance.now() - asked);
+    for (const tally of tallies) {
+      tally.waitMs += waited;
+      tally.maxWaitMs = Math.max(tally.maxWaitMs, waited);
+    }
+  };
+  try {
+    await semaphore.acquire(optional);
+  } catch (err) {
+    noteWait();
+    for (const tally of tallies) tally.dropped++;
+    throw err;
+  }
   try {
     await paceRequest();
-    return await (optional ? fn() : withRateLimitRetry(fn));
+    noteWait();
+    for (const tally of tallies) tally.calls++;
+    let took = 0;
+    // Each attempt is timed alone: the pause before a retry is ours, not upstream's.
+    const attempt = async () => {
+      const started = performance.now();
+      try {
+        return await fn();
+      } finally {
+        took += performance.now() - started;
+      }
+    };
+    try {
+      return await (optional ? attempt() : withRateLimitRetry(attempt, () => tallies.forEach((tally) => tally.retries++)));
+    } finally {
+      const ms = Math.round(took);
+      for (const tally of tallies) {
+        tally.callMs += ms;
+        tally.maxCallMs = Math.max(tally.maxCallMs, ms);
+      }
+    }
   } finally {
     semaphore.release();
   }
+}
+
+// ── Timings of the period ───────────────────────────────────────────
+
+const TIMINGS_LOG_INTERVAL_MS = 60_000;
+
+/** Calls made for a request, and calls made by background work, which shares the same slots. */
+const period = { request: newUpstreamTimings(), background: newUpstreamTimings() };
+
+export type UpstreamTimingsLine = UpstreamTimings & {
+  /** `none`: no call started or ended in the period, yet some were in flight or waiting. */
+  source: 'request' | 'background' | 'none';
+  /** The most calls seen waiting for a slot at once in the period. */
+  maxQueued: number;
+  /** Calls holding a slot, and calls waiting for one, at the moment of reading. */
+  inFlight: number;
+  waiting: number;
+};
+
+/**
+ * What upstream calls cost since this was last asked, one entry per source that called. Numbers
+ * only. A call still running adds its time to the period it ends in.
+ */
+export function takeUpstreamTimings(): UpstreamTimingsLine[] {
+  const gauges = { maxQueued: semaphore.takeMaxQueued(), inFlight: semaphore.inFlight, waiting: semaphore.waiting };
+  const lines: UpstreamTimingsLine[] = [];
+  for (const source of ['request', 'background'] as const) {
+    const tally = period[source];
+    if (Object.values(tally).some((value) => value > 0)) lines.push({ source, ...tally, ...gauges });
+    // Emptied in place: calls in flight hold this tally and still have their time to add.
+    Object.assign(tally, newUpstreamTimings());
+  }
+  // Every slot held through the whole period: nothing started or ended, and that is worth a line.
+  if (lines.length === 0 && Object.values(gauges).some((value) => value > 0)) {
+    lines.push({ source: 'none', ...newUpstreamTimings(), ...gauges });
+  }
+  return lines;
+}
+
+export function logUpstreamTimings(): void {
+  for (const line of takeUpstreamTimings()) logger.info(line, 'Upstream calls');
+}
+
+let timingsLog: ReturnType<typeof setInterval> | null = null;
+
+/** Logs the period's upstream timings every minute, and nothing in a minute when upstream was left alone. */
+export function startUpstreamTimingsLog(): void {
+  if (timingsLog) return;
+  timingsLog = setInterval(logUpstreamTimings, TIMINGS_LOG_INTERVAL_MS);
+  timingsLog.unref();
 }
 
 /**
