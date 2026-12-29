@@ -79,7 +79,7 @@ function withSortsUpstreamServes(catalogs: StremioCatalog[]): StremioCatalog[] {
     const baseId = sep > 0 ? catalog.id.substring(0, sep) : catalog.id;
     const served = (option: string) => {
       const sort = SORT_LABEL_TO_API[option];
-      return !sort || sortUpstreamServes(baseId, sort) === sort;
+      return !sort || sortUpstreamServes(baseId, sort) !== undefined;
     };
     if (!catalog.extra?.some((e) => e.options?.some((o) => !served(o)))) return catalog;
     return { ...catalog, extra: catalog.extra.map((e) => (e.options ? { ...e, options: e.options.filter(served) } : e)) };
@@ -117,6 +117,8 @@ const SEARCH_CATALOG: StremioCatalog = {
 // Sort variant definitions (only high-value variants that justify a separate catalog)
 export const SORT_VARIANT_KEYS: Record<string, { label: string; sort?: string; special?: 'shuffle' | 'notWatched' }> = {
   'shuffle': { label: 'Shuffle', special: 'shuffle' },
+  // Offered on lists only, where a film added goes to the end.
+  'recently-added': { label: 'Recently Added', sort: 'DateLatestFirst' },
   'not-watched': { label: 'Not Watched', special: 'notWatched' },
   'popular': { label: 'Popular', sort: 'FilmPopularity' },
   'rating': { label: 'By Rating', sort: 'AverageRatingHighToLow' },
